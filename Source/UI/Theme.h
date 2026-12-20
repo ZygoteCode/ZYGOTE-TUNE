@@ -27,6 +27,15 @@ namespace colours
     inline const juce::Colour meterLow     { 0xff4fbf8a };
     inline const juce::Colour meterMid     { 0xffe2c24f };
     inline const juce::Colour meterHigh    { 0xffe8615a };
+
+    // ZYGOTE TUNE roles (same palette)
+    inline const juce::Colour inputPitch   { 0xff8d95a1 };
+    inline const juce::Colour outputPitch  { 0xff62c6e4 };
+    inline const juce::Colour targetNote   { 0xff5fd394 };
+    inline const juce::Colour vibrato      { 0xffad86f5 };
+    inline const juce::Colour formant      { 0xfff0aa3c };
+    inline const juce::Colour confidence   { 0xfff2d65e };
+    inline const juce::Colour warning      { 0xffe8615a };
 } // namespace colours
 
 inline juce::Font font (float height, bool bold = false)

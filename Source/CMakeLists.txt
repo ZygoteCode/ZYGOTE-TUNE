@@ -14,14 +14,19 @@ if (ZYGOTE_FACTORY_PRESET_FILES)
         SOURCES ${ZYGOTE_FACTORY_PRESET_FILES})
     set_target_properties(zygote_tune_factory_presets PROPERTIES FOLDER "ZYGOTE")
     target_link_libraries(zygote_tune_plugin_shared INTERFACE zygote_tune_factory_presets)
-    target_compile_definitions(zygote_tune_plugin_shared INTERFACE ZYGOTE_HAS_FACTORY_PRESETS=1)
 endif()
 
 target_sources(zygote_tune_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/PluginProcessor/PluginProcessor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/PluginEditor/PluginEditor.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Parameters/ParameterLayout.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Presets/PresetManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/ZygoteLookAndFeel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Controls.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/PresetBar.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/PitchDisplay.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/NoteKeyboard.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/AnalysisPanel.cpp"
 )
 
 target_include_directories(zygote_tune_plugin_shared INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")

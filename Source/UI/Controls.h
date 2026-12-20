@@ -9,6 +9,20 @@
 
 namespace zygote::ui
 {
+/** Slider with three drag resolutions: normal, fine (Shift, velocity mode) and super-fine
+    (Ctrl/Cmd + Shift, 1/50 of the normal sensitivity). Values can also be typed in the read-out. */
+class FineSlider final : public juce::Slider
+{
+public:
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        // Shift swaps to velocity mode (see Knob); with Ctrl/Cmd as well its sensitivity drops 20x.
+        const bool superFine = e.mods.isShiftDown() && (e.mods.isCtrlDown() || e.mods.isCommandDown());
+        setVelocityModeParameters (superFine ? 0.04 : 0.8, 1, superFine ? 0.0 : 0.05, true, juce::ModifierKeys::shiftModifier);
+        juce::Slider::mouseDown (e);
+    }
+};
+
 /** Rotary control bound to a parameter: name label, value read-out, tooltip, keyboard focus,
     double-click to reset to the parameter's default. */
 class Knob final : public juce::Component
@@ -19,7 +33,7 @@ public:
 
     void resized() override;
 
-    juce::Slider slider;
+    FineSlider slider;
 
 private:
     juce::Label label;

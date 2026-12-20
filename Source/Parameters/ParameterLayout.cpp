@@ -1,0 +1,300 @@
+#include "Parameters/ParameterLayout.h"
+
+#include "DSP/HarmonicContext/Scales.h"
+
+namespace zygote::params
+{
+namespace
+{
+    using Apvts = juce::AudioProcessorValueTreeState;
+
+    juce::ParameterID pid (const char* name) { return { name, 1 }; }
+
+    /** Retune: -200..+1000 ms. The first fifth of the travel covers the anticipatory (negative)
+        range, the rest the lag range; both are dense near 0 ms. Snaps to 0.01 ms. */
+    juce::NormalisableRange<float> retuneRange()
+    {
+        constexpr float neg = 200.0f, pos = 1000.0f, split = 0.2f;
+        return juce::NormalisableRange<float> (
+            -neg, pos,
+            [=] (float, float, float x) {
+                if (x < split)
+                {
+                    const float u = (split - x) / split;
+                    return -neg * u * u;
+                }
+                const float u = (x - split) / (1.0f - split);
+                return pos * std::pow (u, 2.5f);
+            },
+            [=] (float, float, float v) {
+                if (v < 0.0f)
+                    return split - split * std::sqrt (juce::jlimit (0.0f, 1.0f, -v / neg));
+                return split + (1.0f - split) * std::pow (juce::jlimit (0.0f, 1.0f, v / pos), 0.4f);
+            },
+            [] (float, float, float v) { return std::round (v * 100.0f) / 100.0f; });
+    }
+
+    juce::String msText (float v, int)
+    {
+        if (std::abs (v) < 0.005f)
+            return "0 ms";
+        return (v < 0.0f ? juce::String::fromUTF8 ("\xe2\x88\x92") : juce::String()) + juce::String (std::abs (v), std::abs (v) < 10.0f ? 2 : 1) + " ms";
+    }
+
+    juce::AudioParameterFloatAttributes percent()
+    {
+        return juce::AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) { return juce::String (juce::roundToInt (v)) + " %"; }).withLabel ("%");
+    }
+
+    juce::AudioParameterFloatAttributes unit (const char* label, int decimals)
+    {
+        return juce::AudioParameterFloatAttributes()
+            .withStringFromValueFunction ([label, decimals] (float v, int) { return juce::String (v, decimals) + " " + label; })
+            .withLabel (label);
+    }
+
+    juce::StringArray namesOf (const auto& table)
+    {
+        juce::StringArray s;
+        for (const auto& e : table)
+            s.add (e.name);
+        return s;
+    }
+
+    void set (Apvts& state, const char* id, float value)
+    {
+        if (auto* p = state.getParameter (id))
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 (value));
+            p->endChangeGesture();
+        }
+    }
+} // namespace
+
+juce::StringArray modeNames()
+{
+    return { "Natural", "Studio", "Live", "Modern", "Classic", "Hard Tune", "Robot", "Electronic", "Natural Vibrato", "Manual" };
+}
+
+juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
+{
+    using F = juce::AudioParameterFloat;
+    using C = juce::AudioParameterChoice;
+    using B = juce::AudioParameterBool;
+    using R = juce::NormalisableRange<float>;
+    Apvts::ParameterLayout layout;
+
+    juce::StringArray scaleNames;
+    for (const auto& s : tune::kScales)
+        scaleNames.add (s.name);
+    juce::StringArray keys;
+    for (const auto* n : tune::kNoteNames)
+        keys.add (n);
+
+    layout.add (std::make_unique<C> (pid (id::mode), "Mode", modeNames(), 1));
+    layout.add (std::make_unique<C> (pid (id::quality), "Quality", juce::StringArray { "Live", "Standard", "High", "Ultra" }, 1,
+                                     juce::AudioParameterChoiceAttributes().withAutomatable (false)));
+    layout.add (std::make_unique<C> (pid (id::voice), "Voice", namesOf (kVoiceProfiles), 0,
+                                     juce::AudioParameterChoiceAttributes().withAutomatable (false)));
+    layout.add (std::make_unique<C> (pid (id::key), "Key", keys, 0));
+    layout.add (std::make_unique<C> (pid (id::scale), "Scale", scaleNames, 0));
+    layout.add (std::make_unique<F> (pid (id::referenceHz), "Reference A4", R (415.0f, 466.0f, 0.1f), 440.0f, unit ("Hz", 1)));
+    layout.add (std::make_unique<juce::AudioParameterInt> (pid (id::transpose), "Transpose", -24, 24, 0,
+                                                           juce::AudioParameterIntAttributes().withLabel ("st")));
+    layout.add (std::make_unique<F> (pid (id::fineTune), "Fine Tune", R (-100.0f, 100.0f, 0.1f), 0.0f, unit ("ct", 1)));
+
+    layout.add (std::make_unique<F> (pid (id::retune), "Retune Speed", retuneRange(), 20.0f,
+                                     juce::AudioParameterFloatAttributes().withStringFromValueFunction (msText).withLabel ("ms")));
+    layout.add (std::make_unique<C> (pid (id::retuneCurve), "Retune Curve", juce::StringArray { "Exponential", "Smooth", "Linear" }, 1));
+    layout.add (std::make_unique<F> (pid (id::strength), "Strength", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::flex), "Flex Tune", R (0.0f, 100.0f, 0.1f, 0.6f), 0.0f, unit ("ct", 1)));
+    layout.add (std::make_unique<F> (pid (id::flexKnee), "Flex Knee", R (0.0f, 50.0f, 0.1f), 10.0f, unit ("ct", 1)));
+    layout.add (std::make_unique<F> (pid (id::confidenceGate), "Confidence Gate", R (0.0f, 100.0f, 1.0f), 35.0f, percent()));
+    layout.add (std::make_unique<C> (pid (id::transition), "Transition", juce::StringArray { "Natural", "Quantize", "Glide", "Steps" }, 0));
+    layout.add (std::make_unique<F> (pid (id::transitionTime), "Transition Time", R (0.0f, 500.0f, 0.1f, 0.5f), 80.0f, unit ("ms", 1)));
+    layout.add (std::make_unique<F> (pid (id::stabilizer), "Note Stabilizer", R (0.0f, 100.0f, 0.1f), 50.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::vibrato), "Vibrato", R (-100.0f, 200.0f, 0.1f), 100.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::micro), "Micro Variation", R (-100.0f, 200.0f, 0.1f), 100.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::sustainThreshold), "Sustain Threshold", R (100.0f, 2000.0f, 1.0f, 0.5f), 400.0f, unit ("ms", 0)));
+    layout.add (std::make_unique<F> (pid (id::shortNoteResponse), "Short Note Response", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::naturalSustain), "Natural Sustain", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::pitchSustain), "Pitch Sustain", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::humanize), "Humanize", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::releasePreservation), "Release Preservation", R (0.0f, 100.0f, 0.1f), 50.0f, percent()));
+
+    layout.add (std::make_unique<F> (pid (id::vibDepth), "Vibrato Depth", R (0.0f, 200.0f, 0.1f, 0.6f), 0.0f, unit ("ct", 1)));
+    layout.add (std::make_unique<F> (pid (id::vibRate), "Vibrato Rate", R (1.0f, 10.0f, 0.01f), 5.5f, unit ("Hz", 2)));
+    layout.add (std::make_unique<C> (pid (id::vibShape), "Vibrato Shape", juce::StringArray { "Sine", "Triangle", "Square" }, 0));
+    layout.add (std::make_unique<F> (pid (id::vibDelay), "Vibrato Delay", R (0.0f, 2000.0f, 1.0f, 0.5f), 250.0f, unit ("ms", 0)));
+    layout.add (std::make_unique<F> (pid (id::vibAttack), "Vibrato Attack", R (0.0f, 2000.0f, 1.0f, 0.5f), 350.0f, unit ("ms", 0)));
+    layout.add (std::make_unique<F> (pid (id::vibVariation), "Vibrato Variation", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
+
+    layout.add (std::make_unique<F> (pid (id::formantShift), "Formant Shift", R (-1200.0f, 1200.0f, 0.1f), 0.0f, unit ("ct", 1)));
+    layout.add (std::make_unique<F> (pid (id::formantPreserve), "Formant Preserve", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
+    layout.add (std::make_unique<C> (pid (id::midiMode), "MIDI Mode", juce::StringArray { "Off", "Target", "Target (Octave)", "Scale" }, 0));
+
+    layout.add (std::make_unique<F> (pid (id::inputGain), "Input Gain", R (-24.0f, 24.0f, 0.01f), 0.0f, unit ("dB", 2)));
+    layout.add (std::make_unique<F> (pid (id::outputGain), "Output Gain", R (-24.0f, 24.0f, 0.01f), 0.0f, unit ("dB", 2)));
+    layout.add (std::make_unique<F> (pid (id::mix), "Mix", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
+    layout.add (std::make_unique<B> (pid (id::bypass), "Bypass", false));
+
+    for (int n = 0; n < 12; ++n)
+        layout.add (std::make_unique<B> (pid (id::notes[(std::size_t) n]), juce::String ("Note ") + tune::kNoteNames[(std::size_t) n], true));
+    return layout;
+}
+
+bool isExcludedFromPresets (const juce::String& parameterId)
+{
+    return parameterId == id::bypass || parameterId == id::quality || parameterId == id::voice;
+}
+
+void applyScale (juce::AudioProcessorValueTreeState& state, int scaleIndex, int keyRoot)
+{
+    if (scaleIndex < 0 || scaleIndex >= (int) tune::kScales.size() || scaleIndex == tune::kCustomScale)
+        return;
+    const auto mask = tune::absoluteMask (tune::kScales[(std::size_t) scaleIndex].mask, keyRoot);
+    for (int n = 0; n < 12; ++n)
+        set (state, id::notes[(std::size_t) n], (mask >> n) & 1u ? 1.0f : 0.0f);
+}
+
+void applyModeDefaults (juce::AudioProcessorValueTreeState& state, Mode mode)
+{
+    struct Values
+    {
+        float retune, curve, strength, flex, stabilizer, transition, transitionTime, vibrato, micro, shortResp,
+            naturalSustain, pitchSustain, humanize, release, vibDepth, vibShape, formantShift;
+    };
+    // retune curve stab trans tTime vib  micro short natS pitS  hum  rel  vDep vShp formant
+    Values v {};
+    switch (mode)
+    {
+        case Mode::Natural:        v = { 60, 1, 80, 15, 60, 0, 80, 100, 100, 30, 60, 0, 30, 70, 0, 0, 0 }; break;
+        case Mode::Studio:         v = { 25, 1, 100, 5, 50, 0, 80, 100, 80, 40, 40, 30, 10, 50, 0, 0, 0 }; break;
+        case Mode::Live:           v = { 20, 0, 100, 5, 40, 0, 60, 100, 90, 30, 30, 0, 0, 40, 0, 0, 0 }; break;
+        case Mode::Modern:         v = { 10, 1, 100, 0, 60, 1, 0, 60, 50, 60, 50, 50, 0, 30, 0, 0, 0 }; break;
+        case Mode::Classic:        v = { 5, 0, 100, 0, 50, 1, 0, 30, 30, 0, 0, 0, 0, 0, 0, 0, 0 }; break;
+        case Mode::HardTune:       v = { 0, 0, 100, 0, 70, 1, 0, 0, 0, 100, 0, 100, 0, 0, 0, 0, 0 }; break;
+        case Mode::Robot:          v = { 0, 0, 100, 0, 90, 1, 0, 0, 0, 100, 0, 100, 0, 0, 0, 0, 0 }; break;
+        case Mode::Electronic:     v = { 0, 0, 100, 0, 80, 3, 60, 0, 0, 100, 0, 100, 0, 0, 35, 2, 200 }; break;
+        case Mode::NaturalVibrato: v = { 30, 1, 100, 5, 60, 0, 80, 100, 100, 30, 100, 50, 20, 60, 0, 0, 0 }; break;
+        case Mode::Manual:         v = { 20, 0, 100, 0, 0, 0, 80, 100, 100, 0, 0, 0, 0, 0, 0, 0, 0 }; break;
+        case Mode::Count:          return;
+    }
+    set (state, id::retune, v.retune);
+    set (state, id::retuneCurve, v.curve);
+    set (state, id::strength, v.strength);
+    set (state, id::flex, v.flex);
+    set (state, id::stabilizer, v.stabilizer);
+    set (state, id::transition, v.transition);
+    set (state, id::transitionTime, v.transitionTime);
+    set (state, id::vibrato, v.vibrato);
+    set (state, id::micro, v.micro);
+    set (state, id::shortNoteResponse, v.shortResp);
+    set (state, id::naturalSustain, v.naturalSustain);
+    set (state, id::pitchSustain, v.pitchSustain);
+    set (state, id::humanize, v.humanize);
+    set (state, id::releasePreservation, v.release);
+    set (state, id::vibDepth, v.vibDepth);
+    set (state, id::vibShape, v.vibShape);
+    set (state, id::formantShift, v.formantShift);
+    set (state, id::formantPreserve, 100.0f);
+    if (mode == Mode::Live)
+        set (state, id::quality, 0.0f);
+    else if (mode == Mode::Natural || mode == Mode::Studio || mode == Mode::NaturalVibrato)
+        set (state, id::quality, 2.0f);
+    else
+        set (state, id::quality, 1.0f);
+}
+
+//==================================================================================================
+std::atomic<float>* ParameterReader::get (juce::AudioProcessorValueTreeState& s, const char* p)
+{
+    auto* v = s.getRawParameterValue (p);
+    jassert (v != nullptr);
+    return v;
+}
+
+ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
+    : quality (get (s, id::quality)), voice (get (s, id::voice)), key (get (s, id::key)), scale (get (s, id::scale)),
+      referenceHz (get (s, id::referenceHz)), transpose (get (s, id::transpose)), fineTune (get (s, id::fineTune)),
+      retune (get (s, id::retune)), retuneCurve (get (s, id::retuneCurve)), strength (get (s, id::strength)),
+      flex (get (s, id::flex)), flexKnee (get (s, id::flexKnee)), confidenceGate (get (s, id::confidenceGate)),
+      transition (get (s, id::transition)), transitionTime (get (s, id::transitionTime)), stabilizer (get (s, id::stabilizer)),
+      vibrato (get (s, id::vibrato)), micro (get (s, id::micro)), sustainThreshold (get (s, id::sustainThreshold)),
+      shortNoteResponse (get (s, id::shortNoteResponse)), naturalSustain (get (s, id::naturalSustain)),
+      pitchSustain (get (s, id::pitchSustain)), humanize (get (s, id::humanize)), releasePreservation (get (s, id::releasePreservation)),
+      vibDepth (get (s, id::vibDepth)), vibRate (get (s, id::vibRate)), vibShape (get (s, id::vibShape)),
+      vibDelay (get (s, id::vibDelay)), vibAttack (get (s, id::vibAttack)), vibVariation (get (s, id::vibVariation)),
+      formantShift (get (s, id::formantShift)), formantPreserve (get (s, id::formantPreserve)), midiMode (get (s, id::midiMode)),
+      inputGain (get (s, id::inputGain)), outputGain (get (s, id::outputGain)), mix (get (s, id::mix)), bypass (get (s, id::bypass))
+{
+    for (int n = 0; n < 12; ++n)
+        notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
+}
+
+tune::ZviaConfiguration ParameterReader::configuration() const noexcept
+{
+    tune::ZviaConfiguration c;
+    c.quality = (tune::QualityMode) juce::jlimit (0, 3, juce::roundToInt (quality->load()));
+    const auto& v = kVoiceProfiles[(std::size_t) juce::jlimit (0, (int) kVoiceProfiles.size() - 1, juce::roundToInt (voice->load()))];
+    c.minHz = v.minHz;
+    c.maxHz = v.maxHz;
+    return c;
+}
+
+tune::ZviaParameters ParameterReader::read() const noexcept
+{
+    tune::ZviaParameters p;
+    auto& c = p.correction;
+    c.keyRoot = juce::jlimit (0, 11, juce::roundToInt (key->load()));
+    const int scaleIndex = juce::jlimit (0, (int) tune::kScales.size() - 1, juce::roundToInt (scale->load()));
+    if (scaleIndex == tune::kCustomScale)
+    {
+        std::uint16_t absolute = 0;
+        for (int n = 0; n < 12; ++n)
+            if (notes[(std::size_t) n]->load() > 0.5f)
+                absolute = (std::uint16_t) (absolute | (1u << n));
+        // relative to the key root
+        c.scaleMask = tune::absoluteMask (absolute, 12 - c.keyRoot);
+    }
+    else
+    {
+        c.scaleMask = tune::kScales[(std::size_t) scaleIndex].mask;
+    }
+    c.referenceHz = referenceHz->load();
+    c.transposeCents = 100.0 * std::round (transpose->load()) + fineTune->load();
+    c.retuneMs = retune->load();
+    c.retuneCurve = (tune::RetuneCurve) juce::jlimit (0, 2, juce::roundToInt (retuneCurve->load()));
+    c.strength = strength->load() * 0.01;
+    c.flexCents = flex->load();
+    c.flexKneeCents = flexKnee->load();
+    c.confidenceGate = confidenceGate->load() * 0.01;
+    c.transition = (tune::TransitionStyle) juce::jlimit (0, 3, juce::roundToInt (transition->load()));
+    c.transitionMs = transitionTime->load();
+    c.stabilizer = stabilizer->load() * 0.01;
+    c.vibratoAmount = vibrato->load() * 0.01;
+    c.microAmount = micro->load() * 0.01;
+    c.sustainThresholdMs = sustainThreshold->load();
+    c.shortNoteResponse = shortNoteResponse->load() * 0.01;
+    c.naturalSustain = naturalSustain->load() * 0.01;
+    c.sustainLock = pitchSustain->load() * 0.01;
+    c.humanize = humanize->load() * 0.01;
+    c.releasePreservation = releasePreservation->load() * 0.01;
+    c.vibratoDepthCents = vibDepth->load();
+    c.vibratoRateHz = vibRate->load();
+    c.vibratoShape = (tune::VibratoShape) juce::jlimit (0, 2, juce::roundToInt (vibShape->load()));
+    c.vibratoDelayMs = vibDelay->load();
+    c.vibratoAttackMs = vibAttack->load();
+    c.vibratoVariation = vibVariation->load() * 0.01;
+    c.formantShiftCents = formantShift->load();
+    c.formantPreserve = formantPreserve->load() * 0.01;
+    c.midiMode = (tune::MidiMode) juce::jlimit (0, 3, juce::roundToInt (midiMode->load()));
+    p.inputGainDb = inputGain->load();
+    p.outputGainDb = outputGain->load();
+    p.mix = mix->load() * 0.01;
+    p.bypass = bypass->load() > 0.5f;
+    return p;
+}
+
+} // namespace zygote::params
