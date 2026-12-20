@@ -105,7 +105,7 @@ private:
     int statusCounter = 0, statusInterval = 4800, levelCount = 0;
     bool resetKeyRequested = false;
 
-    SpscFifo<CorrectionFrame, 2048> frames;
+    SpscFifo<CorrectionFrame, 512> frames; // 1.3 s of frames for a GUI polling at 30 Hz
     TripleBuffer<ZviaStatus> status;
     FormantAnalyzer formants;
     TripleBuffer<FormantSnapshot> formantStatus;

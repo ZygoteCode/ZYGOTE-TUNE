@@ -88,14 +88,16 @@ TEST_CASE ("Latency is reported to the host and follows the quality mode", "[plu
 TEST_CASE ("State round-trips through the host chunk", "[plugin][state]")
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
-    ZygoteTuneProcessor a;
+    auto aOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& a = *aOwner;
     setParam (a, params::id::retune, -12.5f);
     setParam (a, params::id::vibrato, 35.0f);
     setParam (a, params::id::scale, 3.0f);
     setParam (a, params::id::notes[3], 0.0f);
     juce::MemoryBlock chunk;
     a.getStateInformation (chunk);
-    ZygoteTuneProcessor b;
+    auto bOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& b = *bOwner;
     b.setStateInformation (chunk.getData(), (int) chunk.getSize());
     CHECK (std::abs (b.getState().getRawParameterValue (params::id::retune)->load() + 12.5f) < 0.01f);
     CHECK (std::abs (b.getState().getRawParameterValue (params::id::vibrato)->load() - 35.0f) < 0.01f);
@@ -130,7 +132,8 @@ TEST_CASE ("Every mode's recommended settings render cleanly", "[plugin][modes]"
     for (int m = 0; m < (int) params::Mode::Count; ++m)
     {
         INFO ("mode " << params::modeNames()[m]);
-        ZygoteTuneProcessor p;
+        auto owner = std::make_unique<ZygoteTuneProcessor>();
+        auto& p = *owner;
         params::applyModeDefaults (p.getState(), (params::Mode) m);
         p.setPlayConfigDetails (2, 2, 48000.0, 512);
         p.prepareToPlay (48000.0, 512);
@@ -145,7 +148,8 @@ TEST_CASE ("Every mode's recommended settings render cleanly", "[plugin][modes]"
 TEST_CASE ("Every factory preset loads and renders cleanly", "[plugin][presets]")
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
-    ZygoteTuneProcessor probe;
+    auto probeOwner = std::make_unique<ZygoteTuneProcessor>(); // processors are large: keep them off the stack
+    auto& probe = *probeOwner;
     const auto& list = probe.getPresetManager().getPresets();
     int factory = 0;
     std::set<juce::String> categories;
@@ -164,7 +168,8 @@ TEST_CASE ("Every factory preset loads and renders cleanly", "[plugin][presets]"
         if (! list[(std::size_t) i].factory)
             continue;
         INFO ("preset " << list[(std::size_t) i].category << " / " << list[(std::size_t) i].name);
-        ZygoteTuneProcessor p;
+        auto owner = std::make_unique<ZygoteTuneProcessor>();
+        auto& p = *owner;
         REQUIRE (p.getPresetManager().load (i));
         p.setPlayConfigDetails (2, 2, 48000.0, 512);
         p.prepareToPlay (48000.0, 512);
