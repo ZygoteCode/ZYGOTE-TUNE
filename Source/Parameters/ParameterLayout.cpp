@@ -193,7 +193,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
 bool isExcludedFromPresets (const juce::String& parameterId)
 {
-    return parameterId == id::bypass;
+    // Bypass, and the calibrated search range: it belongs to the singer, not to a preset.
+    return parameterId == id::bypass || parameterId == id::customMinHz || parameterId == id::customMaxHz;
 }
 
 void applyScale (juce::AudioProcessorValueTreeState& state, int scaleIndex, int keyRoot)

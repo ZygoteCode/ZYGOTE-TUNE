@@ -87,6 +87,7 @@ void PitchAnalyzer::reset() noexcept
     voicedLevelDb = 0.0;
     voicedLevelValid = false;
     lastVoiced = false;
+    lastVoicedHz = 0.0;
 }
 
 int PitchAnalyzer::getAnalysisDelaySamples() const noexcept
@@ -256,6 +257,17 @@ void PitchAnalyzer::addCandidate (Frame& f, double tau, bool fromDip) noexcept
     c.nccf = interpolate (nccf, tau);
     c.spectral = spectralEvidence (c.hz, &c.ihr);
     c.chordLike = chordPattern (c.hz) || secondVoice (c.hz);
+    {
+        // compressed magnitudes A = sqrt|X|: H1 - H2 = 40 log10 (A(f) / A(2f)), peak within +-1 bin
+        const double binHz = analysisRate / specFft.size();
+        double a1 = 0.0, a2 = 0.0;
+        for (double d : { -1.0, 0.0, 1.0 })
+        {
+            a1 = std::max (a1, magnitudeAt (c.hz + d * binHz));
+            a2 = std::max (a2, magnitudeAt (2.0 * c.hz + d * binHz));
+        }
+        c.h1h2 = 40.0 * std::log10 (std::max (a1, 1.0e-9) / std::max (a2, 1.0e-9));
+    }
     c.fromDip = fromDip;
 }
 
@@ -563,6 +575,32 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
         }
     }
     out.voiced = voiced;
+
+    // Phonation (voiced frames only). Fry: below ~85 Hz with irregular periods (low periodicity) or
+    // a frame-to-frame period jump of more than 8 %; breathy: HNR under 12 dB; head voice / falsetto:
+    // H1 - H2 above 8 dB with a clean source; otherwise modal.
+    if (voiced && hasCandidate)
+    {
+        const auto& c = f.c[(std::size_t) chosen];
+        const double r = std::clamp (f.periodicity, 1.0e-3, 0.999);
+        out.hnrDb = 10.0 * std::log10 (r / (1.0 - r));
+        out.h1h2Db = std::clamp (c.h1h2, -40.0, 40.0);
+        const double jump = lastVoicedHz > 0.0 ? std::abs (std::log2 (c.hz / lastVoicedHz)) : 0.0;
+        const bool irregular = f.periodicity < 0.8 || (jump > 0.11 && jump < 0.9); // > 8 %, not an octave
+        if (c.hz < 85.0 && irregular)
+            out.voiceState = VoiceState::Fry;
+        else if (out.hnrDb < 12.0)
+            out.voiceState = VoiceState::Breathy;
+        else if (out.h1h2Db > 8.0)
+            out.voiceState = VoiceState::Head;
+        else
+            out.voiceState = VoiceState::Modal;
+        lastVoicedHz = c.hz;
+    }
+    else
+    {
+        lastVoicedHz = 0.0;
+    }
 
     fifo[(std::size_t) fifoWrite] = out;
     fifoWrite = (fifoWrite + 1) % kFifoSize;

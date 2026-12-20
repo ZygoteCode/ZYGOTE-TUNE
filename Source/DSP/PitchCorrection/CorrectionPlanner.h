@@ -182,6 +182,8 @@ struct CorrectionFrame
     bool held = false;
     bool edited = false;               // a Pitch Editing Studio note or curve decided this frame
     double engineWeight = 0.0;         // hybrid resynthesis: 0 voice engine, 1 spectral engine
+    VoiceState voiceState = VoiceState::Unvoiced;
+    double h1h2Db = 0.0, hnrDb = 0.0;
 };
 
 /** ZYGOTE Adaptive Pitch Trajectory Engine (docs/MATHEMATICAL_MODEL.md section 5).

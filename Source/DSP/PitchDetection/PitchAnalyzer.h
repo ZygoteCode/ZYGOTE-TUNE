@@ -11,6 +11,16 @@
 namespace zygote::tune
 {
 /** One decided analysis frame of the ZVIA Multi-Estimator Pitch Consensus (MEPC). */
+/** Phonation estimate of a frame (docs/MATHEMATICAL_MODEL.md section 4.6). */
+enum class VoiceState : std::uint8_t
+{
+    Unvoiced = 0,
+    Modal,      // regular voice, balanced H1-H2
+    Breathy,    // audible aspiration: low harmonics-to-noise ratio
+    Head,       // head voice / falsetto: dominant fundamental (large H1-H2)
+    Fry         // vocal fry / creak: very low, irregular pulses (no musical pitch)
+};
+
 struct PitchFrame
 {
     long long centreSample = 0;  // host-rate sample index the estimate refers to
@@ -29,6 +39,9 @@ struct PitchFrame
     bool outOfRange = false;     // a periodic note above the voice range (left uncorrected)
     double interHarmonic = 0.0;  // inter-harmonic / harmonic magnitude ratio of the decision
     bool polyphonic = false;     // the decision looks like two notes (missing fundamental, sparse harmonics)
+    VoiceState voiceState = VoiceState::Unvoiced;
+    double h1h2Db = 0.0;         // level of the fundamental minus the second harmonic
+    double hnrDb = 0.0;          // harmonics-to-noise ratio from the periodicity, 10 log10(r / (1 - r))
 };
 
 struct PitchAnalyzerSettings
@@ -83,6 +96,7 @@ private:
         double hz = 0.0, tau = 0.0, cmndf = 1.0, nccf = 0.0, spectral = 0.0, emission = 1.0, ihr = 0.0;
         bool fromDip = false;
         bool chordLike = false; // missing fundamental with a sparse harmonic pattern (an interval)
+        double h1h2 = 0.0;      // dB, from the compressed spectrum of the candidate's own frame
     };
 
     struct Frame
@@ -134,6 +148,7 @@ private:
     double voicedLevelDb = 0.0;
     bool voicedLevelValid = false;
     bool lastVoiced = false;
+    double lastVoicedHz = 0.0;
 };
 
 } // namespace zygote::tune

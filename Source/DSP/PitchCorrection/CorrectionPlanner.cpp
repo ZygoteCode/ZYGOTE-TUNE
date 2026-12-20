@@ -462,6 +462,9 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     out.confidence = f.confidence;
     out.held = settings.holdNote;
     out.edited = edited;
+    out.voiceState = f.voiceState;
+    out.h1h2Db = f.h1h2Db;
+    out.hnrDb = f.hnrDb;
     keyDetector.decay (dt);
 
     // Melisma ends when fewer than 2 note changes happened in the last 800 ms.
@@ -756,7 +759,9 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
         if (! bypassed)
             strengthNow += edit.drift * body * (1.0 - strengthNow);
     }
-    const double gate = settings.confidenceGate > 0.0 ? smoothstep (f.confidence, 0.6 * settings.confidenceGate, 1.2 * settings.confidenceGate) : 1.0;
+    // Vocal fry has no musical pitch: it is never corrected (the gate closes, the correction glides out).
+    const double gate = (f.voiceState == VoiceState::Fry ? 0.0 : 1.0)
+                        * (settings.confidenceGate > 0.0 ? smoothstep (f.confidence, 0.6 * settings.confidenceGate, 1.2 * settings.confidenceGate) : 1.0);
     // Natural style: the singer's glides between notes pass (correction fades while the centre
     // moves fast), except inside melismas, whose short notes are corrected one by one. The onset
     // of a voiced run is not a glide between notes: there the Expressiveness control decides

@@ -97,7 +97,13 @@ void AnalysisPanel::paint (juce::Graphics& g)
         g.setColour (colours::confidence);
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) juce::jlimit (0.0, 1.0, frame.confidence)), 3.0f);
     }
-    line ("voice", frame.voiced ? "voiced" : "unvoiced / silent", frame.voiced ? colours::targetNote : colours::textMuted);
+    {
+        static constexpr const char* states[] { "voiced", "modal", "breathy", "head / falsetto", "fry (not corrected)" };
+        const int st = juce::jlimit (0, 4, (int) frame.voiceState);
+        line ("voice", frame.voiced ? juce::String (states[st]) + "  H1-H2 " + juce::String (frame.h1h2Db, 1) + "  HNR " + juce::String ((int) frame.hnrDb)
+                                    : juce::String ("unvoiced / silent"),
+              ! frame.voiced ? colours::textMuted : frame.voiceState == tune::VoiceState::Fry ? colours::warning : colours::targetNote);
+    }
     line ("note phase", juce::String (phaseName (frame.phase)) + (frame.voiced ? "  " + juce::String ((int) frame.noteAgeMs) + " ms" : "")
                             + (frame.melisma ? "  MELISMA" : "") + (frame.held ? "  HOLD" : ""),
           frame.melisma ? colours::confidence : colours::textPrimary);
