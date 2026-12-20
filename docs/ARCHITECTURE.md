@@ -67,3 +67,21 @@ phase vocoder di Laroche–Dolson sono scaduti; restano attivi o da verificare b
 rete, non usata) e una domanda Antares "DVA" sulla preservazione del vibrato non ancora pubblicata,
 da monitorare: l'approccio di ZYGOTE TUNE (scomposizione centro/vibrato con guadagni con segno) ha
 precedenti documentati in Melodyne, VariAudio e Waves Tune.
+
+## 7. Round 2: nuovi moduli
+
+| Modulo | File | Ruolo |
+|---|---|---|
+| Motore spettrale | `DSP/Resynthesis/SpectralShifter` | vocoder di fase a picchi bloccati, true envelope |
+| Motore HNM | `DSP/Resynthesis/HnmShifter` | armoniche + rumore, solo la differenza armonica è sintetizzata |
+| Ibrido, condizionamento, integrità | `DSP/ZviaProcessor` | scelta del motore, peso per frame, DC, livello |
+| Studio (motore) | `DSP/Studio/StudioPlan.h`, `StudioModel` | timeline, piano lock-free, modello, segmentazione |
+| Calibrazione | `DSP/Analysis/VoiceCalibration.h` | statistiche della voce dai frame del motore |
+| Studio (GUI) | `UI/StudioView`, `UI/StudioInspector` | editor sulla timeline, inspector per nota |
+| Voce (GUI) | `UI/VoicePanel` | calibrazione, profili JSON |
+
+Thread: lo Studio vive sul message thread (timer a 10 Hz del processore: drena la FIFO di cattura, segmenta,
+pubblica il piano in un `SnapshotBuffer` senza copia per il lettore); il thread audio legge il piano una volta
+per blocco e la `TimelineMap` dalla posizione dell'host. Lo stato dello Studio (gzip + base64) è un figlio
+`STUDIO` dello stato del plug-in; una copia compressa è tenuta per le richieste dell'host da altri thread, e un
+ripristino fuori dal message thread viene applicato dal timer.

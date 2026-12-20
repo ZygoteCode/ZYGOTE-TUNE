@@ -42,3 +42,17 @@ Registro cronologico delle decisioni tecniche, dei risultati misurati e dei prob
 - **Test**: 31 casi DSP + 7 casi plugin (parametri, latenza all'host, stato, MIDI, modalità, preset
   di fabbrica, editor). Un'istanza statica di `ScopedJuceInitialiser_GUI` faceva uscire i test con
   codice 116 alla chiusura: inizializzatore locale per test, come in ZYGOTE COMP.
+
+## 2026-12-20 — Round 2: lavoro completo su analisi, motori, Studio e validazione
+
+- ZAPTE v2 esposto nel plug-in (72 parametri): strategie per modalità, melisma, scoop, humanize per componenti,
+  Dynamic Flex, accordi MIDI/manuali, MIDI velocity e canale, note virtuali, vibrato sincronizzato al tempo.
+- Calibrazione della voce e profili salvati; profilo Custom (Calibrated).
+- Motori vocoder di fase e HNM (sviluppati in worktree separati, integrati dopo revisione) e modalità Auto ibrida.
+- Pitch Editing Studio: cattura sulla timeline dell'host, segmentazione, edit per nota, quantizzazione
+  selettiva, curve disegnabili, undo/redo, stato nel progetto, timeline delle tonalità.
+- Benchmark di qualità audio: 9 difetti trovati (giunzioni Live, note fuori intervallo, bicordi, DC, livello,
+  immagine stereo, immagini del ricampionatore); 7 corretti con test di regressione, 2 documentati.
+- Benchmark su dati reali (vocadito, PTDB-TUG, VocalSet scaricati con approvazione dell'utente, non versionati).
+- Centro senza vibrato ai minimi quadrati per i modi con poco lookahead; fonazione (modale, breathy, testa, fry).
+- 199 preset; documentazione aggiornata.

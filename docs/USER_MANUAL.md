@@ -67,9 +67,58 @@ fase della nota e durata, vibrato (frequenza ed estensione), correzione applicat
 Tab/Shift+Tab tra i controlli, frecce per regolare, Ctrl+Z / Ctrl+Y annulla e ripeti, finestra
 ridimensionabile (interfaccia vettoriale scalata), tooltip su ogni controllo.
 
+## Motore di risintesi (scheda FORMANT & OUTPUT)
+- **Auto (Hybrid)** (default): PSOLA sulla voce pulita, vocoder di fase sui passaggi con respiro, rumore,
+  rientri o più voci, con dissolvenza frame per frame. Nessuna latenza in più in Standard con Wide.
+- **Voice (PSOLA)**: solo il motore a periodi (il più leggero).
+- **Spectral (PV)**: solo il vocoder di fase (prese rumorose o con rientri).
+- **HNM (Harmonic+Noise)**: sposta solo le armoniche, respiro e consonanti restano identici; ~10 ms di latenza
+  in più in Standard e più CPU.
+- In qualità Live si usa sempre il motore a bassa latenza. Cambiare motore ri-prepara il motore audio.
+
+## Schede HUMANIZE e MIDI & CHORDS
+- **HUMANIZE**: quote della manopola Humanize — Naturalness (note lunghe più morbide e libere fino a 12 cent),
+  Expressiveness (mantiene gli scoop d'attacco), Pitch Variation (micro-variazione naturale solo dove manca),
+  Transition Humanize (overshoot naturale sulle transizioni artificiali); isteresi e persistenza del Note
+  Stabilizer al 100 %.
+- **EXPRESSION**: anche Dynamic Flex, Long Notes (correzione più lenta delle note lunghe) e Duration Sensitivity.
+- **VIBRATO SYNTH**: Release (sfuma prima della fine nota), Nat. Rate (velocità del vibrato del cantante, con la
+  sua profondità) e Sync al tempo dell'host (1/1 … 1/16T).
+- **MIDI & CHORDS**: Chord Mode (Off, MIDI = le note tenute sono l'accordo con MIDI Mode Off, Manual = radice e
+  tipo scelti), Chord Gravity, canale MIDI (Omni = tutti), VELOCITY (la velocity scala la forza nelle modalità
+  Target). Clic destro su un tasto della tastiera: nota bersaglio virtuale. **HOLD** congela la nota bersaglio.
+
+## Voce: calibrazione (scheda VOICE)
+Premi CALIBRATE e canta ~8 secondi nella tua estensione abituale: range (5–95 %), altezza tipica, intonazione
+mediana, vibrato, brillantezza e formanti medi. APPLY RANGE imposta Voice = Custom (Calibrated) con l'intervallo
+di ricerca suggerito (meno latenza, meno errori d'ottava). SAVE/LOAD PROFILE salva e richiama profili JSON in
+Documenti/ZYGOTE TUNE/Voices. Il range calibrato non viene salvato nei preset.
+
+## Pitch Editing Studio (pulsante STUDIO)
+1. Premi **CAPTURE** e avvia l'host: l'altezza della traccia viene registrata sulla timeline dell'host (una
+   nuova cattura dello stesso tratto lo sostituisce). Le note vengono segmentate mentre canti.
+2. **SELECT**: clic, Shift-clic o riquadro per selezionare; trascina in verticale per cambiare il target
+   (semitoni; Alt = cent liberi); doppio clic = torna al motore in tempo reale; clic destro = menu (quantizza,
+   reset, bypass, split, merge, vibrato, transizione, drift, onset).
+3. **DRAW**: disegna una curva di pitch (l'uscita la segue esattamente); Alt-trascina cancella le curve.
+   **SPLIT**: clic su una nota per dividerla.
+4. Inspector a destra: Strength (quantizzazione selettiva), Drift corr., Vibrato, Transition (Global o ms),
+   Onset keep (Global o %), Bypass, QUANTIZE con quantità e velocità, SPLIT AT PLAYHEAD, MERGE.
+5. **EDITS ON** confronta con e senza modifiche; **FOLLOW** segue il playhead; Ctrl+Z / Ctrl+Y annullano e
+   ripetono le modifiche dello Studio; Q quantizza, B bypass, Canc reset, frecce ±1 semitono (Shift ±10 cent).
+6. La striscia in alto mostra le tonalità rilevate lungo la timeline. Le modifiche sono salvate nel progetto
+   dell'host. Le note non modificate restano corrette dal motore in tempo reale. Niente ARA2.
+
+## Analisi
+Il pannello mostra anche la fonazione (modale, breathy, testa/falsetto, fry con H1–H2 e HNR: il fry non viene
+mai corretto), melisma e HOLD, asimmetria del vibrato, deriva e stabilità della nota. Note sopra l'intervallo
+di ricerca e bicordi (terze, seste) vengono lasciati intatti.
+
 ## Limiti noti (0.1.0)
-- Materiale monofonico: armonizzazioni e rientri di altre voci riducono la confidenza.
+- Materiale monofonico: quarte e quinte giuste non vengono riconosciute come bicordi; voci molto vicine come
+  livello si correggono meno (confidenza ridotta).
 - Motore Live: i formanti seguono il pitch sugli spostamenti grandi; usa Standard o superiore per
   la preservazione dei formanti e per le funzioni che richiedono lookahead.
-- Pitch Editing Studio offline, ARA2, pannello di visualizzazione dei formanti e build macOS non
-  sono inclusi in questa versione.
+- Immagine stereo: con un ritardo tra i canali il motore Standard può alterare la differenza di livello
+  (fino a ~1.4 dB a ±500 cent).
+- Nessun test d'ascolto, nessun test in DAW automatizzato, niente ARA2 e build macOS.

@@ -65,3 +65,43 @@ dichiarata finché non viene eseguito.
 ## 7. Test d'ascolto
 Previsti (ABX/MUSHRA su naturalezza, timbro, vibrato, transizioni, artefatti, intonazione
 percepita) e non ancora eseguiti.
+
+## 8. Round 2 — qualità audio, dati reali, robustezza
+
+### 8.1 Test automatici
+99 casi DSP (Catch2, `zygote_tune_tests`) e 8 casi del plug-in (`zygote_tune_integration_tests`, 867 asserzioni,
+tutti i 199 preset renderizzati senza valori non finiti). Nuove suite: motore spettrale, HNM, ibrido, difetti di
+qualità, Studio (modello, piano, timeline, override, round-trip dello stato), calibrazione, fonazione.
+
+### 8.2 Qualità audio (`Research/Reports/QUALITY_BENCHMARK.md`, materiale sintetico)
+| Difetto | Prima | Dopo |
+|---|---|---|
+| Giunzioni Live sotto 180 Hz | inter-armonico −42…−53 dB | −88…−115 dB a 110 Hz |
+| Note sopra l'intervallo (1300 Hz, Wide) | subarmonica, −13.4 dB di livello | frame *out of range*, nota intatta |
+| Note sotto l'intervallo (55 Hz, Wide) | 25 % voiced a 627–651 Hz | 0 % voiced |
+| Offset DC + pitch giù | ronzio −39.6 dBFS, DC 0.0433 | DC 0.0500, artefatto ≤ −67 dB sotto il DC |
+| Livello dipendente dallo shift | −2.5…+1.25 dB | entro ±0.04 dB |
+| Bicordi (terze) | corretti verso un F0 inesistente | riconosciuti e lasciati intatti |
+| DC puro | 97–99 % dei frame voiced | 0 % |
+
+Tutti i motori (Voice, Spectral, HNM) portano una vocale a +35 cent a 220.006–220.009 Hz; livello a ±500 cent
+entro 0.02 dB con formanti preservati o al seguito.
+
+### 8.3 Dati reali (`Research/Reports/REAL_PITCH_BENCHMARK.md`)
+| Dataset | ZVIA RPA | ZVIA ottave | YIN di riferimento RPA |
+|---|---|---|---|
+| vocadito (canto, 40 file) | 0.979 (0.989 esclusi i bordi di voicing) | 0.7 % | 0.899 (0.944) |
+| PTDB-TUG (parlato, sottoinsieme) | 0.798 (0.813 con intervallo Wide) | 1.8 % | 0.600 |
+
+Errore mediano su vocadito 2.24 cent. Il parlato (riferimento da laringografo, F0 molto mobile) è più difficile
+per tutti i metodi. VocalSet non ha riferimento: solo statistiche di coerenza. Le misure sono state eseguite
+prima dei controlli di robustezza del round 2; il loro confronto "dopo" è nel report quando disponibile.
+
+### 8.4 CPU (`zygote_tune_perf`, solo `process()`, stereo, un core)
+| Qualità | 44.1 kHz | 48 kHz | 96 kHz |
+|---|---|---|---|
+| Live | 4.5 % | 4.8 % | 5.3 % |
+| Standard / High / Ultra, motore Auto (PSOLA + PV in parallelo) | 7.3–7.8 % | 9.4–10.2 % | 11.4–11.5 % |
+
+### 8.5 Non ancora fatto
+Test d'ascolto, test in DAW e pluginval, confronto con prodotti commerciali.

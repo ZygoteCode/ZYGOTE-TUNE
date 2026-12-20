@@ -32,3 +32,14 @@ Indicazioni: **Live** per registrare e per il monitoraggio; **Standard** come im
 in mix; **High/Ultra** quando servono analisi del vibrato centrata, anticipazione (retune negativa),
 preservazione dei rilasci e transizioni pianificate (rendering e mix). Restringere **Voice**
 all'estensione reale del cantante riduce latenza ed errori d'ottava.
+
+## Motori di risintesi (round 2)
+
+- **Voice (PSOLA)**: formula sopra.
+- **Auto (Hybrid)** e **Spectral (PV)**: `L = max(L_PSOLA, N)` con `N` = finestra STFT (2048 campioni a 48 kHz,
+  42.7 ms). In Standard con l'intervallo Wide `L_PSOLA` è già maggiore: nessuna latenza in più
+  (misurato: 3327 campioni con f_min = 70 Hz sia per Voice sia per Auto e Spectral).
+- **HNM**: `L = D_an + Λ·hop + L_HNM`, `L_HNM = D·(2·12 + H_i + ⌈1.5·1.11·fs_i/f_min⌉ + 12)` (27.8 ms a 48 kHz con
+  f_min = 70 Hz): circa 10 ms in più (misurato: 3786 campioni in Standard con f_min = 70 Hz).
+- **Live**: sempre il motore a bassa latenza, qualunque sia il motore scelto.
+- Il DC stimato viene ritardato della stessa latenza, quindi dry, mix e bypass restano allineati.

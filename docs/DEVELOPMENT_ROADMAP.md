@@ -18,15 +18,21 @@ pre-release) con changelog in inglese, VST3 e Standalone.
 | M10 | Preset | 180+ preset verificati sul motore reale | fatto (v0.1.0) |
 | M11 | Benchmark e release | benchmark pitch/correzione/formanti/CPU, release v0.1.0 | fatto (v0.1.0); test d'ascolto, materiale reale e confronto commerciale da fare |
 
+## Fatto nel round 2 (2026-12-20)
+
+Monitor dei formanti; ZAPTE v2 (strategie, melisma, scoop, humanize per componenti, Dynamic Flex, accordi,
+MIDI velocity/canale, vibrato sincronizzato); motori vocoder di fase e HNM con modalità Auto ibrida;
+condizionamento dell'ingresso e integrità dell'uscita; robustezza dell'analisi (fuori intervallo, inter-armonico,
+bicordi, fonazione); calibrazione della voce e profili; Pitch Editing Studio con curve disegnabili e timeline
+delle tonalità; benchmark su dati reali (vocadito, PTDB-TUG, VocalSet) e benchmark di qualità audio con i
+difetti trovati corretti; 199 preset.
+
 ## Prossimi passi (ordine proposto)
 
-1. Analisi dei formanti (inviluppo spettrale, F1–F3 con confidenza), pannello formanti e monitor
-   d'integrità ingresso/uscita in GUI.
-2. Motore armonico-più-rumore per lo Studio (spostamenti ampi, modalità creative) con stadio di
-   inviluppo comune; phase vocoder a picchi agganciati come rete di sicurezza.
-3. Calibrazione della confidenza e dei default su registrazioni reali annotate (VocalSet, vocadito,
-   PTDB-TUG: download da approvare), test d'ascolto ABX/MUSHRA.
-4. Ottimizzazione CPU (FFT reali, hop adattivo) con profilazione dedicata.
-5. Accordi da traccia MIDI con priorità sulle note di scala; curve di pitch disegnabili.
-6. Pitch Editing Studio offline ed eventuale ARA2 (da dichiarare solo dopo test reali).
-7. Build macOS (richiede macchina Apple).
+1. Test d'ascolto ABX/MUSHRA e test in DAW (Reaper, Cubase, Ableton, FL Studio) con pluginval.
+2. Immagine stereo con ritardo tra i canali (segni per canale o elaborazione mid/side).
+3. Riconoscimento di quarte e quinte come bicordi; stima multi-F0 per i cori.
+4. Elaborazione avanzata dei formanti (contrasto dell'inviluppo, freeze) comune a tutti i motori.
+5. Limitatore di sicurezza opzionale per ingressi già clippati.
+6. Ottimizzazione CPU del modo Auto (FFT reale, hop adattivo).
+7. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).

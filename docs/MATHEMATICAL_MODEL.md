@@ -230,3 +230,98 @@ che massimizza la correlazione tra le due posizioni di lettura, con crossfade a 
 campioni per campione (≈ 0.7 cent, inudibile), così la latenza dichiarata è il ritardo medio reale.
 Latenza ≈ `d_min + P_tip/2` (2.1–4.7 ms a 48 kHz secondo l'intervallo vocale). In questo motore i
 formanti seguono il pitch (ricampionamento).
+
+## 8. Risintesi ibrida — `ZviaProcessor.cpp`, `Resynthesis/SpectralShifter`, `Resynthesis/HnmShifter`
+
+Tre motori con lo stesso contratto (traccia F0, traccia dello shift `{Δ, β, wet}`, latenza fissa scelta in
+`prepare()`), selezionati dal parametro **Engine**:
+
+- **Voice (PSOLA)** — sez. 7.
+- **Spectral (PV)**: vocoder di fase a picchi bloccati (Laroche & Dolson 1999). STFT con finestra
+  `N = 2^round(log2(0.0427 · fs))` (2048 a 48 kHz), picchi e regioni d'influenza calcolati sul segnale mid e
+  condivisi dai canali; ogni regione è traslata di `r = 2^(Δ/1200)` con rotazione di fase coerente. L'inviluppo
+  spettrale è stimato con il *true envelope* (cepstro iterato, Röbel & Rodet 2005): con preservazione dei
+  formanti l'ampiezza traslata è riportata sull'inviluppo originale campionato a `f·β`. Reset di fase ancorato
+  agli attacchi (onset). Latenza minima = `N` campioni.
+- **HNM (armoniche + rumore)**: ogni 2.5 ms si analizzano esattamente 3 periodi della F0 locale a ~22–24 kHz
+  (F0 raffinata per frame); si sintetizza solo la differenza `d = ĥ − h` tra la parte armonica traslata e quella
+  originale e la si somma all'ingresso ritardato, quindi respiro, consonanti e il contenuto sopra 8 kHz passano
+  intatti e Δ = 0, β = 1 è un'identità esatta. Fase: modello sorgente-filtro (la fase del tratto vocale segue i
+  formanti); armoniche rumorose modellate solo in parte; fasi della sorgente lisciate per grandi shift verso il
+  basso. Latenza minima `L = D·(2·12 + H_i + ⌈1.5·1.11·fs_i/f_min⌉ + 12)`.
+- **Auto (Hybrid)**: PSOLA e PV girano in parallelo; il planner calcola per frame
+  `w* = 1 − smoothstep(min(c, p), 0.45, 0.75)` (c confidenza, p periodicità), lo liscia con
+  `τ = 15 ms` e lo mantiene nei tratti non intonati; l'uscita è `y = (1 − w)·y_PSOLA + w·y_PV`.
+  Voce pulita → PSOLA; respiro, rumore, rientri, polifonia → PV.
+
+Tutti i motori che usano il percorso spettrale condividono una sola latenza `L ≥ N`; con HNM l'orchestratore
+usa `L = D_an + Λ·hop + L_HNM`, così la traccia F0 copre già il bordo lontano di ogni finestra d'analisi.
+
+## 9. Condizionamento dell'ingresso e integrità dell'uscita
+
+- Analisi: passa-alto Butterworth del 2° ordine a 30 Hz sul segnale mono prima del decimatore (il DC puro
+  non è più "intonato").
+- DC sul percorso audio: per canale `ĉ[n] = LP₄(x[n])` (due SVF TPT in cascata, 3 Hz, Q 0.5412 e 1.3066);
+  i motori ricevono solo `x − ĉ`; `ĉ` ritardato di `L` campioni viene risommato al ramo dry e al ramo wet.
+  Un offset non viene quindi modulato dalle finestre (niente ronzio verso il basso) e dry/bypass restano esatti.
+- Livello: energie esponenziali (τ = 200 ms, solo nei frame voiced) `E_d` del dry AC e `E_w` del wet AC,
+  `g* = clamp(√((E_d+ε)/(E_w+ε)), 0.708, 1.413)`, `g` lisciato con τ = 50 ms e applicato al wet AC.
+
+## 10. Robustezza dell'analisi — `PitchAnalyzer.cpp`
+
+- **Sopra l'intervallo**: se esiste un dip della CMNDF in `[τ_min/2, τ_min)` con `d' < 0.15`,
+  `d' ≤ min_{[τ_min,τ_max]} d' + 0.03` e `S(fs/τ) ≥ S(fs/2τ)` (evidenza spettrale), il periodo vero è più corto
+  del minimo consentito: frame *out of range*, voicing 0, nessuna correzione.
+- **Inter-armonico**: per la decisione `f` si misura `IHR = Σ h^-½ A((h−½)f) / Σ h^-½ A(hf)`; se `f ≥ 2·f_min`
+  (dove lo spettro risolve mezza spaziatura armonica) il voicing è moltiplicato per `1 − smoothstep(IHR, 0.65, 0.9)`.
+- **Polifonia**: (a) fondamentale assente con armoniche h3–h8 sparse (< 60 % presenti: terze, seste) oppure
+  (b) per `f ≥ 2.2·f_min` almeno due picchi (o uno a ≥ 0.8) a ≥ 0.5 dell'armonica più forte fuori dai lobi delle
+  armoniche di `f`: frame polifonico, voicing × 0.15, nessuna correzione. Quarte e quinte non sono riconosciute.
+- **Fonazione** (sez. 4.6): `HNR = 10 log10(p/(1−p))`, `H1−H2 = 40 log10(A(f)/A(2f))` (A = √|X|).
+  Fry: `f < 85 Hz` e periodi irregolari (p < 0.8 o salto di periodo > 8 %) → mai corretto; breathy: HNR < 12 dB;
+  testa/falsetto: H1−H2 > 8 dB; altrimenti modale.
+
+## 11. ZAPTE v2 — estensioni
+
+- **Strategie**: Classic (Classic, Hard Tune, Robot: velocità e vibrato accoppiati, si corregge il pitch
+  istantaneo), Manual (nessun adattamento automatico alla durata), Decoupled (tutte le altre modalità).
+- **Centro senza vibrato con poco lookahead**: quando il lookahead disponibile è inferiore a mezzo periodo di
+  vibrato, `x(k) = a + b·k/K + c·sin(ωk) + d·cos(ωk)` è stimato ai minimi quadrati sull'ultimo periodo
+  (ω = 2π·f_v·hop): centro `a`, vibrato `d` al frame deciso (Standard e Live).
+- **Melisma**: ≥ 3 cambi di nota in 600 ms; dentro un melisma isteresi × 0.5, persistenza × 0.3, retune × 0.4.
+- **Onset**: con lookahead il target nasce dalla parte stabile della nota; nei primi 80 ms la protezione glide
+  è sostituita da `scoopKeep = H·Expressiveness·(1 − age/80 ms)·smoothstep(|x − T|, 20, 60)`.
+- **Humanize** come somma di componenti: Naturalness (note lunghe più morbide e tolleranza fino a 12 cent),
+  Expressiveness (scoop mantenuti), Pitch Variation (micro-variazione 10–20 Hz solo dove manca), Transition
+  Humanize (overshoot del 13 % dell'intervallo con picco a ~107 ms, Saitou et al. 2005).
+- **Dynamic Flex**: tolleranza `+ D·(8·(1−c) + 10·[nota non stabile nella triade/accordo])`.
+- **Accordi**: contesto da MIDI tenuto (MIDI Mode Off) o manuale; le note dell'accordo attraggono le altezze
+  intermedie fino a 50 cent·Gravity.
+- **Vibrato**: rate naturale riscalato (stessa ampiezza istantanea, fase avanzata a scala·rate), rilascio prima
+  della fine nota, sincronizzazione al tempo dell'host `f = BPM/60 · cicli per battuta`.
+- **MIDI**: filtro di canale, velocity → forza nelle modalità Target, note virtuali dalla tastiera.
+
+## 12. Pitch Editing Studio — `Studio/StudioModel`, `Studio/StudioPlan`
+
+- **Cattura**: ogni frame d'analisi `(t_host, cents, confidenza, livello, voiced)` mentre l'host suona; `t_host`
+  da una `TimelineMap` (una voce per tratto continuo di trasporto: salti, loop e stop creano una nuova voce) che
+  converte il campione d'ingresso in secondi dell'host. Griglia a 5 ms; una nuova cattura sostituisce lo stesso tratto.
+- **Segmentazione**: tratti voiced (buchi ≤ 30 ms colmati); centro = mediana ±30 ms poi media ±90 ms; nuova nota
+  quando il centro resta > 0.75 semitoni dalla nota corrente per 60 ms (taglio riportato al bordo di ±0.5
+  semitoni, semitono della nuova nota dalla mediana dei 200 ms successivi); frammenti < 40 ms uniti; vicini sullo
+  stesso semitono (|Δ mediana| < 50 cent) uniti; altezza originale = mediana del corpo (15 % tagliato ai bordi).
+- **Edit per nota**: target, strength (quantizzazione selettiva), drift, vibrato (−1…2), tempo di transizione,
+  onset, bypass; split, merge, curve disegnate che sostituiscono il loro intervallo; 200 passi di undo/redo.
+- **Piano**: solo le note editate e le curve, in un `SnapshotBuffer` (triplo buffer senza copia per il lettore).
+  Per ogni frame il motore chiede `query(t_host)`: curva (vince) → uscita = curva; nota → target forzato,
+  tolleranza 0, `s' = s + drift·body·(1 − s)`, retune = transizione, vibrato = gain della nota, onset per nota;
+  bypass → correzione 0. Le note non editate restano al motore in tempo reale.
+- **Timeline delle tonalità**: ensemble di tonalità su finestre di 8 s ogni secondo, note pesate per la
+  sovrapposizione; finestre confidenti unite in segmenti.
+
+## 13. Calibrazione della voce — `Analysis/VoiceCalibration.h`
+
+Su N secondi di frame voiced con confidenza ≥ 0.6: istogramma a 10 cent → percentili 5/50/95 (range e altezza
+tipica), intervallo di ricerca suggerito `[P5 − 5 semitoni, P95 + 7 semitoni]`, intonazione = mediana
+`|centro − nota più vicina|`, vibrato (rate, profondità, quota di tempo), brillantezza (inviluppo > 2 kHz meno
+< 1 kHz), F1/F2 medi pesati per la confidenza.
