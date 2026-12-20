@@ -14,31 +14,64 @@ First complete release.
     correlation, harmonic-minus-interharmonic spectral evidence, candidates with octave relatives,
     emission/continuity costs, causal or fixed-lag Viterbi decoding, voicing with a tracked noise
     floor and hysteresis, confidence from cost and estimator agreement.
-  - *ZAPTE* correction planner: vibrato-free note centre, vibrato detection, target selection with
-    hysteresis and persistence (Note Stabilizer), Flex Tune with soft knee, confidence gate,
-    Retune Speed with a rigorous definition (90 % settling time, three curves, 0 = instant, negative =
-    lookahead anticipation), transition styles (Natural, Quantize, Glide, Steps), signed vibrato and
-    micro-variation gains independent of the speed, note phase and duration intelligence (short-note
-    response, Natural Sustain, Pitch Sustain, Humanize with seeded micro-variation, release
-    preservation), artificial vibrato, formant shift and preservation, MIDI target / octave / scale.
+  - *Robust analysis*: notes above the voice range are flagged and left uncorrected instead of being
+    tracked an octave low; decisions with as much energy between the harmonics as on them lose their
+    voicing (notes below the range, dense noise); two-note intervals (thirds, sixths: missing
+    fundamental with sparse harmonics, or a second harmonic series) are marked polyphonic and left
+    alone; phonation estimate (modal, breathy, head voice / falsetto, vocal fry) with H1-H2 and HNR;
+    vocal fry is never corrected.
+  - *ZAPTE* correction planner: vibrato-free note centre (centred mean, or a least-squares
+    sinusoid-plus-trend fit when the lookahead is short), vibrato detection, target selection with
+    direction-aware hysteresis and persistence (Note Stabilizer with its own hysteresis and
+    persistence), Hold Note, Flex Tune with soft knee and Dynamic Flex, confidence gate, Retune Speed
+    with a rigorous definition (90 % settling time, three curves, 0 = instant, negative = lookahead
+    anticipation), transition styles (Natural, Quantize, Glide, Steps), signed vibrato and
+    micro-variation gains independent of the speed, per-mode strategies (Classic, Decoupled,
+    Manual), melisma detection (note-by-note correction of runs), onset scoop handling, note phase
+    and duration intelligence (short-note and long-note response, duration sensitivity, Natural
+    Sustain, Pitch Sustain), Humanize split into Naturalness, Expressiveness, Pitch Variation and
+    Transition Humanize (measured natural overshoot), release preservation, artificial vibrato with
+    release and host-tempo sync, natural vibrato rate scaling, formant shift and preservation, MIDI
+    target / octave / scale modes with velocity and channel, chord context (MIDI or manual) with
+    gravity, drift and stability statistics.
   - *Harmonic context*: 26 documented scales plus custom note sets; Auto Key with an ensemble of
     three key profiles, posterior, alternatives and an explicit ambiguity rule.
-  - *Resynthesis*: formant-preserving pitch-synchronous engine (phase-consistent marks, asymmetric
-    windows forming an exact partition of unity, formant ratio per grain) and a low-latency
-    variable-rate pitch-synchronous engine for tracking; consonant-preservation crossfade.
+  - *Resynthesis*: formant-preserving PSOLA (phase-consistent marks, asymmetric windows forming an
+    exact partition of unity), a phase-locked phase vocoder with true-envelope formant preservation
+    and onset-anchored phase reset, a harmonic-plus-noise engine that synthesises only the change of
+    the harmonic part (breath and consonants untouched), an **Auto** hybrid that crossfades PSOLA and
+    the vocoder frame by frame by the reliability of the analysis, and a low-latency engine for Live
+    tracking with correlation-aligned splices.
+  - *Input conditioning and output integrity*: analysis high-pass, DC estimate that bypasses the
+    shifters and is re-added after the latency, adaptive wet/dry energy match; consonant-preservation
+    crossfade.
   - Four quality modes (Live ~3 ms, Standard, High, Ultra) with fixed latency reported to the host.
-- **Plug-in** (VST3 + Standalone): 50 parameters with stable IDs, 10 modes, voice-range profiles,
-  MIDI input, undo/redo, versioned state, latency-compensated bypass, factory and user presets.
-- **Interface** in the ZYGOTE visual identity: scrolling pitch display, analysis panel with Auto
-  Key, note keyboard, preset browser, main and advanced controls, scalable canvas.
-- **180+ factory presets** in 13 categories.
-- **Validation**: 38 automated test cases (DSP and plug-in), reproducible Python benchmarks for
-  pitch detection, correction, formants, transparency, latency and CPU on synthetic material with
-  exact ground truth; Italian documentation (research report, mathematical model, architecture,
-  latency, validation, user manual).
+- **Pitch Editing Studio**: pitch capture on the host timeline, note segmentation, per-note targets,
+  selective quantisation, drift correction, vibrato, transition time, onset handling and bypass,
+  split and merge, drawn pitch curves, key-change timeline, 200-step undo/redo, A/B switch, edits
+  stored in the host project (no ARA2).
+- **Voice calibration**: measures range, typical pitch, intonation, vibrato, brightness and formants
+  from 8 seconds of singing; Custom (Calibrated) voice profile; voice profiles saved as JSON.
+- **Plug-in** (VST3 + Standalone): 72 parameters with stable IDs, 10 modes, voice-range profiles,
+  engine choice, MIDI input with virtual target notes from the keyboard, undo/redo, versioned state,
+  latency-compensated bypass, factory and user presets.
+- **Interface** in the ZYGOTE visual identity: scrolling pitch display, analysis panel with Auto Key
+  and phonation, formant monitor, note keyboard, Studio editor and inspector, voice calibration
+  panel, preset browser, main and advanced controls (Expression, Humanize, Vibrato Synth, MIDI &
+  Chords, Formant & Output, Formant Monitor, Voice), scalable canvas.
+- **199 factory presets** in 13 categories.
+- **Validation**: 99 DSP test cases and 8 plug-in test cases (every factory preset rendered);
+  reproducible Python benchmarks for pitch detection on synthetic signals and on public datasets
+  (vocadito, PTDB-TUG, VocalSet), correction, audio quality (with the defects it found fixed and
+  regression-tested), latency and CPU; Italian documentation (research report, mathematical model,
+  architecture, latency, validation, user manual, roadmap, development log).
 
 ### Known limitations
-- Synthetic validation only; listening tests and annotated real recordings are pending.
+- No listening tests, automated DAW tests or pluginval runs yet; no comparison with commercial
+  products.
+- Fourths and fifths are not recognised as two-note intervals.
+- With a delay between the stereo channels the Standard engine can shift the level difference by up
+  to ~1.4 dB at ±500 cents.
+- Already clipped full-scale input can exceed 0 dBFS after large downward shifts (no safety limiter).
 - Live mode: formants follow the pitch on large shifts.
-- No formant visualisation panel, harmonic-plus-noise engine, chord tracks, drawable pitch curves,
-  offline editing studio, ARA2 or macOS build yet.
+- No ARA2, no macOS build.
