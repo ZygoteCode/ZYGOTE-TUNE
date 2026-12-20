@@ -24,3 +24,7 @@ __pycache__/
 .vs/
 .vscode/
 *.user
+
+# Downloaded evaluation datasets (licences in scripts/fetch_datasets.ps1) and copied tools for long benchmark runs
+/Research/Datasets/
+/Research/Tools/
