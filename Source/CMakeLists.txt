@@ -27,6 +27,7 @@ target_sources(zygote_tune_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/PitchDisplay.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/NoteKeyboard.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/AnalysisPanel.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/FormantView.cpp"
 )
 
 target_include_directories(zygote_tune_plugin_shared INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")

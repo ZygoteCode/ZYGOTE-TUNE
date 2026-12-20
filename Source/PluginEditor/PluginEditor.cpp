@@ -93,6 +93,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     tabs.addTab ("EXPRESSION", col::panel, &expressionPage, false);
     tabs.addTab ("VIBRATO SYNTH", col::panel, &vibratoPage, false);
     tabs.addTab ("FORMANT & OUTPUT", col::panel, &ioPage, false);
+    tabs.addTab ("FORMANT MONITOR", col::panel, &formantView, false);
     tabs.setTabBarDepth (26);
     tabs.setOutline (0);
     canvas.addAndMakeVisible (tabs);
@@ -249,6 +250,13 @@ void ZygoteTuneEditor::timerCallback()
     keyboard.setLive (lastFrame.voiced ? pcOf (lastFrame.inputCents) : -1, lastFrame.voiced ? pcOf (lastFrame.targetCents) : -1,
                       processor.getHeldNotes());
     display.setContext (keyboard.effectiveMask(), offset, processor.getState().getRawParameterValue (pid::flex)->load());
+    if (tabs.getCurrentContentComponent() == &formantView)
+    {
+        tune::FormantSnapshot fs;
+        engine.readFormants (fs);
+        formantView.setSnapshot (fs, processor.getState().getRawParameterValue (pid::formantShift)->load(),
+                                 processor.getState().getRawParameterValue (pid::formantPreserve)->load());
+    }
     display.tick();
     presetBar.update();
 }

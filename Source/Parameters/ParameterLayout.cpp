@@ -146,7 +146,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
 bool isExcludedFromPresets (const juce::String& parameterId)
 {
-    return parameterId == id::bypass || parameterId == id::quality || parameterId == id::voice;
+    return parameterId == id::bypass;
 }
 
 void applyScale (juce::AudioProcessorValueTreeState& state, int scaleIndex, int keyRoot)

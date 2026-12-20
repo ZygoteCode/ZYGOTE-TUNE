@@ -3,6 +3,7 @@
 #include "PluginProcessor/PluginProcessor.h"
 #include "UI/AnalysisPanel.h"
 #include "UI/Controls.h"
+#include "UI/FormantView.h"
 #include "UI/NoteKeyboard.h"
 #include "UI/PitchDisplay.h"
 #include "UI/PresetBar.h"
@@ -67,6 +68,7 @@ private:
     std::vector<std::unique_ptr<ui::Knob>> mainKnobs, expressionKnobs, vibratoKnobs, ioKnobs;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
     juce::Component expressionPage, vibratoPage, ioPage;
+    ui::FormantView formantView;
 
     tune::CorrectionFrame lastFrame;
 };

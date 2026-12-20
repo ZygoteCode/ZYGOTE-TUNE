@@ -81,6 +81,7 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     useLive = config.quality == QualityMode::Live;
     latency = useLive ? live.getLatencySamples() : psola.getLatencySamples();
 
+    formants.prepare (fs);
     aGain = onePoleCoefficient (kGainTauS, fs);
     bypassStep = 1.0 / (kBypassFadeS * fs);
     statusInterval = std::max (1, (int) std::lround (0.1 * fs));
@@ -94,6 +95,7 @@ void ZviaProcessor::reset() noexcept
     planner.reset();
     psola.reset();
     live.reset();
+    formants.reset();
     f0Track.reset ({ 0.0, 0.0 });
     shiftTrack.reset ({ 0.0, 1.0, 0.0 });
     planner.setSettings (params.correction);
@@ -188,15 +190,23 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             psola.process (in, mono, wetOut, f0Track, shiftTrack);
             wet = clamp01 (shiftTrack.at ((double) (sampleIndex - latency))[2]);
         }
+        double dryMono = 0.0, tunedMono = 0.0;
         for (int c = 0; c < C; ++c)
         {
             const double dry = useLive ? live.delayedInput (c) : psola.delayedInput (c);
             const double tuned = dry + wet * (wetOut[c] - dry);
+            dryMono += dry;
+            tunedMono += tuned;
             double y = gOut * (dry + mixNow * (tuned - dry));
             if (bypassMix > 0.0)
                 y += bypassMix * (dry / std::max (gIn, 1.0e-9) - y);
             io[c][n] = (float) y;
             sumOut += y * y;
+        }
+        {
+            const auto& f0 = f0Track.at ((double) (sampleIndex - latency));
+            if (formants.push (dryMono / C, tunedMono / C, f0[0], f0[1]))
+                formantStatus.write (formants.snapshot());
         }
         ++sampleIndex;
         ++levelCount;

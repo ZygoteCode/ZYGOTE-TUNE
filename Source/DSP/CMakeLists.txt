@@ -10,6 +10,7 @@ add_library(zygote_tune_dsp STATIC
     Resynthesis/LiveShifter.cpp
     HarmonicContext/KeyDetector.cpp
     PitchCorrection/CorrectionPlanner.cpp
+    Formants/FormantAnalyzer.cpp
     ZviaProcessor.cpp
 )
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/LockFree.h"
+#include "DSP/Formants/FormantAnalyzer.h"
 #include "DSP/PitchCorrection/CorrectionPlanner.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
 #include "DSP/Resynthesis/LiveShifter.h"
@@ -77,6 +78,7 @@ public:
     /** GUI side (one consumer thread). */
     bool popFrame (CorrectionFrame& f) noexcept { return frames.pop (f); }
     void readStatus (ZviaStatus& s) noexcept { status.read (s); }
+    void readFormants (FormantSnapshot& s) noexcept { formantStatus.read (s); }
 
     static int lookaheadFrames (QualityMode q) noexcept;
     static int decodingLagFrames (QualityMode q) noexcept;
@@ -105,6 +107,8 @@ private:
 
     SpscFifo<CorrectionFrame, 2048> frames;
     TripleBuffer<ZviaStatus> status;
+    FormantAnalyzer formants;
+    TripleBuffer<FormantSnapshot> formantStatus;
 };
 
 } // namespace zygote::tune
