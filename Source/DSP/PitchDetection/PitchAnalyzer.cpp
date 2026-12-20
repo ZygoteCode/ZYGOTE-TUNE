@@ -271,8 +271,8 @@ void PitchAnalyzer::addCandidate (Frame& f, double tau, bool fromDip) noexcept
     c.cmndf = interpolate (cmndf, tau);
     c.nccf = interpolate (nccf, tau);
     c.spectral = spectralEvidence (c.hz, &c.ihr);
-    c.chordLike = chordPattern (c.hz);
-    c.secondSeries = secondVoice (c.hz);
+    c.chordLike = (settings.checks & 4) != 0 && chordPattern (c.hz);
+    c.secondSeries = (settings.checks & 16) != 0 && secondVoice (c.hz); // off by default: not computed
     {
         // compressed magnitudes A = sqrt|X|: H1 - H2 = 40 log10 (A(f) / A(2f)), peak within +-1 bin
         const double binHz = analysisRate / specFft.size();
@@ -389,7 +389,8 @@ void PitchAnalyzer::analyse() noexcept
             // above the range.
             const double t = refine (cmndf, arg);
             const double fh = analysisRate / t;
-            f.aboveRange = spectralEvidence (fh) >= spectralEvidence (0.5 * fh) && magnitudeAt (0.5 * fh) < 0.2 * magnitudeAt (fh);
+            f.aboveRange = spectralEvidence (fh) >= spectralEvidence (0.5 * fh)
+                           && ((settings.checks & 64) != 0 || magnitudeAt (0.5 * fh) < 0.2 * magnitudeAt (fh));
         }
     }
     if (f.periodicity > 0.6)
@@ -588,7 +589,8 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
         // interval patterns must persist for 100 ms (reverb tails and legato overlaps do not)
         // Interval patterns confirm what the multi-F0 analysis sees (2+ notes in the current long
         // window): alone they also match single voices with a weak fundamental and formant gaps.
-        const bool pattern = (((settings.checks & 4) != 0 && c.chordLike) || ((settings.checks & 16) != 0 && c.secondSeries)) && f.notes >= 2;
+        const bool pattern = (((settings.checks & 4) != 0 && c.chordLike) || ((settings.checks & 16) != 0 && c.secondSeries))
+                             && (f.notes >= 2 || (settings.checks & 128) != 0);
         intervalRun = pattern ? std::min (intervalRun + 1, 60) : std::max (intervalRun - 1, 0);
         if (intervalRun >= 40)
             intervalState = true;
@@ -596,12 +598,15 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
             intervalState = false;
         const bool interval = intervalState;
         const bool chord = (settings.checks & 8) != 0 && f.polyphonic;
-        // Harmonic lock: a decision 3.5x or more above the dominant F0 of the long window with as
-        // much energy between its harmonics as on them is a formant harmonic of a lower voice (a note
-        // below the range), not the voice. High breathy singing (dominant F0 at the decision or an
-        // octave below) is left alone.
+        // Energy between the harmonics of the decision as strong as on them: breath, consonants and
+        // noise read as a pitch, a note below the range locked onto a formant harmonic, a chord. On
+        // real singing this removes 15 % of the voicing false alarms for 0.2 % of the voiced frames
+        // (vocadito); on speech the voiced frames it drops mostly carry a wrong pitch (PTDB-TUG, 73 %
+        // over 50 cents; docs/VALIDATION.md 8.8). Research bit 32 restricts it to harmonic lock (a
+        // decision 3.5x or more above the dominant F0 of the long window), which keeps those frames
+        // but also the false alarms.
         const bool locked = f.polyMainHz > 0.0 && c.hz >= 3.5 * f.polyMainHz;
-        if ((settings.checks & 2) != 0 && locked && c.hz >= 2.0 * settings.minHz)
+        if ((settings.checks & 2) != 0 && ((settings.checks & 32) == 0 || locked) && c.hz >= 2.0 * settings.minHz)
             voicing *= 1.0 - smoothstep (c.ihr, 0.5, 0.8);
         if (interval || chord)
             voicing *= 0.15; // an interval or a chord, not one voice: left uncorrected

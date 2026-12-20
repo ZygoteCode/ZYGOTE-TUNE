@@ -1,14 +1,14 @@
 {
  "meta": {
-  "date": "2026-12-20T18:27:56",
+  "date": "2026-12-20T23:00:49",
   "exe": "Research\\Tools\\zygote_tune_render_quality.exe",
-  "exe_sha256": "efd18f9568323902f26e41335c17ebbb348c046f843a4197ab8db931edbff7d1",
+  "exe_sha256": "516a22cfdca2da3cca94660f2a7d8fcc717b1875a0c9ade0477dcff6c44b8ebd",
   "fs": 48000,
   "tally": {
    "renders": 302,
    "samples": 96081792,
    "nonfinite": 0,
-   "subnormal": 18855
+   "subnormal": 18767
   }
  },
  "thdn_db": {
@@ -317,18 +317,18 @@
  },
  "imd_n_db": {
   "200 + 300 Hz input strengthNone": -153.7,
-  "200 + 300 Hz live strength1.0": -153.7,
+  "200 + 300 Hz live strength1.0": -150.6,
   "200 + 300 Hz std strength1.0": -153.7,
   "200 + 300 Hz live strength0.0": -153.7,
   "200 + 300 Hz std strength0.0": -153.7,
   "2:3 on G2 (196.0 + 294.0 Hz) input strengthNone": -153.1,
-  "2:3 on G2 (196.0 + 294.0 Hz) live strength1.0": -153.1,
+  "2:3 on G2 (196.0 + 294.0 Hz) live strength1.0": -150.0,
   "2:3 on G2 (196.0 + 294.0 Hz) std strength1.0": -153.1,
   "2:3 on G2 (196.0 + 294.0 Hz) live strength0.0": -153.1,
   "2:3 on G2 (196.0 + 294.0 Hz) std strength0.0": -153.1,
   "C4 + E4 (261.6 + 329.6 Hz) input strengthNone": -153.1,
-  "C4 + E4 (261.6 + 329.6 Hz) live strength1.0": -13.9,
-  "C4 + E4 (261.6 + 329.6 Hz) std strength1.0": -12.3,
+  "C4 + E4 (261.6 + 329.6 Hz) live strength1.0": -150.2,
+  "C4 + E4 (261.6 + 329.6 Hz) std strength1.0": -153.1,
   "C4 + E4 (261.6 + 329.6 Hz) live strength0.0": -153.1,
   "C4 + E4 (261.6 + 329.6 Hz) std strength0.0": -153.1
  },
@@ -337,14 +337,14 @@
    "input": 2.42,
    "live": 2.15,
    "live_extra": 0.0,
-   "std": 1.88,
+   "std": 1.61,
    "std_extra": 0.0
   },
   "phrase with gaps / hard tune (retune 0 ms)": {
    "input": 2.42,
    "live": 2.42,
    "live_extra": 0.0,
-   "std": 1.61,
+   "std": 1.34,
    "std_extra": 0.0
   },
   "phrase with gaps / transpose +500 ct": {
@@ -544,7 +544,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -478.28,
+   "pre_out": -478.583,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -559,7 +559,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -505.498,
+   "pre_out": -505.952,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -574,7 +574,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -473.345,
+   "pre_out": -473.926,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -589,7 +589,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -472.365,
+   "pre_out": -472.171,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -604,7 +604,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -490.533,
+   "pre_out": -492.616,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -619,7 +619,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -475.556,
+   "pre_out": -475.553,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -634,7 +634,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -457.42,
+   "pre_out": -454.699,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -784,7 +784,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -418.921,
+   "pre_out": -454.05,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -799,7 +799,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -487.544,
+   "pre_out": -486.0,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -814,7 +814,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -453.877,
+   "pre_out": -452.513,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -829,7 +829,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -452.234,
+   "pre_out": -451.928,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -844,7 +844,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -470.563,
+   "pre_out": -470.651,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -859,7 +859,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -459.248,
+   "pre_out": -459.529,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -874,7 +874,7 @@
    "peak_in": -10.458,
    "peak_out": -10.457573890686035,
    "pre_in": -200.0,
-   "pre_out": -453.656,
+   "pre_out": -452.396,
    "shift_ms": 0.0,
    "similarity": 1.0,
    "sim_lag_ms": 0.0
@@ -1099,7 +1099,7 @@
    "itd_min": -0.0,
    "itd_max": 0.002,
    "ild_med": -6.013,
-   "ild_dev": 0.053,
+   "ild_dev": 0.054,
    "coh_min": 0.999
   },
   {
@@ -1288,24 +1288,24 @@
  ],
  "cpu": {
   "live": {
-   "wall_per_s": 0.04623517362788005,
-   "wall_icpt": 0.01887206894490059,
-   "cpu_per_s": 0.04536897590361446,
-   "cpu_icpt": 0.013930722891566355,
-   "ws_mb_per_s": 1.4867752259036144,
-   "ws_icpt_mb": 5.095961972891566,
-   "silence_cpu_per_s": 0.03602221385542168,
-   "silence_wall": 0.7679705999908037
+   "wall_per_s": 0.15314174297188873,
+   "wall_icpt": 0.2440106775101,
+   "cpu_per_s": 0.13665076974564924,
+   "cpu_icpt": -0.0023008701472555775,
+   "ws_mb_per_s": 1.477979626840696,
+   "ws_icpt_mb": 5.24568063922356,
+   "silence_cpu_per_s": 0.08292754350736278,
+   "silence_wall": 2.1252417999994577
   },
   "std": {
-   "wall_per_s": 0.08606765863473632,
-   "wall_icpt": -0.005234992368259065,
-   "cpu_per_s": 0.0828731593038822,
-   "cpu_icpt": 0.006860776439089904,
-   "ws_mb_per_s": 1.445479836010709,
-   "ws_icpt_mb": 6.088295891900943,
-   "silence_cpu_per_s": 0.0566882111780455,
-   "silence_wall": 1.1564564000000246
+   "wall_per_s": 0.27217812610445297,
+   "wall_icpt": 0.10977138353410962,
+   "cpu_per_s": 0.21140813253012047,
+   "cpu_icpt": 0.0015060240963859757,
+   "ws_mb_per_s": 1.464106425702811,
+   "ws_icpt_mb": 5.941390562248997,
+   "silence_cpu_per_s": 0.11867469879518071,
+   "silence_wall": 2.6867732000000615
   }
  },
  "robust": {
@@ -1326,11 +1326,11 @@
      "transpose": 0,
      "engine": "std",
      "dc_in": 0.05,
-     "dc_out": 0.04999999802259975,
-     "artefact_db": -154.1138492288704,
-     "artefact_re_dc_db": -128.09324931559078,
-     "artefact_rel_db": -139.37481258007818,
-     "artefact_peak_hz": 392.0,
+     "dc_out": 0.05000000797213121,
+     "artefact_db": -102.20903418575467,
+     "artefact_re_dc_db": -76.18843427247505,
+     "artefact_rel_db": -87.46999796817049,
+     "artefact_peak_hz": 164.0,
      "voiced_with_dc": 1.0
     },
     {
@@ -1348,11 +1348,11 @@
      "transpose": 500,
      "engine": "std",
      "dc_in": 0.05,
-     "dc_out": 0.04999642324527753,
-     "artefact_db": -94.8456925718623,
-     "artefact_re_dc_db": -68.82509265858268,
-     "artefact_rel_db": -80.10452758925386,
-     "artefact_peak_hz": 63.0,
+     "dc_out": 0.04999628630669793,
+     "artefact_db": -85.33118132299353,
+     "artefact_re_dc_db": -59.310581409713905,
+     "artefact_rel_db": -70.59000300999239,
+     "artefact_peak_hz": 259.5,
      "voiced_with_dc": 1.0
     },
     {
@@ -1370,11 +1370,11 @@
      "transpose": -500,
      "engine": "std",
      "dc_in": 0.05,
-     "dc_out": 0.05000084228091066,
-     "artefact_db": -93.62099578232045,
-     "artefact_re_dc_db": -67.60039586904082,
-     "artefact_rel_db": -78.88540576772398,
-     "artefact_peak_hz": 144.0,
+     "dc_out": 0.05000089575702924,
+     "artefact_db": -84.4021005259612,
+     "artefact_re_dc_db": -58.38150061268158,
+     "artefact_rel_db": -69.66650520931084,
+     "artefact_peak_hz": 144.5,
      "voiced_with_dc": 1.0
     }
    ],
@@ -1398,60 +1398,60 @@
     "transpose": 0,
     "engine": "live",
     "in_peak": 0.0,
-    "out_peak": 0.02831343561410904,
-    "true_peak": 0.04462122761795844,
-    "over_pct": 15.838888888888889,
-    "level_change": 0.0004354511995292576,
+    "out_peak": -0.3000001311302185,
+    "true_peak": -0.29447276634387054,
+    "over_pct": 0.0,
+    "level_change": -0.31527524193147016,
     "nonfinite": 0
    },
    {
     "transpose": 0,
     "engine": "std",
     "in_peak": 0.0,
-    "out_peak": 0.08640381693840027,
-    "true_peak": 0.09447640365023559,
-    "over_pct": 8.450694444444444,
-    "level_change": 0.00037959597603132167,
+    "out_peak": -0.3000001311302185,
+    "true_peak": -0.29447276634387054,
+    "over_pct": 0.0,
+    "level_change": -0.36709715029964274,
     "nonfinite": 0
    },
    {
     "transpose": 500,
     "engine": "live",
     "in_peak": 0.0,
-    "out_peak": 0.03726614639163017,
-    "true_peak": 0.06401384138279562,
-    "over_pct": 13.177083333333334,
-    "level_change": 0.001446041023426492,
+    "out_peak": -0.3018578290939331,
+    "true_peak": -0.2951329937424784,
+    "over_pct": 0.0,
+    "level_change": -0.32365470839664123,
     "nonfinite": 0
    },
    {
     "transpose": 500,
     "engine": "std",
     "in_peak": 0.0,
-    "out_peak": 1.2182207107543945,
-    "true_peak": 1.2237480624898123,
-    "over_pct": 13.80347222222222,
-    "level_change": -0.004055412059719377,
+    "out_peak": -0.3000001311302185,
+    "true_peak": -0.29447276634387054,
+    "over_pct": 0.0,
+    "level_change": -1.4502209195386002,
     "nonfinite": 0
    },
    {
     "transpose": -500,
     "engine": "live",
     "in_peak": 0.0,
-    "out_peak": 0.02793775498867035,
-    "true_peak": 0.033638372164534684,
-    "over_pct": 13.38888888888889,
-    "level_change": -0.0003171874157503751,
+    "out_peak": -0.3000001311302185,
+    "true_peak": -0.29447276634387054,
+    "over_pct": 0.0,
+    "level_change": -0.3121013271562072,
     "nonfinite": 0
    },
    {
     "transpose": -500,
     "engine": "std",
     "in_peak": 0.0,
-    "out_peak": 2.3444905281066895,
-    "true_peak": 2.350222492592135,
-    "over_pct": 17.197916666666664,
-    "level_change": 0.00102380038431793,
+    "out_peak": -0.3000001311302185,
+    "true_peak": -0.29447276634387054,
+    "over_pct": 0.0,
+    "level_change": -2.5119533712756863,
     "nonfinite": 0
    }
   ],
@@ -1468,7 +1468,7 @@
     "transpose": 0,
     "engine": "std",
     "tail_ms": 14.583333333333334,
-    "energy_after_20ms_db": -157.42214522429632,
+    "energy_after_20ms_db": -157.21029322745375,
     "peak_after_db": -12.432257788212567,
     "last_nonzero_ms": 456.1875
    },
@@ -1484,7 +1484,7 @@
     "transpose": 500,
     "engine": "std",
     "tail_ms": 17.270833333333332,
-    "energy_after_20ms_db": -136.31752710664352,
+    "energy_after_20ms_db": -136.08483017924186,
     "peak_after_db": -5.084377171586696,
     "last_nonzero_ms": 464.3958333333333
    },
@@ -1500,9 +1500,9 @@
     "transpose": -500,
     "engine": "std",
     "tail_ms": 17.1875,
-    "energy_after_20ms_db": -137.3687104320226,
+    "energy_after_20ms_db": -137.15689121444143,
     "peak_after_db": -4.09023192850426,
-    "last_nonzero_ms": 462.0
+    "last_nonzero_ms": 461.9791666666667
    }
   ],
   "nan": [
@@ -1520,7 +1520,7 @@
     "engine": "std",
     "nonfinite": 0,
     "max_dev_db": -30.555643226926975,
-    "dev_after_db": -51.814012374016656,
+    "dev_after_db": -51.81401237600428,
     "sim_after": 0.9999966916995691,
     "shift_after_ms": 0.0
    },
@@ -1538,7 +1538,7 @@
     "engine": "std",
     "nonfinite": 0,
     "max_dev_db": -29.05479778119339,
-    "dev_after_db": -53.5257781761469,
+    "dev_after_db": -53.525778176981845,
     "sim_after": 0.9999977876102598,
     "shift_after_ms": 0.0
    }
@@ -1553,11 +1553,11 @@
     "f_analyser": 54.99999999999999,
     "shift": -0.003742135,
     "f_exp": 54.99988111532195,
-    "f_out": 54.99988212721223,
-    "cents_err": 3.1851321414175335e-05,
+    "f_out": 54.99988212698349,
+    "cents_err": 3.184412139289781e-05,
     "ihn_in": -157.36616468766718,
-    "ihn_out": -128.84298130571966,
-    "level_db": -2.7126302981628214e-07,
+    "ihn_out": -128.84398314543557,
+    "level_db": -4.6834336941969923e-07,
     "nonfinite": 0
    },
    {
@@ -1569,11 +1569,11 @@
     "f_analyser": 54.99999999999999,
     "shift": -0.003742135,
     "f_exp": 54.99988111532195,
-    "f_out": 54.99988207427054,
-    "cents_err": 3.0184873221199065e-05,
+    "f_out": 54.99988207427634,
+    "cents_err": 3.01850558165066e-05,
     "ihn_in": -157.36616468766718,
-    "ihn_out": -127.23476652057971,
-    "level_db": 0.0003331579855494482,
+    "ihn_out": -127.23505227717482,
+    "level_db": 0.00033315726130922485,
     "nonfinite": 0
    },
    {
@@ -1585,11 +1585,11 @@
     "f_analyser": 54.99999999999999,
     "shift": 499.996,
     "f_exp": 73.41602235212626,
-    "f_out": 73.41603757169031,
-    "cents_err": 0.0003588947467411107,
+    "f_out": 73.41603844147092,
+    "cents_err": 0.00037940516735105253,
     "ihn_in": -157.36616468766718,
-    "ihn_out": -80.74073332853253,
-    "level_db": 0.0004387429601724335,
+    "ihn_out": -80.73990030727323,
+    "level_db": 0.00043869328898615834,
     "nonfinite": 0
    },
    {
@@ -1601,11 +1601,11 @@
     "f_analyser": 54.99999999999999,
     "shift": 499.996,
     "f_exp": 73.41602235212626,
-    "f_out": 73.4160335114455,
-    "cents_err": 0.00026314953273123566,
+    "f_out": 73.41603351144705,
+    "cents_err": 0.00026314956925029226,
     "ihn_in": -157.36616468766718,
-    "ihn_out": -80.89109884655821,
-    "level_db": -0.0015168713533473266,
+    "ihn_out": -80.89110471281842,
+    "level_db": -0.001516863034396465,
     "nonfinite": 0
    },
    {
@@ -1777,11 +1777,11 @@
     "f_analyser": 0.0,
     "shift": 0.0,
     "f_exp": 1300.0,
-    "f_out": 1300.0000000039722,
-    "cents_err": 5.289882254271568e-09,
+    "f_out": 1300.0000000039677,
+    "cents_err": 5.283731675384262e-09,
     "ihn_in": -156.5107967751079,
-    "ihn_out": -156.5107967751079,
-    "level_db": 0.0,
+    "ihn_out": -156.48582440613887,
+    "level_db": -1.0325961952162288e-07,
     "nonfinite": 0
    },
    {

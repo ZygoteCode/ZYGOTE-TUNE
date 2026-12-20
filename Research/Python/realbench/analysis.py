@@ -16,7 +16,7 @@ from scipy.io import wavfile
 from . import datasets, fastbase
 
 ROOT = datasets.ROOT
-EXE = ROOT / "Research" / "Tools" / "zygote_tune_render.exe"
+EXE = Path(os.environ.get("ZT_RENDER_EXE", "")) if os.environ.get("ZT_RENDER_EXE") else ROOT / "Research" / "Tools" / "zygote_tune_render.exe"
 WORK = ROOT / "Research" / "Signals" / "generated" / "real"
 COLS = ["time_s", "voiced", "f0_hz", "cents", "confidence", "voicing", "periodicity", "harmonicity",
         "level_db", "yin_hz", "nccf_hz", "spectral_hz", "candidates"]

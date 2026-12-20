@@ -276,6 +276,18 @@ raffinamento parabolico, accettato se il picco ≥ 0.6, lisciato con passo 0.3).
 il canale c legge e posiziona i grani con offset `δ_c = ∓d/2`: `y_c(k) += w(k − s − δ_c)·x_c(m + δ_c + (k − s − δ_c)·β)`,
 con una somma delle finestre per canale (ogni canale resta una partizione dell'unità, identità a shift 0).
 
+### 8.3 Contrast e Freeze per PSOLA e HNM (v0.4.0) — `Formants/EnvelopeFilter`
+
+FIR a fase minima variabile sull'uscita del motore. Ogni 256 campioni: LPC d'ordine 18 a ~16 kHz su 32 ms di Hann
+**centrati sul campione d'ingresso che lascia la latenza** (allineato, nessuna latenza aggiunta), lag window
+gaussiana di 40 Hz; inviluppo `ln E(f)` su una griglia di 512 punti a piena banda, deformato dal rapporto formantico
+del motore (`E_out(f) = E_in(f/β)`); bersaglio `T = E_out` oppure l'inviluppo congelato (6 aggiornamenti voiced
+consecutivi); contrasto attorno al **trend lineare in log-frequenza** su 150 Hz – 6 kHz (picchi formantici più o meno
+marcati, inclinazione complessiva invariata — la stessa definizione ora usata dal motore spettrale);
+`ln G = T' − E_out`, azzerato sotto 80 Hz e sopra 7.5 kHz, a energia neutra su 300 Hz – 4 kHz, limitato a −24/+18 dB;
+cepstro reale ripiegato → esponenziale → 256 tappi; coefficienti interpolati ogni 32 campioni. Spento: bypass bit-esatto.
+In Auto il percorso PSOLA è filtrato e quello spettrale elabora nativamente (nessuna presa in carico forzata).
+
 ## 9. Condizionamento dell'ingresso e integrità dell'uscita
 
 - Analisi: passa-alto Butterworth del 2° ordine a 30 Hz sul segnale mono prima del decimatore (il DC puro
@@ -286,11 +298,15 @@ con una somma delle finestre per canale (ogni canale resta una partizione dell'u
 - Livello: energie esponenziali (τ = 200 ms, solo nei frame voiced) `E_d` del dry AC e `E_w` del wet AC,
   `g* = clamp(√((E_d+ε)/(E_w+ε)), 0.708, 1.413)`, `g` lisciato con τ = 50 ms e applicato al wet AC.
 
-### 9.1 Limitatore di sicurezza (v0.3.0)
+### 9.1 Limitatore true-peak (v0.4.0)
 
-`p[n] = max_c |y_c[n]|`, `g*[n] = min(1, C/p[n])`, `g[n] = min(g*[n], 1 − a·(1 − g[n−1]))` con
-`a = e^{−1/(0.05 fs)}`: attacco istantaneo (nessun campione oltre C), rilascio di 50 ms, guadagno comune ai canali,
-nessun lookahead. Con `p < C` sempre, `g ≡ 1` e l'uscita è identica bit per bit. Applicato prima del bypass.
+Ogni percorso (elaborato e bypass) è ritardato di `D = L_a − 1 + T/2 = 31` campioni (`L_a = 24`, `T = 16` tappi per
+fase), sempre, anche a limitatore spento: la latenza riportata è `L_motore + 31`. Picco vero del campione `j`:
+`p_j = max(|y_j|, |ŷ_{j+1/4}|, |ŷ_{j+1/2}|, |ŷ_{j+3/4}|)` con interpolatori 4× a seno cardinale finestrato (Blackman su
+±8.5 campioni, guadagno DC unitario per fase), massimo sui canali. Guadagno richiesto `r_j = min(1, C/p_j)`;
+`h_j = min_{i<L_a} r_{j−i}`; `a_j = (1/L_a) Σ_{i<L_a} h_{j−i}` (rampa d'attacco che raggiunge `r` esattamente sul picco: ogni
+campione d'uscita riceve un guadagno ≤ il proprio requisito); rilascio a un polo di 50 ms; applicato al campione
+`j − (L_a − 1)`. Se nessun picco vero supera `C`, `g ≡ 1` e l'uscita è identica bit per bit (ritardata).
 
 ## 10. Robustezza dell'analisi — `PitchAnalyzer.cpp`
 
@@ -306,6 +322,41 @@ nessun lookahead. Con `p < C` sempre, `g ≡ 1` e l'uscita è identica bit per b
 - **Fonazione** (sez. 4.6): `HNR = 10 log10(p/(1−p))`, `H1−H2 = 40 log10(A(f)/A(2f))` (A = √|X|).
   Fry: `f < 85 Hz` e periodi irregolari (p < 0.8 o salto di periodo > 8 %) → mai corretto; breathy: HNR < 12 dB;
   testa/falsetto: H1−H2 > 8 dB; altrimenti modale.
+
+### 10.1 Multi-F0, accordi e cori (v0.4.0) — `PitchDetection/PolyphonyAnalyzer`
+
+Ogni ~10 ms su 2048 campioni del segnale d'analisi (~85 ms): `Y = max(0, √|X| − media locale ±100 Hz)`; salienza
+`s(f) = Σ_m (f + 27)/(m f + 320)·max Y` vicino a `m f` su una griglia di 1/8 di semitono (Klapuri 2006); stima iterativa
+con cancellazione per **levigatezza spettrale** (si sottrae solo l'ampiezza attesa dalla media delle armoniche vicine).
+Una F0 ulteriore è una nota se: salienza ≥ 0.35 della prima; nuova classe d'altezza; non in rapporto intero con la
+principale (componente subarmonica); non 3/2 o 5/2 della principale con energia a f/2 (raddoppio di periodo); non eco
+(una nota che era principale negli ultimi 1.5 s con salienza ora < 0.6 di allora: coda di riverbero o legato); 3 delle
+prime 6 armoniche presenti nel residuo. **Toni puri** (sintesi sinusoidale, fischi): picchi entro 20 dB dal bin più
+forte senza armoniche proprie (nulla sopra −50 dB a 2f e 3f) e senza un tono più grave di cui siano armonica (nulla
+sopra −20 dB a f/2 … f/6); se il picco più forte del frame è un tono puro, due o più toni puri di classi diverse sono un
+accordo qualunque subarmonica comune suggeriscano (una voce su quella subarmonica avrebbe più parziali, e la parziale
+più forte di una voce ha sempre armoniche; il rumore non passa: ha energia a 2f e 3f).
+
+Stato di accordo: frame con periodicità ≥ 0.3, stesso accordo (≥ 2 classi in comune) per 15 analisi, acceso solo se
+una nota concorda con la F0 seguita dall'analizzatore (miglior candidato o YIN; non richiesto per i toni puri); un
+accordo confermato resiste alle analisi a una nota salvo voce singola pulita (periodicità ≥ 0.85). Accordo → frame non
+correggibile. Le regole d'intervallo (fondamentale mancante) valgono come conferma (≥ 2 note nel multi-F0, 100 ms di
+persistenza) e richiedono un'armonica dispari; la regola della seconda serie armonica è disattivata (scattava sulle
+code di riverbero).
+
+**Coro all'unisono**: per le parziali 4–10 sopra 800 Hz che esistono davvero (picco sopra la media locale dello
+spettro compresso, entro 50 dB dal bin più forte), spread in eccesso rispetto al lobo della finestra; media su 20
+analisi > 12 cent con centroide fermo (< metà dello spread; il vibrato muove il centroide) → frame al motore spettrale
+in Auto, correzione mantenuta. Senza il test di presenza un tono puro passava per un coro (lobi laterali fermi).
+
+**Regola inter-armonica** (bit 2): ogni decisione ≥ 2× il minimo dell'intervallo con energia tra le armoniche pari a
+quella sulle armoniche (IHR) perde il voicing, `v ← v·(1 − smoothstep(IHR, 0.5, 0.8))`: respiri, consonanti e rumore
+letti come altezza, note sotto l'intervallo agganciate a un'armonica formantica, accordi.
+
+Calibrazione contro i dati reali (ablazione regola per regola con `Research/Python/ablate_checks.py`, renderer della
+0.3.0 ricompilato dal tag per il confronto; tabella completa in VALIDATION 8.8): sul canto (vocadito) la 0.4.0 supera la
+0.3.0 in RPA, VR e falsi allarmi; sul parlato (PTDB-TUG) riduce falsi allarmi, errori d'ottava e frame corretti con
+un'altezza sbagliata, con una recall leggermente inferiore.
 
 ## 11. ZAPTE v2 — estensioni
 

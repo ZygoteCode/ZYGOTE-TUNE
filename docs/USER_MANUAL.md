@@ -81,14 +81,15 @@ ridimensionabile (interfaccia vettoriale scalata), tooltip su ogni controllo.
   sussurrato/robotico), positivi li accentuano (voce più presente e articolata).
 - **FREEZE**: blocca il timbro della prossima vocale stabile; la melodia continua a muoversi con quel timbro.
   Spegni e riaccendi per catturarne un'altra.
-- Funzionano con i motori Auto e Spectral (in Auto il motore spettrale subentra con una dissolvenza di 50 ms);
-  nessun effetto con Voice, HNM o in qualità Live.
+- Dalla 0.4.0 funzionano con **tutti** i motori di qualità Standard/High/Ultra: il motore spettrale li applica
+  nativamente, Voice (PSOLA) e HNM tramite un filtro d'inviluppo allineato all'audio (nessuna latenza in più).
+  In Auto il motore PSOLA resta attivo sulla voce pulita. Non disponibili in qualità Live.
 
 ## Limitatore di sicurezza (scheda FORMANT & OUTPUT, v0.3.0)
-- **LIMITER** (attivo di default) e **Ceiling** (−12…0 dB, default −0.3 dB): nessun campione d'uscita supera il
-  ceiling (guadagno comune ai canali, attacco istantaneo, rilascio 50 ms, nessuna latenza aggiunta). Finché
-  l'uscita resta sotto il ceiling è perfettamente trasparente. La riduzione compare nel pannello analisi
-  (riga latency, "LIM"). È un limitatore sui campioni, non sui picchi reali (true peak).
+- **LIMITER** (attivo di default) e **Ceiling** (−12…0 dB, default −0.3 dB): dalla 0.4.0 è un limitatore
+  **true peak** (picchi tra i campioni stimati con sovracampionamento 4×) con lookahead: attacco a rampa morbida,
+  rilascio 50 ms, guadagno comune ai canali. Costa 31 campioni di latenza fissa (0.65 ms a 48 kHz), sempre inclusi
+  nella latenza riportata all'host. Sotto il ceiling l'uscita è identica bit per bit. Riduzione nel pannello analisi.
 
 ## Schede HUMANIZE e MIDI & CHORDS
 - **HUMANIZE**: quote della manopola Humanize — Naturalness (note lunghe più morbide e libere fino a 12 cent),
@@ -123,14 +124,24 @@ Documenti/ZYGOTE TUNE/Voices. Il range calibrato non viene salvato nei preset.
 6. La striscia in alto mostra le tonalità rilevate lungo la timeline. Le modifiche sono salvate nel progetto
    dell'host. Le note non modificate restano corrette dal motore in tempo reale. Niente ARA2.
 
+## Accordi e cori (v0.4.0)
+- Accordi (bicordi, triadi, settime, anche cantati da più voci): riconosciuti da un'analisi multi-F0 e lasciati
+  intatti ("chord … not corrected" nel pannello). Le code di riverbero e i legati di una voce solista non vengono
+  scambiati per accordi.
+- Cori all'unisono e voci raddoppiate: riconosciuti come "ensemble" e corretti con il motore spettrale (in Auto),
+  che sposta coerentemente tutte le voci.
+- Anche gli accordi di toni puri (sintetizzatori a onda sinusoidale, fischi) sono riconosciuti, comprese le terze
+  temperate che non suggeriscono alcuna fondamentale comune.
+- Un coro stonato che canta un accordo viene riconosciuto solo su parte dei frame.
+
 ## Analisi
 Il pannello mostra anche la fonazione (modale, breathy, testa/falsetto, fry con H1–H2 e HNR: il fry non viene
 mai corretto), melisma e HOLD, asimmetria del vibrato, deriva e stabilità della nota. Note sopra l'intervallo
 di ricerca e bicordi (terze, seste) vengono lasciati intatti.
 
 ## Limiti noti (0.1.0)
-- Materiale monofonico: i bicordi (terze, quarte, quinte, seste) vengono riconosciuti e lasciati intatti;
-  accordi più densi e cori non sono un obiettivo.
+- Materiale monofonico: accordi riconosciuti e lasciati intatti, cori all'unisono corretti come ensemble; un coro
+  stonato su un accordo è riconosciuto solo in parte.
 - Motore Live: i formanti seguono il pitch sugli spostamenti grandi; usa Standard o superiore per
   la preservazione dei formanti e per le funzioni che richiedono lookahead.
 - Immagine stereo: in qualità Live un ritardo tra i canali scala con lo shift (ricampionamento); nei motori

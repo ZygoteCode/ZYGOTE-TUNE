@@ -14,6 +14,7 @@ motore fuori dall'audio thread e comunicano la nuova latenza.
 | Margine grano PSOLA (1.1 periodi di f_min) | — | sì | sì | sì |
 | Motore di risintesi | Live (variabile, salti al periodo) | PSOLA | PSOLA | PSOLA |
 | Retune negativa massima | 0 ms | −20 ms | −100 ms | −200 ms |
+| Stadio d'uscita (lookahead true-peak, v0.4.0) | 31 campioni | 31 campioni | 31 campioni | 31 campioni |
 
 In Live il motore applica subito l'ultima analisi disponibile: la correzione degli attacchi arriva
 con il ritardo d'analisi (≈ un periodo della nota più grave dell'intervallo), che è il compromesso
@@ -23,10 +24,14 @@ di ogni correttore a bassa latenza.
 
 | Intervallo vocale | Live | Standard | High | Ultra |
 |---|---|---|---|---|
-| Wide 65–1200 Hz | 2.9 ms | 72.2 ms | 162.2 ms | 282.2 ms |
-| Bass 55–350 Hz | 4.7 ms | 78.5 ms | 168.5 ms | 288.5 ms |
-| Tenor 90–600 Hz | 3.2 ms | 60.6 ms | 150.7 ms | 270.6 ms |
-| Soprano 180–1300 Hz | 2.1 ms | 46.7 ms | 136.7 ms | 256.7 ms |
+| Wide 65–1200 Hz | 3.5 ms | 72.9 ms | 162.9 ms | 282.9 ms |
+| Bass 55–350 Hz | 5.3 ms | 79.1 ms | 169.1 ms | 289.1 ms |
+| Tenor 90–600 Hz | 3.9 ms | 61.3 ms | 151.3 ms | 271.3 ms |
+| Soprano 180–1300 Hz | 2.8 ms | 47.4 ms | 137.3 ms | 257.4 ms |
+
+Dalla 0.4.0 ogni valore comprende i 31 campioni fissi dello stadio d'uscita (0.65 ms a 48 kHz: lookahead di 24
+campioni del limitatore true peak più metà dei 16 tappi dell'interpolatore 4×). Sono presenti anche a limitatore
+spento, così attivarlo o disattivarlo non sposta mai il tempo della traccia.
 
 Indicazioni: **Live** per registrare e per il monitoraggio; **Standard** come impostazione generale
 in mix; **High/Ultra** quando servono analisi del vibrato centrata, anticipazione (retune negativa),
@@ -38,8 +43,11 @@ all'estensione reale del cantante riduce latenza ed errori d'ottava.
 - **Voice (PSOLA)**: formula sopra.
 - **Auto (Hybrid)** e **Spectral (PV)**: `L = max(L_PSOLA, N)` con `N` = finestra STFT (2048 campioni a 48 kHz,
   42.7 ms). In Standard con l'intervallo Wide `L_PSOLA` è già maggiore: nessuna latenza in più
-  (misurato: 3327 campioni con f_min = 70 Hz sia per Voice sia per Auto e Spectral).
+  (misurato: 3327 campioni con f_min = 70 Hz sia per Voice sia per Auto e Spectral, più i 31 dello stadio d'uscita).
 - **HNM**: `L = D_an + Λ·hop + L_HNM`, `L_HNM = D·(2·12 + H_i + ⌈1.5·1.11·fs_i/f_min⌉ + 12)` (27.8 ms a 48 kHz con
-  f_min = 70 Hz): circa 10 ms in più (misurato: 3786 campioni in Standard con f_min = 70 Hz).
+  f_min = 70 Hz): circa 10 ms in più (misurato: 3786 campioni in Standard con f_min = 70 Hz, più i 31 dello stadio
+  d'uscita).
+- **Contrast e Freeze** con Voice e HNM (v0.4.0): il filtro d'inviluppo lavora sull'uscita già allineata del
+  motore e analizza l'ingresso centrato sul campione che lascia la latenza: nessuna latenza in più.
 - **Live**: sempre il motore a bassa latenza, qualunque sia il motore scelto.
 - Il DC stimato viene ritardato della stessa latenza, quindi dry, mix e bypass restano allineati.

@@ -1,4 +1,4 @@
-"""Ablation of the analyser's robustness rules on real singing (vocadito).
+"""Ablation of the analyser's robustness rules on real recordings (vocadito singing, PTDB-TUG speech).
 
 For every rule mask (PitchAnalyzerSettings::checks: 1 out-of-range, 2 inter-harmonic, 4 interval
 patterns, 8 multi-F0 polyphony) the ZVIA lag-4 analysis (Standard quality, voice-profile range) is
@@ -6,9 +6,13 @@ re-run on every cached vocadito file with Research/Tools/zygote_tune_render.exe 
 reference with the benchmark's own evaluation (realbench.evaluate). Nothing is written to the caches.
 
     .venv\\Scripts\\python.exe -I Research\\Python\\ablate_checks.py 15 0 14 13 11 7
+
+Environment: ZT_ABLATE_DATASET=vocadito|ptdb; ZT_ABLATE_DUMP=<json> writes per-file frame counts
+(baseline and every mask); ZT_ABLATE_FILES=<txt> restricts the run to the listed cache file names.
 """
 from __future__ import annotations
 
+import json
 import os
 import sys
 from collections import defaultdict
@@ -54,27 +58,46 @@ def run_one(job):
 
 def score(checks, files, workers=6):
     total = defaultdict(int)
+    per_file = {}
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        for c in pool.map(run_one, [(f, checks) for f in files]):
+        for f, c in zip(files, pool.map(run_one, [(f, checks) for f in files])):
+            per_file[f.name] = c
             for k, v in c.items():
                 total[k] += v
-    return evaluate.rates(dict(total))
+    return evaluate.rates(dict(total)), dict(total), per_file
+
+
+def line(label, r, t):
+    return (f"{label}: RPA {r['RPA']:.4f} VR {r['VR']:.4f} VFA {r['VFA']:.4f} OCT {r['OCT']:.4f}"
+            f"  [voiced found {t['vr']}/{t['ref_v']}, within 50 ct {t['c50']}, false alarms {t['vfa']}/{t['ref_uv']},"
+            f" octave {t['oct']}]")
 
 
 def main():
     masks = [int(a) for a in sys.argv[1:]] or [15]
     files = sorted(p for p in OLD.glob("*.npz") if not p.name.endswith(".part.npz"))
+    only = os.environ.get("ZT_ABLATE_FILES", "")
+    if only:
+        keep = set(Path(only).read_text(encoding="utf-8").split())
+        files = [f for f in files if f.name in keep]
     base = defaultdict(int)
+    dump = {"dataset": DATASET, "baseline": {}, "masks": {}}
     for f in files:
         d = analysis.load(f)
         g = evaluate.grid(d, evaluate.offset_for(DATASET))
-        for k, v in evaluate.counts(evaluate.frame_table(d, LABEL, g)).items():
+        c = evaluate.counts(evaluate.frame_table(d, LABEL, g))
+        dump["baseline"][f.name] = c
+        for k, v in c.items():
             base[k] += v
-    b = evaluate.rates(dict(base))
-    print(f"files {len(files)}; original analyser: RPA {b['RPA']:.4f} VR {b['VR']:.4f} VFA {b['VFA']:.4f} OCT {b['OCT']:.4f}", flush=True)
+    print(f"files {len(files)}", flush=True)
+    print(line("original analyser", evaluate.rates(dict(base)), base), flush=True)
     for m in masks:
-        r = score(m, files)
-        print(f"checks {m:2d}: RPA {r['RPA']:.4f} VR {r['VR']:.4f} VFA {r['VFA']:.4f} OCT {r['OCT']:.4f}", flush=True)
+        r, t, per_file = score(m, files)
+        dump["masks"][str(m)] = per_file
+        print(line(f"checks {m:2d}", r, t), flush=True)
+    out = os.environ.get("ZT_ABLATE_DUMP", "")
+    if out:
+        Path(out).write_text(json.dumps(dump), encoding="utf-8")
 
 
 if __name__ == "__main__":

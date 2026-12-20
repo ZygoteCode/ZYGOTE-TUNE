@@ -68,3 +68,21 @@ Registro cronologico delle decisioni tecniche, dei risultati misurati e dei prob
 - Limitatore di sicurezza in uscita (campioni, attacco istantaneo, rilascio 50 ms, senza latenza), attivo di
   default con ceiling −0.3 dB; indicatore della riduzione nel pannello analisi. 76 parametri.
 - Quinte e quarte riconosciute come bicordi (buchi su h5 e h7 del subarmonico comune).
+
+## 2026-12-20 — 0.4.0: multi-F0, Contrast/Freeze per tutti i motori, true peak
+
+- Limitatore true peak con lookahead (31 campioni di latenza fissa).
+- Filtro d'inviluppo (LPC allineato, FIR a fase minima) per Contrast e Freeze con PSOLA e HNM; contrasto detrendato.
+- Analisi multi-F0 (Klapuri) per accordi densi, rilevamento dei cori all'unisono.
+- Ablazione delle regole di robustezza sui dati reali: individuate e corrette le regole che costavano voicing
+  recall (seconda serie armonica sulle code di riverbero, fuori range sulle note acute con H1 debole, componenti
+  subarmoniche f/3).
+- Confronto con la release precedente: renderer della 0.3.0 ricompilato dal tag in un worktree temporaneo e valutato
+  sugli stessi file (vocadito, PTDB-TUG completo) e sul benchmark di qualità. Lo spegnimento improvviso del PC durante i
+  benchmark non ha lasciato file danneggiati (verificati byte nulli e righe).
+- Due difetti trovati dalla validazione e corretti: il rilevatore di ensemble giudicava parziali inesistenti (ogni tono
+  puro risultava un coro e Auto lo passava al vocoder); le quinte di toni puri non erano più riconosciute come
+  bicordi dopo la conferma multi-F0 (aggiunto il riconoscimento dei toni puri, che copre anche le terze temperate).
+- La regola inter-armonica limitata all'aggancio armonico perdeva il guadagno sui falsi allarmi della 0.3.0: ripristinata
+  su ogni decisione con soglie 0.5–0.8 (canto meglio della 0.3.0 su tutte le metriche; parlato: meno falsi allarmi e
+  correzioni sbagliate, recall −0.5 punti).

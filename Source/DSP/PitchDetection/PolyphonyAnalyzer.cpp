@@ -41,6 +41,30 @@ void PolyphonyAnalyzer::prepare (double analysisRate, double minHz, double maxHz
     grid.clear();
     for (double f = fLo; f <= fHi; f *= std::exp2 (1.0 / 96.0))
         grid.push_back (f);
+    harmBands.clear();
+    harmStart.assign (grid.size() + 1, 0);
+    const int last = (int) bins - 1;
+    for (std::size_t g = 0; g < grid.size(); ++g)
+    {
+        const double f = grid[g];
+        harmStart[g] = (int) harmBands.size();
+        const int harmonics = std::min (20, (int) std::floor (std::min (5000.0, 0.45 * rate) / f));
+        for (int m = 1; m <= harmonics; ++m)
+        {
+            const double c = m * f / binHz;
+            const int d = std::max (1, (int) std::lround (0.015 * c));
+            const int k0 = std::max (1, (int) std::lround (c) - d), k1 = std::min (last, (int) std::lround (c) + d);
+            int level = 0;
+            while ((2 << level) <= k1 - k0 + 1)
+                ++level;
+            harmBands.push_back ({ k0, k1, (f + 27.0) / (m * f + 320.0), level, k1 - (1 << level) + 1 });
+        }
+    }
+    harmStart[grid.size()] = (int) harmBands.size();
+    maxLevel = 0;
+    for (const auto& b : harmBands)
+        maxLevel = std::max (maxLevel, b.level);
+    rangeMax.assign ((std::size_t) maxLevel + 1, std::vector<double> (bins, 0.0));
     reset();
 }
 
@@ -84,17 +108,35 @@ double PolyphonyAnalyzer::salience (const std::vector<double>& y, double f) cons
     return s;
 }
 
-double PolyphonyAnalyzer::bestF0 (const std::vector<double>& y, double& sal) const noexcept
+double PolyphonyAnalyzer::bestF0 (const std::vector<double>& y, double& sal) noexcept
 {
+    // Sparse table: rangeMax[l][k] = max y[k .. k + 2^l - 1]; a band's maximum is the larger of two
+    // overlapping power-of-two blocks (exact, so the search returns what direct scanning would).
+    const int n = (int) y.size();
+    for (int l = 1; l <= maxLevel; ++l)
+    {
+        const auto& prev = l == 1 ? y : rangeMax[(std::size_t) l - 1];
+        auto& cur = rangeMax[(std::size_t) l];
+        const int half = 1 << (l - 1);
+        for (int k = 0; k + 2 * half <= n; ++k)
+            cur[(std::size_t) k] = std::max (prev[(std::size_t) k], prev[(std::size_t) k + half]);
+    }
     sal = 0.0;
     double best = 0.0;
-    for (double f : grid)
+    for (std::size_t g = 0; g < grid.size(); ++g)
     {
-        const double s = salience (y, f);
+        double s = 0.0;
+        for (int h = harmStart[g]; h < harmStart[g + 1]; ++h)
+        {
+            const auto& b = harmBands[(std::size_t) h];
+            const auto& t = b.level == 0 ? y : rangeMax[(std::size_t) b.level];
+            const double peak = std::max (0.0, std::max (t[(std::size_t) b.k0], t[(std::size_t) b.k1b]));
+            s += b.weight * peak;
+        }
         if (s > sal)
         {
             sal = s;
-            best = f;
+            best = grid[g];
         }
     }
     return best;
@@ -160,13 +202,14 @@ void PolyphonyAnalyzer::analyse (double periodicity, double trackedHz, double tr
         work[(std::size_t) i] = { ring[(std::size_t) ((count - kWindow + i) & (kWindow - 1))] * hann[(std::size_t) i], 0.0 };
     fft.forward (work.data());
     const int bins = kWindow / 2 + 1;
-    double total = 0.0;
+    double total = 0.0, maxPow = 0.0;
     for (int k = 0; k < bins; ++k)
     {
         power[(std::size_t) k] = std::norm (work[(std::size_t) k]);
         comp[(std::size_t) k] = std::sqrt (std::sqrt (power[(std::size_t) k]));
         prefix[(std::size_t) k + 1] = prefix[(std::size_t) k] + comp[(std::size_t) k];
         total += power[(std::size_t) k];
+        maxPow = std::max (maxPow, power[(std::size_t) k]);
     }
     if (total < 1.0e-12)
     {
@@ -251,6 +294,70 @@ void PolyphonyAnalyzer::analyse (double periodicity, double trackedHz, double tr
     mainHist[(std::size_t) mainPos] = f1;
     mainSal[(std::size_t) mainPos] = s1;
     mainPos = (mainPos + 1) % kMainHistory;
+
+    // Pure tones (sine synthesis, whistles): spectral peaks within 20 dB of the strongest bin with no
+    // harmonics of their own (nothing above -50 dB at 2f and 3f) and no lower tone they could be a
+    // harmonic of (nothing above -20 dB at f/2 ... f/6). When the strongest peak of the frame is such a
+    // tone, two or more of distinct pitch classes are a chord whatever common subharmonic they suggest:
+    // a voice on that subharmonic would show more partials, and a voice's strongest partial always
+    // has harmonics. Noise cannot pass for a pure tone (it has energy at 2f and 3f).
+    bool pureChord = false;
+    {
+        auto bandMax = [this, bins] (double hz, int halfWidth) {
+            const int c = (int) std::lround (hz / binHz);
+            double m = 0.0;
+            for (int k = std::max (1, c - halfWidth); k <= std::min (bins - 1, c + halfWidth); ++k)
+                m = std::max (m, power[(std::size_t) k]);
+            return m;
+        };
+        const int kLo = std::max (2, (int) std::ceil (fLo / binHz)), kHi = std::min (bins - 3, (int) std::floor (fHi / binHz));
+        auto pureAt = [&] (int k, double& hz) {
+            const double p = power[(std::size_t) k];
+            const double la = std::log (power[(std::size_t) k - 1] + 1.0e-300), lb = std::log (p + 1.0e-300);
+            const double lc = std::log (power[(std::size_t) k + 1] + 1.0e-300);
+            const double den = la - 2.0 * lb + lc;
+            hz = (k + (den < 0.0 ? std::clamp (0.5 * (la - lc) / den, -0.5, 0.5) : 0.0)) * binHz;
+            if (2.0 * hz >= 0.48 * rate || bandMax (2.0 * hz, 3) > 1.0e-5 * p || (3.0 * hz < 0.48 * rate && bandMax (3.0 * hz, 3) > 1.0e-5 * p))
+                return false;
+            for (int m = 2; m <= 6; ++m)
+                if (hz / m >= 0.5 * fLo && bandMax (hz / m, 1) > 1.0e-2 * p)
+                    return false;
+            return true;
+        };
+        int kTop = kLo;
+        for (int k = kLo; k <= kHi; ++k)
+            if (power[(std::size_t) k] > power[(std::size_t) kTop])
+                kTop = k;
+        double topHz = 0.0;
+        if (kHi > kLo + 2 && power[(std::size_t) kTop] >= 0.01 * maxPow && pureAt (kTop, topHz))
+        {
+            std::array<double, 3> pureHz { topHz, 0.0, 0.0 };
+            int pure = 1;
+            for (int k = kLo; k <= kHi && pure < 3; ++k)
+            {
+                const double p = power[(std::size_t) k];
+                if (k == kTop || p < 0.01 * maxPow || p < power[(std::size_t) k - 1] || p < power[(std::size_t) k + 1]
+                    || p < power[(std::size_t) k - 2] || p < power[(std::size_t) k + 2])
+                    continue;
+                double hz = 0.0;
+                if (! pureAt (k, hz))
+                    continue;
+                bool fresh = true;
+                for (int i = 0; i < pure; ++i)
+                    fresh = fresh && ! octaveEquivalent (hz, pureHz[(std::size_t) i]);
+                if (fresh)
+                    pureHz[(std::size_t) pure++] = hz;
+            }
+            if (pure >= 2 && pure > r.notes)
+            {
+                pureChord = true;
+                extra = pureHz;
+                r.notes = pure;
+                r.secondHz = pureHz[1];
+            }
+        }
+    }
+
     // A chord concentrates the (whitened) spectrum on its notes' harmonics; breath and noise put
     // random "notes" on a spectrum they do not explain. Below 55 % explained: no chord evidence.
     if (r.notes >= 2)
@@ -274,7 +381,7 @@ void PolyphonyAnalyzer::analyse (double periodicity, double trackedHz, double tr
         // Consistency with the frame's pitch analysis (needed to switch the chord state on; a
         // confirmed chord keeps it): one of the notes must be an octave of the tracked F0 (best
         // candidate or YIN); for a chord the tracker follows a chord tone or the common subharmonic.
-        bool consistent = polyState || (trackedHz <= 0.0 && trackedHz2 <= 0.0);
+        bool consistent = pureChord || polyState || (trackedHz <= 0.0 && trackedHz2 <= 0.0);
         for (int a = 0; a < r.notes && ! consistent; ++a)
             consistent = (trackedHz > 0.0 && octaveEquivalent (extra[(std::size_t) a], trackedHz))
                          || (trackedHz2 > 0.0 && octaveEquivalent (extra[(std::size_t) a], trackedHz2));
@@ -324,9 +431,17 @@ void PolyphonyAnalyzer::analyse (double periodicity, double trackedHz, double tr
             const int d = std::max (3, (int) std::lround (0.029 * c));
             const int k0 = std::max (1, (int) std::lround (c) - d), k1 = std::min (bins - 1, (int) std::lround (c) + d);
             double peak = 0.0;
+            int kp = k0;
             for (int k = k0; k <= k1; ++k)
-                peak = std::max (peak, power[(std::size_t) k]);
-            if (peak <= 0.0)
+                if (power[(std::size_t) k] > peak)
+                {
+                    peak = power[(std::size_t) k];
+                    kp = k;
+                }
+            // The partial must exist: a peak standing above the local mean of the compressed
+            // spectrum, within 50 dB of the strongest bin. Window sidelobes of a pure tone or the
+            // noise floor have a stationary "spread" of their own and would pass for an ensemble.
+            if (peak < 1.0e-5 * maxPow || white[(std::size_t) kp] < 0.25 * comp[(std::size_t) kp])
                 continue;
             double sw = 0.0, sk = 0.0, skk = 0.0;
             for (int k = k0; k <= k1; ++k)
@@ -353,6 +468,10 @@ void PolyphonyAnalyzer::analyse (double periodicity, double trackedHz, double tr
             centroidHist[(std::size_t) histPos] = centroidSum / used;
             histPos = (histPos + 1) % kHistory;
             histCount = std::min (histCount + 1, kHistory);
+        }
+        else
+        {
+            histCount = std::max (0, histCount - 1); // no upper partials to judge: the evidence fades
         }
     }
     else

@@ -54,7 +54,7 @@ public:
 
 private:
     [[nodiscard]] double salience (const std::vector<double>& y, double f) const noexcept;
-    [[nodiscard]] double bestF0 (const std::vector<double>& y, double& sal) const noexcept;
+    [[nodiscard]] double bestF0 (const std::vector<double>& y, double& sal) noexcept;
     void cancel (std::vector<double>& y, double f) const noexcept;
     [[nodiscard]] int supportedHarmonics (const std::vector<double>& y, double f) const noexcept;
 
@@ -65,6 +65,19 @@ private:
     std::vector<std::complex<double>> work;
     std::vector<double> hann, power, comp, white, residual, prefix;
     std::vector<double> grid;
+    // Per grid F0, the bin range and weight of every harmonic in salience(), fixed by prepare():
+    // harmonics of grid[g] are entries [harmStart[g], harmStart[g + 1]). Same arithmetic as
+    // salience(), so bestF0() returns exactly what the direct evaluation would, about 5x faster.
+    struct HarmonicBand
+    {
+        int k0, k1;
+        double weight;
+        int level, k1b; // range-max query: max (table[level][k0], table[level][k1b]), k1b = k1 - 2^level + 1
+    };
+    std::vector<HarmonicBand> harmBands;
+    std::vector<int> harmStart;
+    int maxLevel = 0;
+    std::vector<std::vector<double>> rangeMax; // sparse table of the spectrum being searched, levels 1..maxLevel
 
     int polyRun = 0;
     bool polyState = false;

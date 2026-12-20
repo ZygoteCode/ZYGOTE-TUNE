@@ -6,10 +6,10 @@ Generated 2026-12-20 by `Research/Python/run_correction_benchmark.py` (48 kHz, s
 
 | voice range | Live | Standard | High | Ultra |
 |---|---|---|---|---|
-| Wide 65-1200 Hz | 2.9 | 72.2 | 162.2 | 282.2 |
-| Bass 55-350 Hz | 4.7 | 78.5 | 168.5 | 288.5 |
-| Tenor 90-600 Hz | 3.2 | 60.6 | 150.7 | 270.6 |
-| Soprano 180-1300 Hz | 2.1 | 46.7 | 136.7 | 256.7 |
+| Wide 65-1200 Hz | 3.5 | 72.9 | 162.9 | 282.9 |
+| Bass 55-350 Hz | 5.3 | 79.1 | 169.1 | 289.1 |
+| Tenor 90-600 Hz | 3.9 | 61.3 | 151.3 | 271.3 |
+| Soprano 180-1300 Hz | 2.8 | 47.4 | 137.3 | 257.4 |
 
 ## 2. Detuned sustained notes (A3 + 35 cents, 1.5 s): residual deviation after correction
 
@@ -77,8 +77,13 @@ With strength 0 the PSOLA engine is an exact identity on voiced grains (asymmetr
 
 | quality | real-time factor (x faster than real time) |
 |---|---|
-| live (stereo) | 11 |
-| standard (stereo) | 6 |
-| high (stereo) | 6 |
-| ultra (stereo) | 6 |
+| live (stereo) | 12 |
+| standard (stereo) | 8 |
+| high (stereo) | 8 |
+| ultra (stereo) | 8 |
+
+Note (0.4.0): the final run of this script happened while other jobs loaded the machine to ~88 % CPU, which
+made its wall-clock factors meaningless (7 / 4 / 4 / 4). The table shows the run of the same day with the CPU
+free, on a 0.4.0 development build whose multi-F0 stage was still about four times more expensive (so the
+figures are conservative). Interleaved 0.3.0 / 0.4.0 measurements are in docs/VALIDATION.md 8.8.
 

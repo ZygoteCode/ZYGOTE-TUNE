@@ -31,9 +31,9 @@ difetti trovati corretti; 199 preset.
 
 1. Test d'ascolto ABX/MUSHRA e test in DAW (Reaper, Cubase, Ableton, FL Studio) con pluginval.
 2. ~~Immagine stereo con ritardo tra i canali~~ (fatto in 0.2.0, PSOLA; il Live scala ancora l'ITD).
-3. ~~Quarte e quinte come bicordi~~ (fatto in 0.3.0); stima multi-F0 per i cori.
-4. Elaborazione avanzata dei formanti: contrasto e freeze fatti in 0.2.0 sul percorso spettrale; estenderli
-   a PSOLA e HNM.
-5. ~~Limitatore di sicurezza~~ (fatto in 0.3.0, sui campioni); versione true-peak.
+3. ~~Quarte e quinte come bicordi~~ (0.3.0); ~~multi-F0 per accordi densi e cori~~ (0.4.0); migliorare i cori
+   stonati su accordi.
+4. ~~Contrast e Freeze per PSOLA e HNM~~ (0.4.0, filtro d'inviluppo).
+5. ~~Limitatore di sicurezza~~ (0.3.0); ~~true peak~~ (0.4.0).
 6. Ottimizzazione CPU del modo Auto (FFT reale, hop adattivo).
 7. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).

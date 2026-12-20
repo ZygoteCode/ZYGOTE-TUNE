@@ -168,6 +168,12 @@ private:
     double levelDry = 0.0, levelWet = 0.0, levelGain = 1.0, aLevel = 0.0, aLevelGain = 0.0;
     EnvelopeFilter envFilter; // Formant Contrast / Freeze for the period-based engines (PSOLA, HNM)
     double limiterGain = 1.0, aLimiterRelease = 0.0, limiterMinGain = 1.0;
+    // Cost savings that leave the output bit-identical: no 4x interpolation while every sample of the
+    // interpolation window is below ceiling / truePeakBound (no true peak can reach the ceiling),
+    // no hold/box loops while the last 2 x kLimiterLookahead required gains are all 1.
+    double truePeakBound = 1.0, lastCeiling = -1.0;
+    int hotSamples = 0;
+    long long outCounter = 0, lastLimitedAt = -(1LL << 40);
     static constexpr int kOutRing = 64; // >= kOutputDelay + kTruePeakTaps, power of two
     std::array<std::array<double, kTruePeakTaps>, 3> truePeakPhase {};
     std::array<std::array<double, kOutRing>, PsolaShifter::kMaxChannels> processedRing {}, bypassRing {};

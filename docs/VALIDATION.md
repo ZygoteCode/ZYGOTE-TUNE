@@ -117,3 +117,53 @@ Test d'ascolto, test in DAW e pluginval, confronto con prodotti commerciali.
 - Bicordi C4+G4 (quinta) e C4+F4 (quarta): 0 % dei frame voiced (lasciati intatti), come la terza C4+E4.
 - Limitatore: con ceiling −6 dB il picco d'uscita è esattamente −6.0 dBFS su una vocale già clippata (−0.25 dBFS
   senza limitatore); sotto il ceiling l'uscita è identica bit per bit. 105 casi DSP, 8 casi del plug-in.
+
+### 8.8 v0.4.0
+
+**Dati reali, confronto con la release precedente.** ZVIA lag 4 (Standard), intervallo del profilo vocale; la 0.3.0 è
+il renderer ricompilato dal tag `v0.3.0`; stessi file, stesso riferimento, stessa valutazione
+(`Research/Python/ablate_checks.py`, `ZT_RENDER_EXE` per scegliere l'eseguibile). "Correzioni sbagliate" = frame che
+l'analisi dichiara voiced con un'altezza sbagliata di oltre 50 cent più i falsi allarmi.
+
+| dataset | analizzatore | RPA | VR | VFA | OCT | VDE | OA | voiced trovati | entro 50 ct | falsi allarmi | correzioni sbagliate |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| vocadito (40 file, canto) | senza regole | 0.9788 | 0.9960 | 0.2524 | 0.0073 | 0.0876 | 0.9010 | 215 377 | 211 658 | 27 700 | 31 419 |
+| | 0.3.0 | 0.9747 | 0.9912 | 0.2115 | 0.0073 | 0.0770 | 0.9121 | 214 347 | 210 782 | 23 208 | 26 773 |
+| | **0.4.0** | **0.9777** | **0.9942** | **0.2096** | 0.0073 | **0.0744** | **0.9147** | 214 995 | 211 424 | 23 002 | 26 573 |
+| PTDB-TUG (4718 file, parlato) | senza regole | 0.7984 | 0.9075 | 0.0570 | 0.0180 | 0.0654 | 0.9087 | 2 928 921 | 2 576 635 | 593 980 | 946 266 |
+| | 0.3.0 | 0.7976 | 0.9037 | 0.0468 | 0.0176 | 0.0585 | 0.9164 | 2 916 718 | 2 574 037 | 487 403 | 830 084 |
+| | **0.4.0** | 0.7961 | 0.8985 | **0.0432** | **0.0175** | **0.0570** | **0.9188** | 2 899 931 | 2 569 501 | 449 355 | 779 785 |
+
+- **Canto**: la 0.4.0 supera la 0.3.0 in RPA (+0.30 punti), VR (+0.30) e falsi allarmi (−0.19); errori d'ottava pari
+  (0.73 %: 12 frame in più su 215 000, con 648 frame voiced in più).
+- **Parlato**: falsi allarmi −0.36 punti, errori d'ottava, VDE e OA migliori, 6 % di correzioni sbagliate in meno
+  (−50 299 frame); VR −0.52 e RPA −0.15 punti: dei 16 787 frame voiced in meno circa il 73 % aveva un'altezza
+  sbagliata di oltre 50 cent (frame entro 50 cent: −4 536), con confidenza mediana 0.40 (campione di 472 file). È una
+  scelta deliberata a favore della qualità della correzione.
+- **Ablazione** (vocadito, frame): la regola inter-armonica limitata all'aggancio armonico (bit 32, variante provata in
+  questo round) teneva VR 0.9960 ma lasciava 27 183 falsi allarmi; soglie 0.65–0.9 / 0.6–0.85 lasciano 26 132 / 25 158
+  falsi allarmi; soglie severe solo all'inizio dei segmenti voiced, solo sotto il livello della voce −14 dB, o solo per
+  frame senza continuità di altezza: VR più alta ma falsi allarmi peggiori della 0.3.0 su almeno un dataset. Nessuna
+  variante batte la 0.3.0 su tutte le metriche di entrambi i dataset; la scelta privilegia il canto e le correzioni
+  sbagliate.
+- **Seni puri** (benchmark di qualità, IMD): 200 + 300 Hz e 196 + 294 Hz (quinte) restano intatti come nella 0.3.0; la
+  terza temperata C4 + E4, che la 0.3.0 correggeva verso un F0 inesistente (IMD+N −12.3 dB), ora è riconosciuta come
+  accordo e lasciata intatta.
+- **Bug trovato e corretto durante la validazione**: il rilevatore di ensemble giudicava le parziali alte anche quando
+  non esistevano, così ogni tono puro risultava "coro" e Auto lo passava al vocoder (THD+N dei seni trasposti identico
+  tra preserve 0 % e 100 %, −48 dB). Test di regressione "A pure tone is a voice, two pure tones are a chord".
+- Multi-F0: triadi, settime, terze, quarte, quinte non corrette; coro all'unisono riconosciuto come ensemble e ancora
+  corretto; voce ferma, vibrato ±50 cent, grave, acuta, breathy e glissato senza falsi allarmi; coro stonato su accordo
+  polifonico su oltre il 35 % dei frame e corretto su meno del 40 %.
+- Contrast con tutti i motori (dispersione dei formanti attorno al trend 3.5 → 6.9–8.0 dB a +100 %, piatta a −100 %),
+  Freeze con Voice e HNM (≤ 3 dB dall'inviluppo congelato), spento bit-esatto ovunque.
+- True peak: seno a fs/4 con campioni a −3 dBFS e picco vero 0 dBFS → −1.002 dBFS con ceiling −1 dB; ingresso clippato
+  a fondo scala: picco vero d'uscita −0.29 dBFS con ceiling −0.3 dB (0.3.0, limitatore sui campioni: −0.25…−0.28 dBFS).
+- **CPU** (`zygote_tune_perf`, tempo CPU del thread, migliore di 3 ripetizioni, stereo, 48 kHz). La macchina era al
+  ~88 % per altri lavori, con rumore di ±2 punti; minimo su tre giri alternati 0.3.0 → 0.4.0: Live 7.0 → 7.5 %,
+  Standard 10.8 → 10.6 %, High 10.5 → 9.1 %, Ultra 11.9 → 10.2 % di un core. Profilo dei componenti: analisi multi-F0
+  1.25 % di un core. La ricerca della salienza usa tabelle precalcolate e una tabella sparsa per i massimi: circa 4
+  volte meno della prima versione, con risultati identici bit per bit. Lo stadio true peak salta l'interpolazione
+  quando nessun campione della finestra può raggiungere il ceiling (decisione identica). La seconda serie armonica,
+  spenta, non viene più calcolata (−0.3 %).
+- 104 casi DSP e 8 del plug-in; benchmark sintetico del pitch invariato.

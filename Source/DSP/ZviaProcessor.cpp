@@ -149,6 +149,14 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
         for (auto& c : truePeakPhase[(std::size_t) p])
             c /= sum;
     }
+    truePeakBound = 1.0;
+    for (const auto& phase : truePeakPhase)
+    {
+        double s = 0.0;
+        for (double c : phase)
+            s += std::abs (c);
+        truePeakBound = std::max (truePeakBound, s);
+    }
 
     formants.prepare (fs);
     aGain = onePoleCoefficient (kGainTauS, fs);
@@ -179,6 +187,10 @@ void ZviaProcessor::reset() noexcept
     levelGain = 1.0;
     envFilter.reset();
     limiterGain = limiterMinGain = 1.0;
+    lastCeiling = -1.0;
+    hotSamples = 0;
+    outCounter = 0;
+    lastLimitedAt = -(1LL << 40);
     for (auto& r : processedRing)
         r.fill (0.0);
     for (auto& r : bypassRing)
@@ -254,6 +266,13 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         wetOut[PsolaShifter::kMaxChannels] {};
     PitchFrame frame;
     CorrectionFrame planned;
+    const double ceiling = dbToAmplitude (std::clamp (params.limiterCeilingDb, -24.0, 0.0));
+    const double coldLevel = ceiling / truePeakBound;
+    if (ceiling != lastCeiling)
+    {
+        lastCeiling = ceiling;
+        hotSamples = kTruePeakTaps; // re-examine the samples already in the window
+    }
 
     for (int n = 0; n < numSamples; ++n)
     {
@@ -383,13 +402,16 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         // release. Bit-transparent while no true peak exceeds the ceiling.
         const int w = outPos;
         outPos = (outPos + 1) & (kOutRing - 1);
+        bool loud = false;
         for (int c = 0; c < C; ++c)
         {
             processedRing[(std::size_t) c][(std::size_t) w] = yOut[c];
             bypassRing[(std::size_t) c][(std::size_t) w] = dryOut[c] / std::max (gIn, 1.0e-9);
+            loud = loud || std::abs (yOut[c]) >= coldLevel;
         }
+        hotSamples = loud ? kTruePeakTaps : std::max (hotSamples - 1, 0);
         const int j = (w - kTruePeakTaps / 2) & (kOutRing - 1);
-        if (params.limiter)
+        if (params.limiter && hotSamples > 0)
         {
             for (int c = 0; c < C; ++c)
             {
@@ -403,21 +425,31 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
                     peak = std::max (peak, std::abs (v));
                 }
             }
-            const double ceiling = dbToAmplitude (std::clamp (params.limiterCeilingDb, -24.0, 0.0));
             gainRequired[(std::size_t) j] = peak > ceiling ? ceiling / peak : 1.0;
         }
         else
         {
-            gainRequired[(std::size_t) j] = 1.0;
+            gainRequired[(std::size_t) j] = 1.0; // limiter off, or no sample of the window near the ceiling
         }
-        double held = 1.0;
-        for (int i = 0; i < kLimiterLookahead; ++i)
-            held = std::min (held, gainRequired[(std::size_t) ((j - i) & (kOutRing - 1))]);
-        gainHeld[(std::size_t) j] = held;
-        double sumHeld = 0.0;
-        for (int i = 0; i < kLimiterLookahead; ++i)
-            sumHeld += gainHeld[(std::size_t) ((j - i) & (kOutRing - 1))];
-        const double attack = sumHeld / kLimiterLookahead;
+        ++outCounter;
+        if (gainRequired[(std::size_t) j] < 1.0)
+            lastLimitedAt = outCounter;
+        double attack = 1.0;
+        if (outCounter - lastLimitedAt >= 2 * kLimiterLookahead)
+        {
+            gainHeld[(std::size_t) j] = 1.0; // every gain in both windows is 1: hold 1, mean 1
+        }
+        else
+        {
+            double held = 1.0;
+            for (int i = 0; i < kLimiterLookahead; ++i)
+                held = std::min (held, gainRequired[(std::size_t) ((j - i) & (kOutRing - 1))]);
+            gainHeld[(std::size_t) j] = held;
+            double sumHeld = 0.0;
+            for (int i = 0; i < kLimiterLookahead; ++i)
+                sumHeld += gainHeld[(std::size_t) ((j - i) & (kOutRing - 1))];
+            attack = sumHeld / kLimiterLookahead;
+        }
         limiterGain = attack <= limiterGain ? attack : limiterGain + (1.0 - aLimiterRelease) * (attack - limiterGain);
         if (limiterGain > 1.0 - 1.0e-12)
             limiterGain = 1.0;

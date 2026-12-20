@@ -53,8 +53,11 @@ struct PitchAnalyzerSettings
     double maxHz = 1100.0;
     int lookaheadFrames = 0;     // fixed-lag decoding depth, 0 = causal decisions
     double hopSeconds = 0.0025;
-    /** Robustness rules (research ablations; all on in the plug-in): 1 out-of-range, 2 inter-harmonic,
-        4 missing-fundamental interval patterns, 8 multi-F0 polyphony, 16 second harmonic series. */
+    /** Robustness rules (research ablations; 1, 2, 4 and 8 on in the plug-in): 1 out-of-range,
+        2 inter-harmonic, 4 missing-fundamental interval patterns, 8 multi-F0 polyphony, 16 second
+        harmonic series. Research variants: 32 inter-harmonic rule only for harmonic lock, 64
+        out-of-range without the empty-subharmonic test (0.3.0), 128 interval patterns without
+        multi-F0 confirmation (0.3.0). */
     int checks = 0xF; // 16 (second harmonic series) is off: it fired on reverb tails of real singing
 };
 

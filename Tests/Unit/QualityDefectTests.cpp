@@ -436,6 +436,38 @@ TEST_CASE ("A unison choir is recognised as an ensemble and still corrected", "[
     CHECK (st.polyShare < 0.05);
 }
 
+TEST_CASE ("A pure tone is a voice, two pure tones are a chord", "[quality][polyphony][ensemble]")
+{
+    // A pure tone has no upper partials: the window sidelobes and the noise floor must not be read
+    // as the spread partials of a choir (which would hand the tone to the spectral engine in Auto).
+    // Two pure tones are a chord even when they suggest a common subharmonic (2:3 on 100 Hz) or a
+    // non-existent F0 between them (a tempered third): 0.3.0 corrected both kinds as one voice.
+    for (double hz : { 110.0, 220.0, 440.0, 880.0 })
+    {
+        const auto x = harmonicTone (kFs, 2.0, [hz] (double) { return hz; }, { 1.0 });
+        const auto st = analyse (x, 65.0, 1200.0);
+        INFO (hz << " Hz sine: voiced " << st.voicedShare << ", ensemble " << st.ensembleShare << ", polyphonic " << st.polyShare);
+        CHECK (st.ensembleShare < 0.02);
+        CHECK (st.polyShare < 0.02);
+        CHECK (st.voicedShare > 0.9);
+    }
+    for (const auto& pair : { std::vector<double> { 200.0, 300.0 }, std::vector<double> { 196.0, 294.0 }, std::vector<double> { 261.6, 329.6 } })
+    {
+        std::vector<float> x ((std::size_t) (2.0 * kFs), 0.0f);
+        for (double hz : pair)
+        {
+            const auto t = harmonicTone (kFs, 2.0, [hz] (double) { return hz; }, { 1.0 });
+            for (std::size_t i = 0; i < x.size(); ++i)
+                x[i] += 0.5f * t[i];
+        }
+        const auto st = analyse (x, 65.0, 1200.0);
+        INFO (pair[0] << " + " << pair[1] << " Hz sines: voiced " << st.voicedShare << ", ensemble " << st.ensembleShare << ", polyphonic " << st.polyShare);
+        CHECK (st.ensembleShare < 0.02);
+        CHECK (st.polyShare > 0.8);
+        CHECK (st.voicedShare < 0.15);
+    }
+}
+
 TEST_CASE ("Single voices are neither chords nor ensembles", "[quality][polyphony][ensemble]")
 {
     struct Case

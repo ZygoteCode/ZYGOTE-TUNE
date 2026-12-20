@@ -6,7 +6,8 @@
 // Options:
 //   --quality live|standard|high|ultra   --min <Hz> --max <Hz>
 //   --frames <file.csv>                  planned correction frames (one row per analysis hop)
-//   --set key=value                      any ZAPTE setting (see applySetting below)
+//   --engine auto|voice|spectral|hnm     resynthesis engine (default auto)
+//   --set key=value                      any ZAPTE setting, mix, limiter, ceiling, contrast, freeze
 //   --midi 64,67                         held MIDI notes (for the MIDI modes)
 
 #include "DSP/Core/MathUtils.h"
@@ -58,6 +59,10 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     else if (key == "transpose") c.transposeCents = v;
     else if (key == "midiMode") c.midiMode = (MidiMode) (int) v;
     else if (key == "mix") p.mix = v;
+    else if (key == "limiter") p.limiter = v != 0.0;
+    else if (key == "ceiling") p.limiterCeilingDb = v;
+    else if (key == "contrast") p.formantContrast = v;
+    else if (key == "freeze") p.formantFreeze = v != 0.0;
     else return false;
     return true;
 }
@@ -79,7 +84,9 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
     s.checks = checks;
     a.prepare (in.sampleRate, s);
     std::ofstream csv (csvPath);
-    csv << "time_s,voiced,f0_hz,cents,confidence,voicing,periodicity,harmonicity,level_db,yin_hz,nccf_hz,spectral_hz,candidates\n";
+    // the columns after `candidates` are research diagnostics (rule inputs and flags)
+    csv << "time_s,voiced,f0_hz,cents,confidence,voicing,periodicity,harmonicity,level_db,yin_hz,nccf_hz,spectral_hz,candidates,"
+           "ihr,notes,polyphonic,out_of_range,ensemble,poly_main_hz\n";
     PitchFrame f;
     const int n = in.numSamples();
     for (int i = 0; i < n; ++i)
@@ -100,7 +107,9 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
             }
             csv << (double) f.centreSample / in.sampleRate << ',' << (f.voiced ? 1 : 0) << ',' << f.f0Hz << ',' << f.cents << ','
                 << f.confidence << ',' << f.voicing << ',' << f.periodicity << ',' << f.harmonicity << ',' << f.levelDb << ','
-                << f.yinHz << ',' << f.nccfHz << ',' << f.spectralHz << ',' << f.candidates << '\n';
+                << f.yinHz << ',' << f.nccfHz << ',' << f.spectralHz << ',' << f.candidates << ',' << f.interHarmonic << ','
+                << f.notes << ',' << (f.polyphonic ? 1 : 0) << ',' << (f.outOfRange ? 1 : 0) << ',' << (f.ensemble ? 1 : 0) << ','
+                << a.getPolyphony().mainHz << '\n';
         }
     }
     std::printf ("analysed %d samples, delay %d samples\n", n, a.getAnalysisDelaySamples());
@@ -146,6 +155,9 @@ int main (int argc, char** argv)
         else if (k == "--min") config.minHz = std::atof (v.c_str());
         else if (k == "--max") config.maxHz = std::atof (v.c_str());
         else if (k == "--frames") framesPath = v;
+        else if (k == "--engine")
+            config.engine = v == "voice" ? ResynthesisEngine::Voice : v == "spectral" ? ResynthesisEngine::Spectral
+                          : v == "hnm" ? ResynthesisEngine::Hnm : ResynthesisEngine::Auto;
         else if (k == "--midi")
         {
             std::stringstream ss (v);
