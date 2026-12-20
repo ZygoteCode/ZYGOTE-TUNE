@@ -4,6 +4,44 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- **Chord and choir detection**: a multi-pitch analysis (Klapuri-style iterative estimation with
+  spectral-smoothness cancellation, every 10 ms on an 85 ms window) recognises intervals, triads,
+  seventh chords, chords sung by several voices and chords of pure tones (sine synths, whistles), and
+  leaves them uncorrected. Decaying previous notes (reverb tails, legato overlaps) are rejected as echoes.
+  The analysis panel shows "chord (N notes): not corrected".
+- **Ensemble detection**: unison choirs and double-tracked vocals (detuned partials with a still centroid)
+  are corrected with the spectral engine in Auto, which moves every voice coherently; shown as "ensemble".
+- **Formant Contrast and Formant Freeze for the Voice (PSOLA) and HNM engines**, through an envelope filter
+  on the engine output (LPC envelope of the latency-aligned input, minimum-phase FIR). No added latency;
+  bit-exact bypass when both are off. In Auto the PSOLA path is filtered and the spectral path applies them
+  natively, so Auto no longer switches to the spectral engine while they are active.
+- **True-peak limiter**: inter-sample peaks estimated with 4x oversampling, 24-sample lookahead with an attack
+  ramp that reaches the required gain exactly at the peak, 50 ms release, stereo-linked, bit-transparent below
+  the ceiling.
+- Research tooling: rule-by-rule ablation on vocadito and PTDB-TUG (`Research/Python/ablate_checks.py`), renderer
+  options `--engine`, `--checks` and output-stage settings, thread-CPU measurement in `zygote_tune_perf`.
+
+### Changed
+- Latency: +31 samples (0.65 ms at 48 kHz) in every mode for the true-peak lookahead, also with the limiter off.
+- Formant Contrast sharpens or flattens the formant peaks around the envelope's spectral tilt instead of
+  around its mean, so the overall brightness no longer changes; the same definition in every engine.
+- Voicing: the inter-harmonic rule uses thresholds 0.5-0.8; interval patterns need confirmation by the
+  multi-pitch analysis and 100 ms of persistence; the second-harmonic-series rule is off (it fired on reverb tails).
+  Against 0.3.0 on real singing (vocadito): raw pitch accuracy 0.975 -> 0.978, voicing recall 0.991 -> 0.994,
+  false alarms 0.211 -> 0.210. On speech (PTDB-TUG): false alarms 0.047 -> 0.043 and 6 % fewer wrongly pitched
+  corrections, voicing recall 0.904 -> 0.899 (the frames dropped mostly carried a pitch off by more than 50 cents).
+- CPU: the multi-pitch analysis costs about 1 % of a core; the true-peak stage is skipped while no sample is near
+  the ceiling.
+
+### Fixed
+- A tempered third of pure tones (C4 + E4) was corrected towards a non-existent F0 between the notes
+  (IMD+N -12.3 dB); it is now left intact (-153 dB).
+- Found during validation, before release: pure tones passed for an ensemble (window sidelobes read as spread
+  partials), and fifths of pure tones were no longer recognised once interval patterns needed confirmation.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added

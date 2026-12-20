@@ -441,7 +441,7 @@ TEST_CASE ("A pure tone is a voice, two pure tones are a chord", "[quality][poly
     // A pure tone has no upper partials: the window sidelobes and the noise floor must not be read
     // as the spread partials of a choir (which would hand the tone to the spectral engine in Auto).
     // Two pure tones are a chord even when they suggest a common subharmonic (2:3 on 100 Hz) or a
-    // non-existent F0 between them (a tempered third): 0.3.0 corrected both kinds as one voice.
+    // non-existent F0 between them (a tempered third, which 0.3.0 corrected as one voice).
     for (double hz : { 110.0, 220.0, 440.0, 880.0 })
     {
         const auto x = harmonicTone (kFs, 2.0, [hz] (double) { return hz; }, { 1.0 });

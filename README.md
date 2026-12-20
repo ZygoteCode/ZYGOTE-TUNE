@@ -42,8 +42,15 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   frame by frame by the reliability of the analysis.
 - **Honest latency.** Four quality modes, each with a fixed latency reported to the host.
 - **Formant processing.** Formant shift and preservation in every engine, plus Formant Contrast
-  (flatten or sharpen the formant peaks of the spectral envelope) and Formant Freeze (keep one vowel's
-  timbre while the melody moves) on the spectral path.
+  (flatten or sharpen the formant peaks around the envelope's spectral tilt) and Formant Freeze (keep
+  one vowel's timbre while the melody moves) in every engine: natively in the phase vocoder, through
+  a latency-aligned envelope filter for the PSOLA and HNM engines.
+- **Chords and choirs.** A multi-pitch analysis recognises chords (intervals, triads, seventh chords,
+  chords of several voices or of pure tones) and leaves them uncorrected; unison choirs and
+  double-tracked vocals are recognised as an ensemble and corrected with the spectral engine, which
+  moves every voice coherently. Reverb tails and legato overlaps of a solo voice are not taken for chords.
+- **True-peak safety limiter.** Inter-sample peaks estimated with 4x oversampling, a 24-sample
+  lookahead with a smooth attack, bit-transparent below the ceiling.
 - **Musical context.** 26 documented scales plus custom note sets, Auto Key that reports its
   confidence and alternatives, a key-change timeline, MIDI target / octave / scale modes with
   velocity and channel, chord context from MIDI or a manual chord, virtual target notes.
@@ -67,8 +74,8 @@ done, so **no superiority over any product is claimed**.
 
 | Pitch detection | ZVIA consensus | reference YIN |
 |---|---|---|
-| vocadito (real singing, 40 files) raw pitch accuracy | **0.979** (0.989 away from voicing edges), 0.7 % octave errors, median error 2.2 cents | 0.899 |
-| PTDB-TUG (real speech, laryngograph reference, subset) | **0.798** (0.813 with the Wide range) | 0.600 |
+| vocadito (real singing, 40 files) raw pitch accuracy | **0.978**, 0.73 % octave errors, voicing recall 0.994 with 0.210 false alarms (0.3.0: 0.975, 0.991, 0.211) | 0.899 |
+| PTDB-TUG (real speech, laryngograph reference, 4718 files) | **0.796**, voicing false alarms 0.043 (0.3.0: 0.798, 0.047) | 0.600 |
 | 22 synthetic signals, clean | 1.000 on 21/22, no octave errors | 0.000 on breathy, 0.895 on vocal fry |
 | Synthetic vowel at 0 dB SNR | 0.979 causal / 0.988 with lookahead | 0.000 (voicing rejected) |
 
@@ -83,19 +90,23 @@ done, so **no superiority over any product is claimed**.
 | Live engine, 110 Hz voice shifted | inter-harmonic noise −88…−115 dB (was −42…−53 dB before the quality fixes) |
 | DC offset 0.05 with the pitch going down | passes as 0.0500, artefacts ≥ 67 dB below it |
 | Strength 0 (transparency) | bit-identical to the latency-aligned input |
-| CPU, stereo, one core (`zygote_tune_perf`) | Live 4.5–5.3 %; Standard/High/Ultra with the Auto hybrid 7.3–11.5 % |
+| Chords | intervals, triads, seventh chords and pure-tone dyads left uncorrected (C4 + E4 sines: IMD+N −153 dB, 0.3.0: −12 dB); a detuned unison choir is flagged as an ensemble and still corrected |
+| True-peak limiter, ceiling −1 dB | an fs/4 sine with samples at −3 dBFS and a 0 dBFS true peak comes out at −1.002 dBFS |
+| CPU, stereo, one core (`zygote_tune_perf`) | Live 4.5–5.3 %; Standard/High/Ultra with the Auto hybrid 7.3–11.5 % (0.3.0 measurement); 0.4.0 adds about 1 % of a core for the multi-pitch analysis |
 
 ### Latency (48 kHz, reported to the host)
 
 | Voice range | Live | Standard | High | Ultra |
 |---|---|---|---|---|
-| Wide 65–1200 Hz | 2.9 ms | 72.2 ms | 162.2 ms | 282.2 ms |
-| Tenor 90–600 Hz | 3.2 ms | 60.6 ms | 150.7 ms | 270.6 ms |
-| Soprano 180–1300 Hz | 2.1 ms | 46.7 ms | 136.7 ms | 256.7 ms |
+| Wide 65–1200 Hz | 3.5 ms | 72.9 ms | 162.9 ms | 282.9 ms |
+| Tenor 90–600 Hz | 3.9 ms | 61.3 ms | 151.3 ms | 271.3 ms |
+| Soprano 180–1300 Hz | 2.8 ms | 47.4 ms | 137.3 ms | 257.4 ms |
 
 Auto and Spectral need at least one STFT window (42.7 ms), which the Standard/High/Ultra budgets
 already cover with the Wide range; HNM adds about 10 ms. *Live* always uses a low-latency
-pitch-synchronous engine for tracking (formants follow the pitch there).
+pitch-synchronous engine for tracking (formants follow the pitch there). Every value includes the
+fixed 31-sample output stage of the true-peak limiter (0.65 ms at 48 kHz), present also with the
+limiter off so that toggling it never shifts the timing.
 
 ## Features
 
@@ -107,12 +118,13 @@ pitch-synchronous engine for tracking (formants follow the pitch there).
   micro-variation gains (−100…200 %), natural vibrato rate, short/long note response, duration
   sensitivity, Natural Sustain, Pitch Sustain, Humanize and its four components, release
   preservation, artificial vibrato (depth, rate or tempo sync, shape, delay, attack, release, seeded
-  variation), formant shift, preservation, contrast and freeze, engine choice, output safety limiter, chord context and gravity, MIDI
+  variation), formant shift, preservation, contrast and freeze, engine choice, true-peak safety limiter, chord context and gravity, MIDI
   velocity and channel, transpose and fine tune, A4 reference 415–466 Hz.
 - Voice-range profiles (Wide, Bass, Baritone, Tenor, Alto, Soprano, Falsetto/Head, Rap/Spoken,
   Experimental) and **voice calibration**: sing for 8 seconds to measure range, typical pitch,
   intonation, vibrato, brightness and formants, apply the calibrated range, save voice profiles.
 - Scrolling pitch display, analysis panel (note, deviation, confidence, phonation with H1–H2 and HNR,
+  chord and ensemble read-out, limiter gain reduction,
   note phase, melisma, vibrato rate/depth/asymmetry, drift and stability, correction, latency, Auto
   Key with alternatives), formant monitor (input/output envelopes, F1–F3, displacement), one-octave
   keyboard for custom scales and virtual MIDI targets.
@@ -157,12 +169,14 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 
 ## Status and known limitations
 
-Version 0.3.0 is validated on synthetic signals and public datasets
-only: listening tests, automated DAW tests and pluginval runs are still to be done. The engine is
-designed for monophonic vocals; two-note intervals (thirds, fourths, fifths, sixths) are detected and
-left uncorrected; denser chords and choirs are not a target. In Live quality a delay between the stereo channels
-scales with the pitch shift (inherent to its resampling). Formant Contrast and Freeze need the Auto
-or Spectral engine. The safety limiter is sample-peak (not true-peak). No ARA2, no macOS build.
+Version 0.4.0 is validated on synthetic signals and public datasets
+only: listening tests, automated DAW tests and pluginval runs are still to be done. The engine
+corrects one voice; chords are detected and left uncorrected, unison choirs are corrected as an
+ensemble, but a detuned choir singing a chord is recognised on part of its frames only. On speech the
+stricter voicing of 0.4.0 trades 0.5 points of voicing recall for fewer false alarms and fewer
+wrongly pitched corrections (docs/VALIDATION.md 8.8). In Live quality a delay between the stereo
+channels scales with the pitch shift (inherent to its resampling), and Formant Contrast and Freeze
+are not available. No ARA2, no macOS build.
 
 ## Sister project
 
