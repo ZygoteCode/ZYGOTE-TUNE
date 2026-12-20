@@ -1,0 +1,69 @@
+# ZYGOTE TUNE — Architettura
+
+## 1. Moduli
+
+| Livello | Percorso | Contenuto |
+|---|---|---|
+| DSP (C++20, senza JUCE) | `Source/DSP/` | libreria `zygote_tune_dsp` |
+| — Core | `Core/` | convenzioni (`MathUtils.h`), FFT radix-2, filtri TPT e decimatore, FIFO SPSC e triple buffer |
+| — Analisi | `PitchDetection/PitchAnalyzer` | MEPC: decimazione, YIN/NCCF via FFT, evidenza armonica, candidati, Viterbi a ritardo fisso, voicing, confidenza |
+| — Contesto armonico | `HarmonicContext/` | libreria di scale, Auto Key (profili tonali, posteriore, ambiguità) |
+| — Correzione | `PitchCorrection/CorrectionPlanner` | ZAPTE: centro, vibrato, target e stabilizzatore, traiettoria, retune, espressione, durata, humanize, vibrato artificiale, formanti, MIDI |
+| — Risintesi | `Resynthesis/` | `PsolaShifter` (formant-preserving), `LiveShifter` (bassa latenza), tracce temporali analisi→risintesi |
+| — Orchestrazione | `ZviaProcessor` | catena completa, budget di latenza per modalità, telemetria lock-free |
+| Plugin (JUCE) | `Source/PluginProcessor`, `Parameters`, `Presets`, `PluginEditor`, `UI` | parametri, MIDI, stato, preset, interfaccia |
+| Strumenti | `Tools/` | `zygote_tune_render` (render/analisi per i benchmark), `zygote_tune_ui_snapshot` |
+| Test | `Tests/` | Catch2: unità DSP, integrazione, tempo reale |
+| Ricerca | `Research/Python`, `Research/Reports` | suite sintetica, metriche, baseline, report generati |
+
+## 2. Flusso del segnale e tracce temporali
+
+Ogni campione: guadagno d'ingresso → somma mid → `PitchAnalyzer::pushSample`; ogni hop (2.5 ms)
+l'analizzatore emette un frame deciso (con il proprio ritardo di decodifica) che va (a) nella
+`F0Track` usata dalla PSOLA per piazzare i marker e (b) a ZAPTE, che con il suo lookahead emette un
+frame pianificato nella `ShiftTrack` (shift in cent, rapporto formanti, wet). La risintesi legge le
+tracce per interpolazione temporale sull'asse dell'ingresso: il marker di sintesi `s` usa
+`ShiftTrack.at(s)`. La latenza costante `L` garantisce che i dati necessari esistano quando
+servono (nella modalità Live, senza lookahead, si usa il dato più recente).
+
+## 3. Thread e contratto real-time
+
+- **Audio thread**: solo `ZviaProcessor::process` e lettura atomica dei parametri
+  (`ParameterReader`). Nessuna allocazione (verificata dai test con contatore di allocazioni),
+  nessun lock, nessun I/O. Tutti i buffer sono dimensionati in `prepare()`.
+- **Message thread**: GUI a 30 Hz; legge i frame dalla FIFO SPSC (2048 frame) e lo stato
+  (tonalità, latenza, livelli) dal triple buffer. Qualità e intervallo vocale cambiano la latenza:
+  un timer (10 Hz) rileva il cambio e ripete `prepare()` con l'elaborazione sospesa
+  (`suspendProcessing`), poi comunica la nuova latenza all'host (`setLatencySamples`). Questi due
+  parametri non sono automatizzabili.
+- **Determinismo**: nessuna sorgente casuale non riproducibile (humanize e variazione del vibrato
+  usano generatori con seme fisso); l'uscita non dipende dalla suddivisione in blocchi
+  (test di invarianza con blocchi da 64 e 1000 campioni: differenza esattamente 0).
+
+## 4. Stereo
+Analisi sul segnale mid; i marker PSOLA (o il ritardo del motore Live) sono condivisi dai due
+canali, quindi l'immagine stereo non cambia e i canali non possono decidere note diverse.
+
+## 5. Parametri e stato
+49 parametri con ID stabili (`Parameters/ParameterLayout.h`), tra cui 12 interruttori di nota per
+le scale personalizzate. Lo stato salva l'albero dei parametri con `stateVersion` e versione del
+plugin; i preset sono JSON versionati (`zygote-tune-preset` v1) incorporati nel binario
+(`Presets/Factory`) più i preset utente in `Documenti\ZYGOTE TUNE\Presets\User`.
+
+## 6. Licenze e dipendenze
+
+| Dipendenza | Versione | Licenza | Uso | Implicazioni |
+|---|---|---|---|---|
+| JUCE | 9.0.7 | AGPLv3 o licenza commerciale JUCE 9 | framework plugin e GUI | il progetto è distribuito sotto AGPL-3.0-only; una versione chiusa richiederebbe la licenza commerciale JUCE e nessun codice copyleft |
+| Steinberg VST3 SDK (incluso in JUCE) | 3.8.x | MIT | client VST3 | avviso MIT in THIRD_PARTY_NOTICES |
+| Catch2 | 3.16.1 | BSL-1.0 | solo test, non distribuito | nessuna |
+| NumPy, SciPy, Matplotlib | correnti | BSD | solo ricerca/benchmark | nessuna |
+
+Nessun codice di terzi è incorporato negli algoritmi: YIN, NCCF, PSOLA e i profili tonali sono
+implementati dalle pubblicazioni (riferimenti in `docs/RESEARCH.md`). Brevetti: secondo la ricerca
+(non è un parere legale) il brevetto Antares US 5,973,252 è scaduto nel 2018 e quelli su PSOLA e sul
+phase vocoder di Laroche–Dolson sono scaduti; restano attivi o da verificare brevetti Celemony
+(decomposizione polifonica, non usata), Smule (correzione guidata da partitura su dispositivi in
+rete, non usata) e una domanda Antares "DVA" sulla preservazione del vibrato non ancora pubblicata,
+da monitorare: l'approccio di ZYGOTE TUNE (scomposizione centro/vibrato con guadagni con segno) ha
+precedenti documentati in Melodyne, VariAudio e Waves Tune.

@@ -13,3 +13,32 @@ Registro cronologico delle decisioni tecniche, dei risultati misurati e dei prob
 - M1 avviata: sette ricerche parallele (correttori real-time, editor offline e hardware, lamentele
   degli utenti, stima del pitch, risintesi e formanti, percezione del canto e auto key, licenze e
   brevetti). Note in `docs/research/research_notes/Ricerca correzione intonazione vocale/`.
+
+## 2026-12-20 — M1–M9 in una sessione
+
+- **Ricerca**: sette note di ricerca e report finale (`docs/RESEARCH.md`). Decisioni derivate: retune
+  speed definita matematicamente (i concorrenti non la definiscono); correzione del solo centro con
+  vibrato e micro-variazioni a guadagno con segno (precedenti: Melodyne, VariAudio, Waves Tune);
+  latenza dichiarata per modalità; motore Live a bassa latenza perché i concorrenti dichiarano 1–4 ms.
+- **MEPC** (`PitchAnalyzer`): primo bug trovato dai test — su un seno puro i minimi CMNDF ai multipli
+  del periodo sono identici e il periodo vero non entrava nei 5 candidati; corretto includendo
+  sempre il primo minimo sotto soglia e spareggiando verso i lag corti.
+- **PSOLA**: lo shift era corretto ma a correzione nulla l'uscita non coincideva con l'ingresso
+  (marker di sintesi che derivano rispetto a quelli di analisi). Corretto con finestre asimmetriche
+  tra marker adiacenti (partizione esatta dell'unità) e avanzamento sulla spaziatura reale: null
+  test 223 dB (poi 238 dB nella catena completa).
+- **ZAPTE**: tre correzioni dai test — (1) una "tolleranza dipendente dalla confidenza" introduceva
+  1 cent di residuo e allungava i tempi di retune dell'11 %: rimossa; (2) la retune negativa
+  anticipava solo l'offset di correzione, non la nota: ridefinita come media anticausale della
+  traiettoria del target; (3) il rilevatore di vibrato usava un centro che, senza vibrato già
+  rilevato, seguiva il vibrato stesso (mai rilevato): ora usa un centro lento indipendente.
+- **Benchmark**: il test end-to-end del vibrato ha rivelato un errore di datazione dei frame
+  (~5 ms): il frame era datato al centro dell'intero buffer invece che dell'intervallo usato dal
+  lag stimato. Residuo di rimozione del vibrato 25 → 9.5 cent. La metrica formanti basata sui picchi
+  cepstrali era falsata dal campionamento armonico: sostituita da un test esatto sulle ampiezze
+  armoniche (PSOLA preserva l'inviluppo entro 0.8–1.5 dB).
+- **Plugin/GUI**: 50 parametri, 10 modalità, display del pitch, pannello analisi con Auto Key,
+  tastiera, preset, undo/redo; stile grafico condiviso con ZYGOTE COMP.
+- **Test**: 31 casi DSP + 7 casi plugin (parametri, latenza all'host, stato, MIDI, modalità, preset
+  di fabbrica, editor). Un'istanza statica di `ScopedJuceInitialiser_GUI` faceva uscire i test con
+  codice 116 alla chiusura: inizializzatore locale per test, come in ZYGOTE COMP.

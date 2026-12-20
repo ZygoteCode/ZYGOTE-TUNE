@@ -6,20 +6,27 @@ pre-release) con changelog in inglese, VST3 e Standalone.
 
 | # | Milestone | Deliverable | Stato |
 |---|---|---|---|
-| M1 | Ricerca | `docs/RESEARCH.md`, analisi concorrenti, lamentele, letteratura, licenze e brevetti; definizione ZVIA e modello matematico | in corso |
-| M2 | Pitch detection core | stimatore multi-algoritmo con consenso, confidenza, voicing, gestione errori d'ottava; benchmark sintetici | da fare |
-| M3 | Intelligenza musicale | segmentazione note, selezione target, scale, auto key, target MIDI, contesto accordi | da fare |
-| M4 | Correzione (ZAPTE) | retune speed (anche negativa/predittiva), strength, flex tune, transizioni, stabilizzatore, lookahead | da fare |
-| M5 | Risintesi | PSOLA, phase vocoder (phase-locked), preservazione consonanti, selezione ibrida | da fare |
-| M6 | Formanti | analisi, preservazione, shift, scaling del tratto vocale, monitoraggio integrità | da fare |
-| M7 | Espressione | vibrato, humanization, dual sustain, durata delle note | da fare |
-| M8 | Creativo | robot, electronic, hard tune, vibrato artificiale | da fare |
-| M9 | Plugin e GUI | parametri, automazione, MIDI, interfaccia ZYGOTE, browser preset, stato | da fare |
-| M10 | Preset | 180+ preset verificati sul motore reale | da fare |
-| M11 | Benchmark e release | misure, prestazioni, stabilità, documentazione, release v0.1.0 | da fare |
+| M1 | Ricerca | `docs/RESEARCH.md` (7 ricerche parallele + report), modello matematico, architettura | fatto |
+| M2 | Pitch detection core | MEPC: YIN + NCCF + evidenza armonica, consenso con Viterbi a ritardo fisso, voicing, confidenza; benchmark sintetico | fatto (v0.1.0) |
+| M3 | Intelligenza musicale | scale (26 + Custom), Auto Key con ambiguità, target MIDI | fatto (v0.1.0); contesto accordi: solo via MIDI Scale |
+| M4 | Correzione (ZAPTE) | retune con semantica rigorosa (anche negativa), strength, flex, transizioni, stabilizzatore, lookahead | fatto (v0.1.0) |
+| M5 | Risintesi | PSOLA formant-preserving, motore Live a bassa latenza, percorso consonanti | fatto (v0.1.0); HNM e phase vocoder: da fare |
+| M6 | Formanti | shift e preservazione per grano, test armonico esatto | parziale: analisi formanti, pannello e monitor d'integrità da fare |
+| M7 | Espressione | vibrato, humanize deterministica, dual sustain, durata delle note | fatto (v0.1.0) |
+| M8 | Creativo | robot, electronic (steps), hard tune, vibrato artificiale | fatto (v0.1.0); curve di pitch disegnabili: da fare |
+| M9 | Plugin e GUI | 50 parametri, MIDI, display pitch, analisi, tastiera, preset, undo/redo, scalabile | fatto (v0.1.0) |
+| M10 | Preset | 180+ preset verificati sul motore reale | fatto (v0.1.0) |
+| M11 | Benchmark e release | benchmark pitch/correzione/formanti/CPU, release v0.1.0 | fatto (v0.1.0); test d'ascolto, materiale reale e confronto commerciale da fare |
 
-## Fuori dalla prima release (valutati, non promessi)
+## Prossimi passi (ordine proposto)
 
-- Pitch Editing Studio offline completo (curva F0 modificabile, undo/redo, segmentazione manuale).
-- Integrazione ARA2: non dichiarata finché non implementata e testata.
-- Build macOS: il codice è portabile, ma la build e i test macOS richiedono una macchina Apple.
+1. Analisi dei formanti (inviluppo spettrale, F1–F3 con confidenza), pannello formanti e monitor
+   d'integrità ingresso/uscita in GUI.
+2. Motore armonico-più-rumore per lo Studio (spostamenti ampi, modalità creative) con stadio di
+   inviluppo comune; phase vocoder a picchi agganciati come rete di sicurezza.
+3. Calibrazione della confidenza e dei default su registrazioni reali annotate (VocalSet, vocadito,
+   PTDB-TUG: download da approvare), test d'ascolto ABX/MUSHRA.
+4. Ottimizzazione CPU (FFT reali, hop adattivo) con profilazione dedicata.
+5. Accordi da traccia MIDI con priorità sulle note di scala; curve di pitch disegnabili.
+6. Pitch Editing Studio offline ed eventuale ARA2 (da dichiarare solo dopo test reali).
+7. Build macOS (richiede macchina Apple).
