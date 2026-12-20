@@ -2,6 +2,7 @@
 
 #include "DSP/Analysis/VoiceCalibration.h"
 #include "DSP/Core/LockFree.h"
+#include "DSP/Studio/StudioPlan.h"
 #include "DSP/Formants/FormantAnalyzer.h"
 #include "DSP/PitchCorrection/CorrectionPlanner.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
@@ -79,6 +80,19 @@ public:
 
     /** GUI side (one consumer thread). */
     bool popFrame (CorrectionFrame& f) noexcept { return frames.pop (f); }
+
+    /** Pitch Editing Studio. The edit plans are published by the message thread and owned by the
+        caller (set once, before processing starts). setTimeline() gives the host transport for
+        the next process() call; while capture is on, the raw analysis of the playing timeline is
+        queued for the message thread (popCapture). */
+    void setStudioPlans (SnapshotBuffer<StudioPlan>* plans) noexcept { studioPlans = plans; }
+    void setTimeline (bool playing, double hostSeconds) noexcept
+    {
+        transportPlaying = playing;
+        transportSeconds = hostSeconds;
+    }
+    void setCaptureEnabled (bool on) noexcept { captureOn.store (on, std::memory_order_relaxed); }
+    bool popCapture (CaptureFrame& f) noexcept { return capture.pop (f); }
     void readStatus (ZviaStatus& s) noexcept { status.read (s); }
     void readFormants (FormantSnapshot& s) noexcept { formantStatus.read (s); }
 
@@ -113,6 +127,12 @@ private:
     bool resetKeyRequested = false;
 
     SpscFifo<CorrectionFrame, 512> frames; // 1.3 s of frames for a GUI polling at 30 Hz
+    SpscFifo<CaptureFrame, 8192> capture;  // ~20 s of capture for a message thread polling at 10 Hz
+    SnapshotBuffer<StudioPlan>* studioPlans = nullptr;
+    TimelineMap timeline;
+    bool transportPlaying = false;
+    double transportSeconds = 0.0;
+    std::atomic<bool> captureOn { false };
     TripleBuffer<ZviaStatus> status;
     FormantAnalyzer formants;
     TripleBuffer<FormantSnapshot> formantStatus;

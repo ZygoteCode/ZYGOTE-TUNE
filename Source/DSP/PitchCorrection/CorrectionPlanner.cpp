@@ -229,6 +229,56 @@ double CorrectionPlanner::windowMean (long long i, int back, int fwd, double lim
     return sum / count;
 }
 
+bool CorrectionPlanner::fitVibrato (long long i, int back, int fwd, double& centre, double& vib) const noexcept
+{
+    // Least-squares fit of x(k) = a + b k/back + c sin(wk) + d cos(wk) over the last vibrato period
+    // (plus the available lookahead) at the measured rate: a causal vibrato-free centre a and the
+    // vibrato value d at the decided frame, where a centred one-period mean is not available.
+    const double w = kTwoPi * vibratoRate * hop;
+    double A[4][5] {};
+    int n = 0;
+    const int first = (int) std::max<long long> (-back, runStart - i);
+    for (int k = first; k <= fwd; ++k)
+    {
+        if (! voicedAt (i + k))
+            continue;
+        const double x = slot (i + k).in.cents;
+        const double phi[4] { 1.0, (double) k / back, std::sin (w * k), std::cos (w * k) };
+        for (int r = 0; r < 4; ++r)
+        {
+            for (int c = 0; c < 4; ++c)
+                A[r][c] += phi[r] * phi[c];
+            A[r][4] += phi[r] * x;
+        }
+        ++n;
+    }
+    if (n < (3 * back) / 4)
+        return false;
+    for (int col = 0; col < 4; ++col) // Gaussian elimination with partial pivoting
+    {
+        int piv = col;
+        for (int r = col + 1; r < 4; ++r)
+            if (std::abs (A[r][col]) > std::abs (A[piv][col]))
+                piv = r;
+        if (std::abs (A[piv][col]) < 1.0e-9)
+            return false;
+        if (piv != col)
+            for (int c = 0; c < 5; ++c)
+                std::swap (A[col][c], A[piv][c]);
+        for (int r = 0; r < 4; ++r)
+        {
+            if (r == col)
+                continue;
+            const double f = A[r][col] / A[col][col];
+            for (int c = col; c < 5; ++c)
+                A[r][c] -= f * A[col][c];
+        }
+    }
+    centre = A[0][4] / A[0][0];
+    vib = A[3][4] / A[3][3];
+    return std::isfinite (centre) && std::isfinite (vib) && std::abs (vib) < 400.0;
+}
+
 double CorrectionPlanner::flex (double error, double tolerance) const noexcept
 {
     const double f = std::max (0.0, tolerance);
@@ -249,6 +299,8 @@ double CorrectionPlanner::targetAt (long long j, double fallback) const noexcept
     // Provisional target of a future frame for anticipation (stateless nearest allowed note).
     if (! voicedAt (j))
         return fallback;
+    if (const auto& e = slot (j).edit; e.active && ! e.bypass)
+        return e.targetCents;
     const int halfP = vibratoOn ? std::clamp ((int) std::lround (0.5 / vibratoRate * frameRate), 8, 80) : 8;
     return nearestAllowed (centreAt (j, halfP));
 }
@@ -370,11 +422,12 @@ void CorrectionPlanner::registerSwitch (long long i) noexcept
         melisma = true;
 }
 
-bool CorrectionPlanner::push (const PitchFrame& in, CorrectionFrame& out) noexcept
+bool CorrectionPlanner::push (const PitchFrame& in, CorrectionFrame& out, const NoteOverride& edit) noexcept
 {
     ++newest;
     auto& s = slot (newest);
     s.in = in;
+    s.edit = edit;
     s.centre = in.cents;
     s.slow = in.cents;
     s.goal = 0.0;
@@ -389,6 +442,10 @@ bool CorrectionPlanner::push (const PitchFrame& in, CorrectionFrame& out) noexce
 void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
 {
     const auto& f = slot (i).in;
+    const NoteOverride& edit = slot (i).edit;
+    const bool edited = edit.active;
+    const bool curve = edited && edit.curve;
+    const bool bypassed = edited && edit.bypass && ! curve;
     const double dt = hop;
     const double aFast = std::exp (-dt / 0.005);
     const bool voiced = voicedAt (i);
@@ -402,6 +459,7 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     out.inputCents = f.cents;
     out.confidence = f.confidence;
     out.held = settings.holdNote;
+    out.edited = edited;
     keyDetector.decay (dt);
 
     // Melisma ends when fewer than 2 note changes happened in the last 800 ms.
@@ -419,6 +477,7 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     if (! voiced)
     {
         wasVoiced = false;
+        studioNote = -1;
         prevShift *= aFast;
         wet *= aFast;
         out.shiftCents = prevShift;
@@ -454,7 +513,9 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
 
     // 1. centre and expressive deviation -------------------------------------------------------
     const int halfP = vibratoOn ? std::clamp ((int) std::lround (0.5 / vibratoRate * frameRate), 8, 80) : 8;
-    const double pc = centreAt (i, halfP);
+    double pc = centreAt (i, halfP);
+    double vFit = 0.0;
+    const bool fitted = vibratoOn && newest - i < halfP && fitVibrato (i, 2 * halfP, (int) (newest - i), pc, vFit);
     slot (i).centre = pc;
     const int slowHalf = (int) std::lround (0.125 * frameRate);
     slot (i).slow = windowMean (i, slowHalf, (int) std::min<long long> (slowHalf, newest - i), 250.0);
@@ -462,7 +523,11 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
         detectVibrato (i);
     const double d = f.cents - pc;
     double v = 0.0;
-    if (vibratoOn)
+    if (fitted)
+    {
+        v = vFit;
+    }
+    else if (vibratoOn)
     {
         // vibrato band: the deviation smoothed over +-1/24 s (fine fluctuation above ~12 Hz removed)
         const int m = std::max (1, (int) std::lround (frameRate / 24.0));
@@ -500,10 +565,45 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
         hysteresis *= 0.5;
         persist = std::max (1, (int) std::lround (0.3 * persist));
     }
-    if (target == 0.0)
+    if (edited)
     {
-        target = cand;
+        // Pitch Editing Studio: the note (or curve) sets the target. A new studio note switches
+        // like a sung note change (transition styles, overshoot, statistics); a target moved
+        // while playing glides through the normal retune response.
+        if (curve || target == 0.0)
+        {
+            if (! curve && studioNote != edit.noteId)
+            {
+                noteStart = i;
+                resetNoteStats();
+            }
+            target = edit.targetCents;
+        }
+        else if (edit.noteId != studioNote || std::abs (edit.targetCents - target) > 1.0e-6)
+        {
+            if (edit.noteId != studioNote)
+            {
+                noteStart = i;
+                ++noteIndex;
+                registerSwitch (i);
+                vibRateJitter = nextNoise();
+                vibDepthJitter = nextNoise();
+                resetNoteStats();
+            }
+            transitionFrom = target;
+            lastInterval = edit.targetCents - target;
+            target = edit.targetCents;
+            transitionStart = i;
+            lastSwitchFrame = i;
+        }
+        studioNote = edit.noteId;
+        candidateFrames = 0;
+    }
+    else if (target == 0.0 || studioNote != -1)
+    {
+        target = cand; // first frame of a run, or the first automatic frame after a studio edit
         noteStart = i;
+        studioNote = -1;
         resetNoteStats();
     }
     else if (! settings.holdNote && std::abs (cand - target) > 1.0e-6)
@@ -631,26 +731,46 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     if (dyn > 0.0)
         tolerance += dyn * (8.0 * (1.0 - clamp01 (f.confidence)) + (isStableDegree (target) ? 0.0 : 10.0));
     tolerance += H * clamp01 (settings.naturalness) * sustainFactor * 12.0; // long-note intonation wander
+    if (edited)
+        tolerance = 0.0; // edited notes go exactly to their target (scaled by their strength)
 
     double strengthNow = clamp01 (settings.strength);
     if (settings.midiVelocity && held.any() && (settings.midiMode == MidiMode::Target || settings.midiMode == MidiMode::TargetOctave))
         strengthNow *= heldVelocity;
     strengthNow += clamp01 (settings.sustainLock) * sustainFactor * (1.0 - strengthNow);
+    const double body = smoothstep (ageMs, kScoopWindowMs, kScoopWindowMs + 50.0);
+    if (edited)
+    {
+        // selective quantisation (strength) and drift correction of the note body
+        strengthNow = curve ? 1.0 : bypassed ? 0.0 : edit.strength;
+        if (! bypassed)
+            strengthNow += edit.drift * body * (1.0 - strengthNow);
+    }
     const double gate = settings.confidenceGate > 0.0 ? smoothstep (f.confidence, 0.6 * settings.confidenceGate, 1.2 * settings.confidenceGate) : 1.0;
     // Natural style: the singer's glides between notes pass (correction fades while the centre
     // moves fast), except inside melismas, whose short notes are corrected one by one. The onset
     // of a voiced run is not a glide between notes: there the Expressiveness control decides
     // whether a scoop is kept (scoopKeep below) or corrected.
-    const double transitionFactor = (! classic && settings.transition == TransitionStyle::Natural && ageRunMs >= kScoopWindowMs)
+    // Inside an edited studio note (after its onset) the user has fixed the note: fast centre
+    // movement there is vibrato or wobble, not a glide to keep.
+    const bool glideProtection = ! classic && settings.transition == TransitionStyle::Natural && ageRunMs >= kScoopWindowMs
+                                 && ! (edited && ageMs >= kScoopWindowMs);
+    const double transitionFactor = glideProtection
                                         ? 1.0 - smoothstep (std::abs (centreVelocity), 300.0, 1200.0) * (melisma ? 0.0 : 1.0)
                                         : 1.0;
     const double releaseFactor = 1.0 - (manual ? 0.0 : clamp01 (settings.releasePreservation)) * smoothstep (kReleaseMs - remainingMs, 0.0, kReleaseMs);
-    const double scoopKeep = (! classic && ageRunMs < kScoopWindowMs)
-                                 ? H * clamp01 (settings.expressiveness) * (1.0 - ageRunMs / kScoopWindowMs) * smoothstep (std::abs (f.cents - target), 20.0, 60.0)
-                                 : 0.0;
-    const double measured = classic ? f.cents : pc;
+    double scoopKeep = (! classic && ageRunMs < kScoopWindowMs)
+                           ? H * clamp01 (settings.expressiveness) * (1.0 - ageRunMs / kScoopWindowMs) * smoothstep (std::abs (f.cents - target), 20.0, 60.0)
+                           : 0.0;
+    if (edited && ! curve && edit.onsetKeep >= 0.0) // per-note onset (transient) editing
+        scoopKeep = ageMs < kScoopWindowMs ? edit.onsetKeep * (1.0 - ageMs / kScoopWindowMs) * smoothstep (std::abs (f.cents - target), 20.0, 60.0) : 0.0;
+    const double measured = (classic || curve) ? f.cents : pc;
     const double error = targetTraj - measured;
-    const double goal = forced ? error : strengthNow * flex (error, tolerance) * gate * transitionFactor * releaseFactor * (1.0 - scoopKeep);
+    double goal = forced ? error : strengthNow * flex (error, tolerance) * gate * transitionFactor * releaseFactor * (1.0 - scoopKeep);
+    if (curve)
+        goal = gate * error; // drawn curve: the output follows it exactly
+    else if (bypassed)
+        goal = 0.0;
     slot (i).goal = goal;
 
     // 5. retune response ------------------------------------------------------------------------
@@ -663,6 +783,8 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
             r *= (1.0 + 8.0 * H * clamp01 (settings.naturalness) * sustainFactor) * (1.0 + 8.0 * clamp01 (settings.longNoteResponse) * sustainFactor)
                  * (1.0 - 0.9 * clamp01 (settings.sustainLock) * sustainFactor);
     }
+    if (edited && edit.transitionMs >= 0.0)
+        r = edit.transitionMs * (1.0 - 0.9 * (bypassed ? 0.0 : edit.drift) * body);
     if (forced || r == 0.0)
     {
         delta = delta2 = goal;
@@ -715,13 +837,15 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
 
     // 6. expression, artificial vibrato, humanisation ------------------------------------------
     double expression = 0.0;
-    if (! classic)
+    if (! classic && ! curve && ! bypassed)
     {
         double gv = std::clamp (settings.vibratoAmount, -1.0, 2.0);
         double gm = std::clamp (settings.microAmount, -1.0, 2.0);
         const double ns = clamp01 (settings.naturalSustain) * sustainFactor;
         gv += ns * (1.0 - gv);
         gm += ns * (1.0 - gm);
+        if (edited)
+            gv = edit.vibrato; // per-note vibrato editing
 
         // Natural vibrato at a scaled rate: same instantaneous amplitude, phase advanced at
         // scale * measured rate from the phase measured when the resynthesis starts.
@@ -752,7 +876,7 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     }
 
     double synth = 0.0;
-    if (settings.vibratoDepthCents > 0.0)
+    if (settings.vibratoDepthCents > 0.0 && ! curve && ! bypassed)
     {
         const double releaseMs = std::max (1.0, settings.vibratoReleaseMs);
         const double env = smoothstep (ageMs, settings.vibratoDelayMs, settings.vibratoDelayMs + std::max (1.0, settings.vibratoAttackMs))
@@ -767,7 +891,7 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     }
 
     double human = 0.0;
-    const double variation = H * clamp01 (settings.pitchVariation);
+    const double variation = (curve || bypassed) ? 0.0 : H * clamp01 (settings.pitchVariation);
     if (variation > 0.0)
     {
         // Seeded fluctuation band-limited to roughly 10-20 Hz, adaptive: it only fills the part

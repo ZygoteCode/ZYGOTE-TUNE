@@ -3,6 +3,7 @@
 #include "DSP/Core/MathUtils.h"
 #include "DSP/HarmonicContext/KeyDetector.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
+#include "DSP/Studio/StudioPlan.h"
 
 #include <array>
 #include <bitset>
@@ -179,6 +180,7 @@ struct CorrectionFrame
     double stabilityCents = 0.0;       // RMS spread of the note centre around its trend
     bool melisma = false;
     bool held = false;
+    bool edited = false;               // a Pitch Editing Studio note or curve decided this frame
 };
 
 /** ZYGOTE Adaptive Pitch Trajectory Engine (docs/MATHEMATICAL_MODEL.md section 5).
@@ -216,8 +218,9 @@ public:
     void setHeldNotes (const std::bitset<128>& notes) noexcept { held = notes; }
     void setHeldVelocity (double maxVelocity01) noexcept { heldVelocity = clamp01 (maxVelocity01); }
 
-    /** Feeds one analysis frame; returns true and fills out when a frame is decided. */
-    bool push (const PitchFrame& in, CorrectionFrame& out) noexcept;
+    /** Feeds one analysis frame with its Pitch Editing Studio override (inactive by default);
+        returns true and fills out when a frame is decided. */
+    bool push (const PitchFrame& in, CorrectionFrame& out, const NoteOverride& edit = NoteOverride {}) noexcept;
 
     [[nodiscard]] int getLookaheadFrames() const noexcept { return lookahead; }
     [[nodiscard]] double getMaxAnticipationMs() const noexcept { return lookahead * hop * 1000.0; }
@@ -233,6 +236,7 @@ private:
     struct Slot
     {
         PitchFrame in {};
+        NoteOverride edit {};
         double centre = 0.0, slow = 0.0, goal = 0.0;
         bool valid = false;
     };
@@ -242,6 +246,7 @@ private:
     [[nodiscard]] bool voicedAt (long long i) const noexcept;
     [[nodiscard]] double centreAt (long long i, int halfPeriodFrames) const noexcept;
     [[nodiscard]] double windowMean (long long i, int back, int fwd, double limit) const noexcept;
+    [[nodiscard]] bool fitVibrato (long long i, int back, int fwd, double& centre, double& vib) const noexcept;
     [[nodiscard]] std::uint16_t allowedMask() const noexcept;
     [[nodiscard]] double flex (double error, double tolerance) const noexcept;
     [[nodiscard]] double targetAt (long long i, double fallback) const noexcept;
@@ -271,6 +276,7 @@ private:
     double transitionFrom = 0.0;
     long long transitionStart = -1, lastSwitchFrame = -1;
     double lastInterval = 0.0;
+    int studioNote = -1; // studio note id of the previous decided frame (-1: automatic target)
 
     // Melisma detection: frames of the most recent target switches
     std::array<long long, 8> switches {};

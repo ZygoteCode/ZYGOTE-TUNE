@@ -69,4 +69,32 @@ private:
     std::atomic<int> middle { 2 };
 };
 
+/** Triple buffer for large snapshots: the writer fills its slot in place and publishes it, the
+    reader takes the newest published slot and works on it in place (no copy on either side).
+    One writer thread, one reader thread. */
+template <typename T>
+class SnapshotBuffer
+{
+public:
+    /** Writer: the slot to fill completely (it holds an older snapshot). */
+    [[nodiscard]] T& beginWrite() noexcept { return buffers[(std::size_t) back]; }
+
+    /** Writer: publishes the slot filled since beginWrite(). */
+    void endWrite() noexcept { back = middle.exchange (back | kFresh, std::memory_order_acq_rel) & kIndex; }
+
+    /** Reader: the newest published snapshot, valid until the next acquire(). */
+    [[nodiscard]] const T& acquire() noexcept
+    {
+        if (middle.load (std::memory_order_acquire) & kFresh)
+            front = middle.exchange (front, std::memory_order_acq_rel) & kIndex;
+        return buffers[(std::size_t) front];
+    }
+
+private:
+    static constexpr int kFresh = 4, kIndex = 3;
+    std::array<T, 3> buffers {};
+    int back = 0, front = 1;
+    std::atomic<int> middle { 2 };
+};
+
 } // namespace zygote::tune

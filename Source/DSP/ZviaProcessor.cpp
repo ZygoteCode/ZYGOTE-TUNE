@@ -104,6 +104,7 @@ void ZviaProcessor::reset() noexcept
     mixNow = params.mix;
     bypassMix = params.bypass ? 1.0 : 0.0;
     sampleIndex = 0;
+    timeline.reset();
     sumIn = sumOut = 0.0;
     levelCount = 0;
     statusCounter = 0;
@@ -147,6 +148,11 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         calibrationStatus.write (calibration.get());
     }
     const double hopSeconds = analyzer.getHopInputSamples() / fs;
+    timeline.addBlock (sampleIndex, numSamples, transportPlaying, transportSeconds, fs);
+    const StudioPlan* plan = studioPlans != nullptr ? &studioPlans->acquire() : nullptr;
+    if (plan != nullptr && ! plan->enabled)
+        plan = nullptr;
+    const bool capturing = captureOn.load (std::memory_order_relaxed);
 
     const double bypassTarget = params.bypass ? 1.0 : 0.0;
     double in[PsolaShifter::kMaxChannels] {}, wetOut[PsolaShifter::kMaxChannels] {};
@@ -177,7 +183,16 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         while (analyzer.popFrame (frame))
         {
             f0Track.push ((double) frame.centreSample, { frame.voiced ? frame.f0Hz : 0.0, frame.voicing });
-            if (planner.push (frame, planned))
+            NoteOverride edit;
+            double hostTime = 0.0;
+            if ((plan != nullptr || capturing) && timeline.hostTime (frame.centreSample, fs, hostTime))
+            {
+                if (plan != nullptr)
+                    edit = plan->query (hostTime);
+                if (capturing)
+                    capture.push ({ hostTime, (float) frame.cents, (float) frame.confidence, (float) frame.levelDb, frame.voiced });
+            }
+            if (planner.push (frame, planned, edit))
             {
                 shiftTrack.push ((double) planned.time, { planned.shiftCents, planned.formantRatio, planned.wet });
                 frames.push (planned);
