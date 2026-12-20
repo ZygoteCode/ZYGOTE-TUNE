@@ -49,6 +49,25 @@ namespace id
     inline constexpr const char* outputGain = "outputGain";
     inline constexpr const char* mix = "mix";
     inline constexpr const char* bypass = "bypass";
+    inline constexpr const char* dynamicFlex = "dynamicFlex";
+    inline constexpr const char* stabHysteresis = "stabHysteresis";
+    inline constexpr const char* stabPersistence = "stabPersistence";
+    inline constexpr const char* holdNote = "holdNote";
+    inline constexpr const char* vibratoRateScale = "vibratoRateScale";
+    inline constexpr const char* longNoteResponse = "longNoteResponse";
+    inline constexpr const char* durationSensitivity = "durationSensitivity";
+    inline constexpr const char* naturalness = "naturalness";
+    inline constexpr const char* expressiveness = "expressiveness";
+    inline constexpr const char* pitchVariation = "pitchVariation";
+    inline constexpr const char* transitionHumanize = "transitionHumanize";
+    inline constexpr const char* vibRelease = "vibRelease";
+    inline constexpr const char* vibSync = "vibSync";
+    inline constexpr const char* chordMode = "chordMode";
+    inline constexpr const char* chordRoot = "chordRoot";
+    inline constexpr const char* chordType = "chordType";
+    inline constexpr const char* chordGravity = "chordGravity";
+    inline constexpr const char* midiVelocity = "midiVelocity";
+    inline constexpr const char* midiChannel = "midiChannel";
     inline constexpr std::array<const char*, 12> notes { "note0", "note1", "note2", "note3", "note4", "note5",
                                                          "note6", "note7", "note8", "note9", "note10", "note11" };
 } // namespace id
@@ -86,6 +105,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
 /** Parameters left out of presets (session-level settings). */
 bool isExcludedFromPresets (const juce::String& parameterId);
 
+/** Vibrato sync divisions (name, cycles per beat). */
+inline constexpr std::array<std::pair<const char*, double>, 9> kVibratoSync {{
+    { "Off", 0.0 }, { "1/1", 0.25 }, { "1/2", 0.5 }, { "1/4", 1.0 }, { "1/4T", 1.5 },
+    { "1/8", 2.0 }, { "1/8T", 3.0 }, { "1/16", 4.0 }, { "1/16T", 6.0 },
+}};
+
+/** Correction strategy implied by each mode (docs/MATHEMATICAL_MODEL.md section 5.10). */
+tune::Strategy strategyFor (Mode mode) noexcept;
+
 /** Recommended settings of a mode, written as host-visible parameter changes (message thread). */
 void applyModeDefaults (juce::AudioProcessorValueTreeState& state, Mode mode);
 
@@ -98,8 +126,10 @@ class ParameterReader
 public:
     explicit ParameterReader (juce::AudioProcessorValueTreeState& state);
 
-    [[nodiscard]] tune::ZviaParameters read() const noexcept;
+    /** bpm: host tempo (0 if unknown), used by the tempo-synced vibrato. */
+    [[nodiscard]] tune::ZviaParameters read (double bpm = 0.0) const noexcept;
     [[nodiscard]] tune::ZviaConfiguration configuration() const noexcept;
+    [[nodiscard]] int midiChannel() const noexcept { return juce::roundToInt (midiChannelValue->load()); }
 
 private:
     std::atomic<float>* get (juce::AudioProcessorValueTreeState& s, const char* pid);
@@ -108,7 +138,10 @@ private:
         *strength, *flex, *flexKnee, *confidenceGate, *transition, *transitionTime, *stabilizer, *vibrato, *micro,
         *sustainThreshold, *shortNoteResponse, *naturalSustain, *pitchSustain, *humanize, *releasePreservation,
         *vibDepth, *vibRate, *vibShape, *vibDelay, *vibAttack, *vibVariation, *formantShift, *formantPreserve,
-        *midiMode, *inputGain, *outputGain, *mix, *bypass;
+        *midiMode, *inputGain, *outputGain, *mix, *bypass, *mode, *dynamicFlex, *stabHysteresis, *stabPersistence,
+        *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
+        *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
+        *midiVelocity, *midiChannelValue;
     std::array<std::atomic<float>*, 12> notes {};
 };
 

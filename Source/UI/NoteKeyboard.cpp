@@ -120,6 +120,12 @@ void NoteKeyboard::mouseDown (const juce::MouseEvent& e)
             hit = pc;
     if (hit < 0)
         return;
+    if (e.mods.isPopupMenu())
+    {
+        if (onTargetClick)
+            onTargetClick (hit);
+        return;
+    }
     const auto mask = effectiveMask();
     for (int n = 0; n < 12; ++n)
         setParam (state, params::id::notes[(std::size_t) n], ((mask >> n) & 1u) ? 1.0f : 0.0f);

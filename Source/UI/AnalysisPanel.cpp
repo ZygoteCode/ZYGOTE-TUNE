@@ -98,10 +98,15 @@ void AnalysisPanel::paint (juce::Graphics& g)
         g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * (float) juce::jlimit (0.0, 1.0, frame.confidence)), 3.0f);
     }
     line ("voice", frame.voiced ? "voiced" : "unvoiced / silent", frame.voiced ? colours::targetNote : colours::textMuted);
-    line ("note phase", juce::String (phaseName (frame.phase)) + (frame.voiced ? "  " + juce::String ((int) frame.noteAgeMs) + " ms" : ""), colours::textPrimary);
-    line ("vibrato", frame.vibrato ? juce::String (frame.vibratoRateHz, 1) + " Hz  " + juce::String::fromUTF8 ("\xc2\xb1") + juce::String ((int) frame.vibratoDepthCents) + " ct"
+    line ("note phase", juce::String (phaseName (frame.phase)) + (frame.voiced ? "  " + juce::String ((int) frame.noteAgeMs) + " ms" : "")
+                            + (frame.melisma ? "  MELISMA" : "") + (frame.held ? "  HOLD" : ""),
+          frame.melisma ? colours::confidence : colours::textPrimary);
+    line ("vibrato", frame.vibrato ? juce::String (frame.vibratoRateHz, 1) + " Hz  " + juce::String::fromUTF8 ("\xc2\xb1") + juce::String ((int) frame.vibratoDepthCents) + " ct  asym "
+                                         + juce::String (frame.vibratoAsymmetry, 2)
                                    : juce::String::fromUTF8 ("\xe2\x80\x94"),
           frame.vibrato ? colours::vibrato : colours::textMuted);
+    line ("drift / stability", frame.voiced ? juce::String (frame.driftCentsPerSecond, 1) + " ct/s  " + juce::String (frame.stabilityCents, 1) + " ct" : "",
+          colours::textPrimary);
     line ("correction", frame.voiced ? juce::String (frame.shiftCents, 1) + " ct" : "", colours::outputPitch);
     line ("latency", juce::String (latencyMs, 1) + " ms (" + qualityName + ")", colours::textPrimary);
 

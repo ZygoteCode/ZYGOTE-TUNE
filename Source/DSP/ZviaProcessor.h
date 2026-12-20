@@ -67,6 +67,7 @@ public:
 
     void setParameters (const ZviaParameters& p) noexcept;
     void setHeldNotes (const std::bitset<128>& notes) noexcept { planner.setHeldNotes (notes); }
+    void setHeldVelocity (double maxVelocity01) noexcept { planner.setHeldVelocity (maxVelocity01); }
     void resetKeyDetection() noexcept { resetKeyRequested = true; }
 
     void process (float* const* channels, int numChannels, int numSamples) noexcept;

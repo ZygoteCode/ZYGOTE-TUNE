@@ -52,6 +52,19 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     midiMode = &addCombo (pid::midiMode, "MIDI: Target = nearest held note (any octave), Target (Octave) = held note as played, Scale = held notes define the allowed notes");
     vibShape = &addCombo (pid::vibShape, "Shape of the artificial vibrato");
 
+    keyboard.onTargetClick = [this] (int pc) {
+        // Right-click: toggle a virtual MIDI target with this pitch class, in the octave nearest
+        // to the voice (used by the MIDI target modes).
+        const int base = lastFrame.voiced ? (int) std::lround (lastFrame.inputCents / 100.0) : 60;
+        int best = pc, bestDist = 1000;
+        for (int note = pc; note < 128; note += 12)
+            if (std::abs (note - base) < bestDist)
+            {
+                bestDist = std::abs (note - base);
+                best = note;
+            }
+        processor.toggleVirtualNote (best);
+    };
     analysis.onApplyKey = [this] { processor.applyDetectedKey(); };
     analysis.onResetKey = [this] { processor.getEngine().resetKeyDetection(); };
 
@@ -62,7 +75,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     addKnob (mainKnobs, canvas, pid::flex, "Flex Tune", col::targetNote, "Tolerance zone in cents around the target: deviations inside it are left untouched");
     addKnob (mainKnobs, canvas, pid::stabilizer, "Stabilizer", col::targetNote, "Note Stabilizer: hysteresis (0-40 cents) and persistence (0-60 ms) before switching target notes; stops flutter between two notes");
     addKnob (mainKnobs, canvas, pid::transitionTime, "Transition", col::targetNote, "Transition time for Glide and Steps");
-    addKnob (mainKnobs, canvas, pid::humanize, "Humanize", col::confidence, "On sustained notes: progressively gentler correction plus seeded natural micro-variation (reproducible)");
+    addKnob (mainKnobs, canvas, pid::humanize, "Humanize", col::confidence, "Master amount of the humanisation components (HUMANIZE tab): gentler long notes, kept scoops, natural micro-variation, natural overshoot on artificial transitions. Seeded and reproducible.");
     addKnob (mainKnobs, canvas, pid::naturalSustain, "Nat. Sustain", col::vibrato, "Natural Sustain: restores vibrato and micro-variation on sustained notes");
     addKnob (mainKnobs, canvas, pid::pitchSustain, "Pitch Sustain", col::vibrato, "Pitch Sustain / Stabilizer: locks the centre of sustained notes to the target (reduces drift) without touching the vibrato");
     addKnob (mainKnobs, canvas, pid::vibrato, "Vibrato", col::vibrato, "Natural vibrato: 100 % keeps it, 0 % removes it, negative inverts it, 200 % doubles it - independent of the retune speed");
@@ -75,12 +88,35 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     addKnob (expressionKnobs, expressionPage, pid::releasePreservation, "Release", col::confidence, "Keeps the natural fall-off at note ends (uses the lookahead)");
     addKnob (expressionKnobs, expressionPage, pid::confidenceGate, "Conf. Gate", col::confidence, "Correction fades out when the pitch confidence is below this value");
     addKnob (expressionKnobs, expressionPage, pid::flexKnee, "Flex Knee", col::targetNote, "Softness of the Flex Tune zone edge");
+    addKnob (expressionKnobs, expressionPage, pid::dynamicFlex, "Dyn. Flex", col::targetNote, "Dynamic Flex: widens the tolerance when the pitch confidence is low and on passing notes (non-chord / non-tonic-triad), keeps stable notes tight");
+    addKnob (expressionKnobs, expressionPage, pid::longNoteResponse, "Long Notes", col::vibrato, "Long Note Response: slower correction of sustained notes (up to 9x the retune time), so their natural movement survives");
+    addKnob (expressionKnobs, expressionPage, pid::durationSensitivity, "Duration Sens.", col::vibrato, "How quickly a note is treated as sustained after the Sustain Threshold (high = immediately)");
+
+    addKnob (humanizeKnobs, humanizePage, pid::naturalness, "Naturalness", col::confidence, "Share of Humanize that makes long notes gentler and lets their intonation wander up to 12 cents");
+    addKnob (humanizeKnobs, humanizePage, pid::expressiveness, "Expressiveness", col::confidence, "Share of Humanize that keeps the singer's onset scoops instead of correcting them");
+    addKnob (humanizeKnobs, humanizePage, pid::pitchVariation, "Pitch Variation", col::confidence, "Share of Humanize that adds seeded 10-20 Hz micro-variation where the output lacks it (adaptive: never doubles the natural one)");
+    addKnob (humanizeKnobs, humanizePage, pid::transitionHumanize, "Trans. Human.", col::confidence, "Share of Humanize that adds a natural overshoot (13 % of the interval at ~107 ms) to quantised, glided and classic transitions");
+    addKnob (humanizeKnobs, humanizePage, pid::stabHysteresis, "Stab. Hyst.", col::targetNote, "Note Stabilizer hysteresis at 100 % (cents beyond the half-way point before switching notes)");
+    addKnob (humanizeKnobs, humanizePage, pid::stabPersistence, "Stab. Persist.", col::targetNote, "Note Stabilizer persistence at 100 % (time a new note must last before the target switches)");
 
     addKnob (vibratoKnobs, vibratoPage, pid::vibDepth, "Depth", col::vibrato, "Artificial vibrato depth in cents (0 = off)");
     addKnob (vibratoKnobs, vibratoPage, pid::vibRate, "Rate", col::vibrato, "Artificial vibrato rate");
     addKnob (vibratoKnobs, vibratoPage, pid::vibDelay, "Delay", col::vibrato, "Time after the note start before the vibrato begins");
     addKnob (vibratoKnobs, vibratoPage, pid::vibAttack, "Attack", col::vibrato, "Fade-in time of the vibrato");
+    addKnob (vibratoKnobs, vibratoPage, pid::vibRelease, "Release", col::vibrato, "Fade-out time of the vibrato before the note ends (uses the lookahead)");
     addKnob (vibratoKnobs, vibratoPage, pid::vibVariation, "Variation", col::vibrato, "Seeded per-note variation of rate and depth (reproducible)");
+    addKnob (vibratoKnobs, vibratoPage, pid::vibratoRateScale, "Nat. Rate", col::vibrato, "Rate of the singer's own vibrato, resynthesised with its measured depth (1x = unchanged)");
+    vibSync = &addCombo (pid::vibSync, "Locks the artificial vibrato rate to the host tempo", &vibratoPage);
+
+    chordMode = &addCombo (pid::chordMode, "Chord context: MIDI = held notes are the chord (when MIDI Mode is Off), Manual = the chord below", &midiPage);
+    chordRoot = &addCombo (pid::chordRoot, "Root of the manual chord", &midiPage);
+    chordType = &addCombo (pid::chordType, "Type of the manual chord", &midiPage);
+    addKnob (midiKnobs, midiPage, pid::chordGravity, "Chord Gravity", col::targetNote, "How strongly chord tones attract pitches between two notes (up to 50 cents)");
+    addKnob (midiKnobs, midiPage, pid::midiChannel, "MIDI Ch.", col::textSecondary, "MIDI channel for target notes (Omni = all)");
+    velocityToggle = std::make_unique<ui::Toggle> (s, pid::midiVelocity, "VELOCITY", "Held-note velocity scales the correction strength in the MIDI target modes");
+    midiPage.addAndMakeVisible (*velocityToggle);
+    holdToggle = std::make_unique<ui::Toggle> (s, pid::holdNote, "HOLD", "Hold Note: freeze the current target note (useful for wide bends and vibrato)");
+    canvas.addAndMakeVisible (*holdToggle);
 
     addKnob (ioKnobs, ioPage, pid::formantPreserve, "Preserve", col::formant, "Formant preservation when the pitch moves: 100 % keeps the spectral envelope, 0 % lets it follow the pitch");
     addKnob (ioKnobs, ioPage, pid::transpose, "Transpose", col::outputPitch, "Transposition in semitones");
@@ -91,7 +127,9 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     addKnob (ioKnobs, ioPage, pid::mix, "Mix", col::textSecondary, "Latency-aligned dry/wet mix");
 
     tabs.addTab ("EXPRESSION", col::panel, &expressionPage, false);
+    tabs.addTab ("HUMANIZE", col::panel, &humanizePage, false);
     tabs.addTab ("VIBRATO SYNTH", col::panel, &vibratoPage, false);
+    tabs.addTab ("MIDI & CHORDS", col::panel, &midiPage, false);
     tabs.addTab ("FORMANT & OUTPUT", col::panel, &ioPage, false);
     tabs.addTab ("FORMANT MONITOR", col::panel, &formantView, false);
     tabs.setTabBarDepth (26);
@@ -124,7 +162,7 @@ ui::Knob& ZygoteTuneEditor::addKnob (std::vector<std::unique_ptr<ui::Knob>>& int
     return *into.back();
 }
 
-juce::ComboBox& ZygoteTuneEditor::addCombo (const char* id, const juce::String& tip)
+juce::ComboBox& ZygoteTuneEditor::addCombo (const char* id, const juce::String& tip, juce::Component* parent)
 {
     auto box = std::make_unique<juce::ComboBox>();
     if (auto* p = dynamic_cast<juce::AudioParameterChoice*> (processor.getState().getParameter (id)))
@@ -132,7 +170,7 @@ juce::ComboBox& ZygoteTuneEditor::addCombo (const char* id, const juce::String& 
     box->setTooltip (tip);
     box->setTitle (processor.getState().getParameter (id)->getName (64));
     box->setWantsKeyboardFocus (true);
-    canvas.addAndMakeVisible (*box);
+    (parent != nullptr ? *parent : static_cast<juce::Component&> (canvas)).addAndMakeVisible (*box);
     comboAttachments.push_back (std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.getState(), id, *box));
     auto label = std::make_unique<juce::Label> (juce::String(), processor.getState().getParameter (id)->getName (32).toUpperCase());
     label->setFont (ui::font (11.0f, true));
@@ -173,10 +211,11 @@ void ZygoteTuneEditor::layoutCanvas()
     key->setBounds (12, 478, 70, 24);
     scale->setBounds (90, 478, 170, 24);
     keyboard.setBounds (272, 458, 330, 64);
-    midiMode->setBounds (620, 478, 140, 24);
-    transition->setBounds (772, 478, 110, 24);
-    curve->setBounds (894, 478, 120, 24);
-    vibShape->setBounds (1026, 478, 142, 24);
+    holdToggle->setBounds (610, 478, 72, 24);
+    midiMode->setBounds (688, 478, 86, 24);
+    transition->setBounds (782, 478, 100, 24);
+    curve->setBounds (890, 478, 116, 24);
+    vibShape->setBounds (1014, 478, 154, 24);
 
     // Main knobs
     const int n = (int) mainKnobs.size();
@@ -192,8 +231,16 @@ void ZygoteTuneEditor::layoutCanvas()
             knobs[i]->setBounds (8 + (int) i * w, 4, w, 122);
     };
     layoutPage (expressionKnobs, kBaseWidth - 24);
+    layoutPage (humanizeKnobs, kBaseWidth - 24);
     layoutPage (vibratoKnobs, kBaseWidth - 24);
     layoutPage (ioKnobs, kBaseWidth - 24);
+    vibSync->setBounds (8 + (int) vibratoKnobs.size() * 130 + 20, 40, 120, 24);
+    chordMode->setBounds (16, 30, 110, 24);
+    chordRoot->setBounds (140, 30, 70, 24);
+    chordType->setBounds (224, 30, 130, 24);
+    for (std::size_t i = 0; i < midiKnobs.size(); ++i)
+        midiKnobs[i]->setBounds (380 + (int) i * 130, 4, 130, 122);
+    velocityToggle->setBounds (650, 40, 120, 24);
 }
 
 bool ZygoteTuneEditor::keyPressed (const juce::KeyPress& k)
@@ -248,7 +295,7 @@ void ZygoteTuneEditor::timerCallback()
     const double offset = 1200.0 * std::log2 (ref / 440.0);
     auto pcOf = [offset] (double cents) { return (((int) std::lround ((cents - offset) / 100.0)) % 12 + 12) % 12; };
     keyboard.setLive (lastFrame.voiced ? pcOf (lastFrame.inputCents) : -1, lastFrame.voiced ? pcOf (lastFrame.targetCents) : -1,
-                      processor.getHeldNotes());
+                      processor.getHeldNotes() | processor.getVirtualNotes());
     display.setContext (keyboard.effectiveMask(), offset, processor.getState().getRawParameterValue (pid::flex)->load());
     if (tabs.getCurrentContentComponent() == &formantView)
     {

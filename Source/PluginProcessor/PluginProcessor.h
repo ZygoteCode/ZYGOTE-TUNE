@@ -6,6 +6,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include <array>
 #include <atomic>
 #include <bitset>
 #include <memory>
@@ -54,6 +55,10 @@ public:
     /** Held MIDI notes as seen by the audio thread (GUI display). */
     std::bitset<128> getHeldNotes() const noexcept;
 
+    /** Virtual keyboard targets from the GUI (toggled by right-click), merged with host MIDI. */
+    void toggleVirtualNote (int note) noexcept;
+    std::bitset<128> getVirtualNotes() const noexcept;
+
     /** Applies the detected key (if confident) to the key/scale parameters. Message thread. */
     bool applyDetectedKey();
 
@@ -74,7 +79,8 @@ private:
     bool preparedOnce = false;
 
     std::bitset<128> held;
-    std::atomic<std::uint64_t> heldLo { 0 }, heldHi { 0 };
+    std::array<float, 128> velocities {};
+    std::atomic<std::uint64_t> heldLo { 0 }, heldHi { 0 }, virtualLo { 0 }, virtualHi { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteTuneProcessor)
 };

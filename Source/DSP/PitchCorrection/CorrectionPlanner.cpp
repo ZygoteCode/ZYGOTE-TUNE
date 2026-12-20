@@ -555,6 +555,7 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     const double ramp = 50.0 + 500.0 * (1.0 - clamp01 (settings.durationSensitivity));
     const double sustainFactor = manual ? 0.0 : smoothstep (ageMs, thr, thr + ramp);
 
+    if (ageMs >= kScoopWindowMs) // the note body: onsets (scoops) are not drift
     {
         const double t = ageMs * 1.0e-3;
         noteSumT += t;

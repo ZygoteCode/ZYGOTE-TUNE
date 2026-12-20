@@ -44,7 +44,7 @@ private:
     void layoutCanvas();
     ui::Knob& addKnob (std::vector<std::unique_ptr<ui::Knob>>& into, juce::Component& parent, const char* id,
                        const juce::String& name, juce::Colour colour, const juce::String& tip);
-    juce::ComboBox& addCombo (const char* id, const juce::String& tip);
+    juce::ComboBox& addCombo (const char* id, const juce::String& tip, juce::Component* parent = nullptr);
     void showAbout();
 
     ZygoteTuneProcessor& processor;
@@ -64,11 +64,13 @@ private:
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>> comboAttachments;
     std::vector<std::unique_ptr<juce::Label>> comboLabels;
     juce::ComboBox *quality = nullptr, *voice = nullptr, *key = nullptr, *scale = nullptr, *transition = nullptr,
-                   *curve = nullptr, *midiMode = nullptr, *vibShape = nullptr;
+                   *curve = nullptr, *midiMode = nullptr, *vibShape = nullptr, *vibSync = nullptr, *chordMode = nullptr,
+                   *chordRoot = nullptr, *chordType = nullptr;
 
-    std::vector<std::unique_ptr<ui::Knob>> mainKnobs, expressionKnobs, vibratoKnobs, ioKnobs;
+    std::vector<std::unique_ptr<ui::Knob>> mainKnobs, expressionKnobs, humanizeKnobs, vibratoKnobs, midiKnobs, ioKnobs;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    juce::Component expressionPage, vibratoPage, ioPage;
+    juce::Component expressionPage, humanizePage, vibratoPage, midiPage, ioPage;
+    std::unique_ptr<ui::Toggle> holdToggle, velocityToggle;
     ui::FormantView formantView;
 
     tune::CorrectionFrame lastFrame;
