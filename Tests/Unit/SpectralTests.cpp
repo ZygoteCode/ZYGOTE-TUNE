@@ -476,6 +476,30 @@ TEST_CASE ("Spectral engine CPU cost", "[.perf]")
 
 namespace
 {
+/** Spread (dB) of harmonic levels around their linear trend in log frequency (harmonic k at k f). */
+double residualSpreadDb (const std::vector<double>& v, double f)
+{
+    double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+    const double n = (double) v.size();
+    for (std::size_t k = 0; k < v.size(); ++k)
+    {
+        const double x = std::log2 ((k + 1) * f);
+        sx += x;
+        sy += v[k];
+        sxx += x * x;
+        sxy += x * v[k];
+    }
+    const double slope = (n * sxy - sx * sy) / std::max (1.0e-12, n * sxx - sx * sx);
+    const double icept = (sy - slope * sx) / std::max (1.0, n);
+    double e = 0.0;
+    for (std::size_t k = 0; k < v.size(); ++k)
+    {
+        const double r = v[k] - (icept + slope * std::log2 ((k + 1) * f));
+        e += r * r;
+    }
+    return std::sqrt (e / std::max (1.0, n));
+}
+
 double spreadDb (const std::vector<double>& v)
 {
     double m = 0.0;
@@ -496,13 +520,14 @@ TEST_CASE ("Formant contrast scales the spectral envelope around its mean", "[sp
     std::vector<double> input;
     for (int k = 1; k * f <= 5000.0; ++k)
         input.push_back (20.0 * std::log10 (knownEnvelope (k * f)));
-    const double s0 = spreadDb (input);
+    const double s0 = residualSpreadDb (input, f);
     const auto sharp = harmonicLevels (runSpectral (x, fs, [f] (double) { return f; }, 0.0, 1.0, true, 1.0).out, fs, f, 5000.0);
     const auto flat = harmonicLevels (runSpectral (x, fs, [f] (double) { return f; }, 0.0, 1.0, true, -1.0).out, fs, f, 5000.0);
-    INFO ("envelope spread: input " << s0 << " dB, contrast +100 % " << spreadDb (sharp) << " dB, -100 % " << spreadDb (flat) << " dB");
-    CHECK (spreadDb (sharp) > 1.5 * s0);
-    CHECK (spreadDb (sharp) < 2.5 * s0);
-    CHECK (spreadDb (flat) < 0.4 * s0);
+    INFO ("formant spread around the tilt: input " << s0 << " dB, contrast +100 % " << residualSpreadDb (sharp, f) << " dB, -100 % "
+                                                   << residualSpreadDb (flat, f) << " dB");
+    CHECK (residualSpreadDb (sharp, f) > 1.6 * s0);
+    CHECK (residualSpreadDb (sharp, f) < 2.5 * s0);
+    CHECK (residualSpreadDb (flat, f) < 0.4 * s0);
 }
 
 TEST_CASE ("Formant freeze holds the envelope of the first voiced moment", "[spectral][formant][freeze]")
@@ -537,32 +562,92 @@ TEST_CASE ("Formant freeze holds the envelope of the first voiced moment", "[spe
     CHECK (eFirst < eSecond);
 }
 
-TEST_CASE ("Envelope processing routes Auto to the spectral engine and leaves the Voice engine alone", "[spectral][formant][zvia]")
+namespace
+{
+/** Renders a signal through the ZVIA engine at strength 0 (pure envelope processing). */
+std::pair<std::vector<float>, int> renderEngine (const std::vector<float>& x, ResynthesisEngine e, double contrast, bool freeze)
 {
     const double fs = 48000.0;
-    auto render = [fs] (ResynthesisEngine e, double contrast) {
-        auto z = std::make_unique<ZviaProcessor>();
-        z->prepare (fs, 512, 1, { QualityMode::Standard, 70.0, 1100.0, e });
-        ZviaParameters p;
-        p.correction.strength = 0.0;
-        p.formantContrast = contrast;
-        z->setParameters (p);
-        auto y = vowel (fs, 1.4, [] (double) { return 196.0; });
-        for (std::size_t pos = 0; pos < y.size(); pos += 512)
-        {
-            float* ch[1] { y.data() + pos };
-            z->process (ch, 1, (int) std::min<std::size_t> (512, y.size() - pos));
-        }
-        return std::make_pair (y, z->getLatencySamples());
-    };
-    const auto x = vowel (fs, 1.4, [] (double) { return 196.0; });
-    const auto [voice, lv] = render (ResynthesisEngine::Voice, 0.8);
-    const auto [hybrid, la] = render (ResynthesisEngine::Auto, 0.8);
-    const double snrVoice = nullSnrDb (x, voice, lv, (std::size_t) (0.6 * fs));
-    const double snrAuto = nullSnrDb (x, hybrid, la, (std::size_t) (0.6 * fs));
-    INFO ("null SNR vs the input at strength 0 with contrast 80 %: Voice " << snrVoice << " dB, Auto " << snrAuto << " dB");
-    CHECK (snrVoice > 60.0); // the Voice engine ignores envelope processing
-    CHECK (snrAuto < 25.0);  // Auto hands the frames to the spectral engine, which reshapes the envelope
+    auto z = std::make_unique<ZviaProcessor>();
+    z->prepare (fs, 512, 1, { QualityMode::Standard, 70.0, 1100.0, e });
+    ZviaParameters p;
+    p.correction.strength = 0.0;
+    p.formantContrast = contrast;
+    p.formantFreeze = freeze;
+    z->setParameters (p);
+    auto y = x;
+    for (std::size_t pos = 0; pos < y.size(); pos += 512)
+    {
+        float* ch[1] { y.data() + pos };
+        z->process (ch, 1, (int) std::min<std::size_t> (512, y.size() - pos));
+    }
+    return { y, z->getLatencySamples() };
+}
+} // namespace
+
+TEST_CASE ("Formant contrast works with every engine, with one definition", "[formant][contrast][zvia]")
+{
+    const double fs = 48000.0, f = 196.0;
+    const auto x = envelopeTone (fs, 1.5, f);
+    std::vector<double> input;
+    for (int k = 1; k * f <= 5000.0; ++k)
+        input.push_back (20.0 * std::log10 (knownEnvelope (k * f)));
+    const double s0 = residualSpreadDb (input, f);
+    for (auto e : { ResynthesisEngine::Voice, ResynthesisEngine::Hnm, ResynthesisEngine::Spectral, ResynthesisEngine::Auto })
+    {
+        const auto sharp = harmonicLevels (renderEngine (x, e, 1.0, false).first, fs, f, 5000.0);
+        const auto flat = harmonicLevels (renderEngine (x, e, -1.0, false).first, fs, f, 5000.0);
+        INFO (engineName (e) << ": formant spread around the tilt " << s0 << " dB -> +100 % " << residualSpreadDb (sharp, f) << " dB, -100 % "
+                             << residualSpreadDb (flat, f) << " dB");
+        CHECK (residualSpreadDb (sharp, f) > 1.5 * s0);
+        CHECK (residualSpreadDb (sharp, f) < 2.6 * s0);
+        CHECK (residualSpreadDb (flat, f) < 0.5 * s0);
+    }
 }
 
+TEST_CASE ("Formant freeze works with the Voice and HNM engines", "[formant][freeze][zvia]")
+{
+    const double fs = 48000.0, f = 196.0;
+    std::vector<float> x ((std::size_t) (1.6 * fs));
+    double phase = 0.0;
+    for (std::size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / fs, warp = t < 0.6 ? 1.0 : 1.3;
+        phase += kTwoPi * f / fs;
+        double v = 0.0;
+        for (int h = 1; h * f < 6000.0; ++h)
+            v += knownEnvelope (h * f / warp) * std::sin (h * phase);
+        x[i] = (float) (0.05 * v);
+    }
+    for (auto e : { ResynthesisEngine::Voice, ResynthesisEngine::Hnm })
+    {
+        const auto [y, latency] = renderEngine (x, e, 0.0, true);
+        // harmonicLevels() reads 16384 samples from 0.5 s: shift so it sees about 1.1-1.45 s of output
+        std::vector<float> tail (y.begin() + (std::ptrdiff_t) (0.6 * fs), y.end());
+        const auto meas = harmonicLevels (tail, fs, f, 5000.0);
+        std::vector<double> first, second;
+        for (int k = 1; k <= (int) meas.size(); ++k)
+        {
+            first.push_back (20.0 * std::log10 (knownEnvelope (k * f)));
+            second.push_back (20.0 * std::log10 (knownEnvelope (k * f / 1.3)));
+        }
+        const double eFirst = harmonicError (meas, first), eSecond = harmonicError (meas, second);
+        INFO (engineName (e) << ": frozen output vs first envelope " << eFirst << " dB, vs the envelope sung " << eSecond << " dB");
+        CHECK (eFirst < 3.0);
+        CHECK (eFirst < 0.6 * eSecond);
+    }
+}
+
+TEST_CASE ("Envelope processing off is bit-exact in every engine", "[formant][zvia]")
+{
+    const double fs = 48000.0;
+    const auto x = vowel (fs, 1.2, [] (double) { return 196.0; });
+    for (auto e : { ResynthesisEngine::Voice, ResynthesisEngine::Hnm, ResynthesisEngine::Auto })
+    {
+        const auto [y, latency] = renderEngine (x, e, 0.0, false);
+        const double snr = nullSnrDb (x, y, latency, (std::size_t) (0.5 * fs));
+        INFO (engineName (e) << ": null SNR " << snr << " dB");
+        CHECK (snr > 120.0);
+    }
+}
 

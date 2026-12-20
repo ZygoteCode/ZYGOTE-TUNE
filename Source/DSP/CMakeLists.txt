@@ -13,6 +13,7 @@ add_library(zygote_tune_dsp STATIC
     HarmonicContext/KeyDetector.cpp
     PitchCorrection/CorrectionPlanner.cpp
     Formants/FormantAnalyzer.cpp
+    Formants/EnvelopeFilter.cpp
     Studio/StudioModel.cpp
     ZviaProcessor.cpp
 )

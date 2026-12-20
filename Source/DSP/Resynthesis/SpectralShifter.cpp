@@ -535,16 +535,36 @@ void SpectralShifter::transform (double ratio, double beta, double f0Hz, double 
         }
         if (envContrast != 0.0)
         {
-            // Formant contrast: the log envelope scaled around its mean over 100 Hz - 8 kHz.
-            const int lo = std::max (1, (int) std::lround (100.0 * n / fs));
-            const int hi = std::max (lo, std::min (half, (int) std::lround (8000.0 * n / fs)));
-            double mean = 0.0;
-            for (int j = lo; j <= hi; ++j)
-                mean += logTarget[(std::size_t) j];
-            mean /= (hi - lo + 1);
-            const double scale = 1.0 + envContrast;
-            for (int j = 0; j <= half; ++j)
-                logTarget[(std::size_t) j] = mean + scale * (logTarget[(std::size_t) j] - mean);
+            // Formant contrast around the linear trend of the log envelope in log frequency over
+            // 150 Hz - 6 kHz: formant peaks sharpened or flattened, the overall tilt kept (the same
+            // definition as EnvelopeFilter for the period-based engines).
+            double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
+            int used = 0;
+            for (int j = 1; j <= half; ++j)
+            {
+                const double f = j * fs / n;
+                if (f < 150.0 || f > 6000.0)
+                    continue;
+                const double lx = std::log2 (f), ly = logTarget[(std::size_t) j];
+                sx += lx;
+                sy += ly;
+                sxx += lx * lx;
+                sxy += lx * ly;
+                ++used;
+            }
+            const double den = used * sxx - sx * sx;
+            const double slope = (used > 2 && std::abs (den) > 1.0e-12) ? (used * sxy - sx * sy) / den : 0.0;
+            const double icept = used > 0 ? (sy - slope * sx) / used : 0.0;
+            for (int j = 1; j <= half; ++j)
+            {
+                const double f = j * fs / n;
+                double w = 0.0;
+                if (f > 80.0 && f < 8000.0)
+                    w = f < 150.0 ? 0.5 - 0.5 * std::cos (kPi * (f - 80.0) / 70.0)
+                      : f > 6000.0 ? 0.5 + 0.5 * std::cos (kPi * (f - 6000.0) / 2000.0) : 1.0;
+                const double trend = icept + slope * std::log2 (f);
+                logTarget[(std::size_t) j] = trend + (1.0 + envContrast * w) * (logTarget[(std::size_t) j] - trend);
+            }
         }
     }
 

@@ -4,6 +4,7 @@
 #include "DSP/Core/LockFree.h"
 #include "DSP/Core/Svf.h"
 #include "DSP/Studio/StudioPlan.h"
+#include "DSP/Formants/EnvelopeFilter.h"
 #include "DSP/Formants/FormantAnalyzer.h"
 #include "DSP/PitchCorrection/CorrectionPlanner.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
@@ -165,7 +166,7 @@ private:
     std::array<std::vector<double>, PsolaShifter::kMaxChannels> dcDelay;
     int dcPos = 0;
     double levelDry = 0.0, levelWet = 0.0, levelGain = 1.0, aLevel = 0.0, aLevelGain = 0.0;
-    double envelopeForce = 0.0, aEnvelopeForce = 0.0; // Auto: the spectral engine takes over for envelope processing
+    EnvelopeFilter envFilter; // Formant Contrast / Freeze for the period-based engines (PSOLA, HNM)
     double limiterGain = 1.0, aLimiterRelease = 0.0, limiterMinGain = 1.0;
     static constexpr int kOutRing = 64; // >= kOutputDelay + kTruePeakTaps, power of two
     std::array<std::array<double, kTruePeakTaps>, 3> truePeakPhase {};

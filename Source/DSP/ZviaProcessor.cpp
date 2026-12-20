@@ -122,6 +122,7 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     }
     live.prepare (fs, channels, config.minHz, config.maxHz);
     latency = useLive ? live.getLatencySamples() : aligned;
+    envFilter.prepare (fs, channels, latency);
     analysisHp.setParameters (30.0, 0.7071, fs);
     for (int c = 0; c < PsolaShifter::kMaxChannels; ++c)
     {
@@ -131,7 +132,6 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     }
     aLevel = onePoleCoefficient (0.2, fs);
     aLevelGain = onePoleCoefficient (0.05, fs);
-    aEnvelopeForce = onePoleCoefficient (0.05, fs);
     aLimiterRelease = onePoleCoefficient (0.05, fs);
     // 4x true-peak interpolators: windowed sinc (Blackman over +-8.5 samples), unity DC gain per phase.
     for (int p = 0; p < 3; ++p)
@@ -177,7 +177,7 @@ void ZviaProcessor::reset() noexcept
     dcPos = 0;
     levelDry = levelWet = 0.0;
     levelGain = 1.0;
-    envelopeForce = 0.0;
+    envFilter.reset();
     limiterGain = limiterMinGain = 1.0;
     for (auto& r : processedRing)
         r.fill (0.0);
@@ -212,6 +212,7 @@ void ZviaProcessor::setParameters (const ZviaParameters& p) noexcept
     gOutTarget = dbToAmplitude (std::clamp (p.outputGainDb, -48.0, 48.0));
     planner.setSettings (params.correction);
     spectral.setEnvelopeProcessing (params.formantContrast, params.formantFreeze);
+    envFilter.setProcessing (params.formantContrast, params.formantFreeze);
     if (! prepared)
     {
         gIn = gInTarget;
@@ -247,7 +248,6 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
     if (plan != nullptr && ! plan->enabled)
         plan = nullptr;
     const bool capturing = captureOn.load (std::memory_order_relaxed);
-    const double envelopeTarget = (useSpectral && config.engine == ResynthesisEngine::Auto && (params.formantContrast != 0.0 || params.formantFreeze)) ? 1.0 : 0.0;
 
     const double bypassTarget = params.bypass ? 1.0 : 0.0;
     double in[PsolaShifter::kMaxChannels] {}, ac[PsolaShifter::kMaxChannels] {}, dcOut[PsolaShifter::kMaxChannels] {},
@@ -283,6 +283,8 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         dcPos = dcRead;
         mono /= C;
         monoAc /= C;
+        if (! useLive)
+            envFilter.pushInput (monoAc);
 
         // Analysis and planning (frame rate).
         analyzer.pushSample (analysisHp.process (mono).hp);
@@ -325,12 +327,18 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
                 hnm.process (ac, monoAc, wetOut, f0Track, shiftTrack);
             else if (config.engine != ResynthesisEngine::Spectral)
                 psola.process (ac, monoAc, wetOut, f0Track, shiftTrack);
+            if (config.engine != ResynthesisEngine::Spectral)
+            {
+                // Formant Contrast / Freeze on the period-based output (the spectral engine applies
+                // them natively), aligned with the sample leaving the latency.
+                const auto& f0v = f0Track.at (tOut);
+                envFilter.process (wetOut, C, shiftTrack.at (tOut)[1], f0v[0] > 0.0 && f0v[1] >= 0.5);
+            }
             if (useSpectral)
             {
                 double specOut[PsolaShifter::kMaxChannels] {};
                 spectral.process (ac, monoAc, specOut, f0Track, shiftTrack);
-                envelopeForce = envelopeTarget + aEnvelopeForce * (envelopeForce - envelopeTarget);
-                const double w = config.engine == ResynthesisEngine::Spectral ? 1.0 : std::max (envelopeForce, clamp01 (engineTrack.at (tOut)[0]));
+                const double w = config.engine == ResynthesisEngine::Spectral ? 1.0 : clamp01 (engineTrack.at (tOut)[0]);
                 for (int c = 0; c < C; ++c)
                     wetOut[c] += w * (specOut[c] - wetOut[c]);
             }
