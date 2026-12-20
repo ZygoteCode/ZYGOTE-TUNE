@@ -13,6 +13,7 @@ namespace id
 {
     inline constexpr const char* mode = "mode";
     inline constexpr const char* quality = "quality";
+    inline constexpr const char* engine = "engine";
     inline constexpr const char* voice = "voice";
     inline constexpr const char* key = "key";
     inline constexpr const char* scale = "scale";
@@ -144,7 +145,7 @@ private:
         *midiMode, *inputGain, *outputGain, *mix, *bypass, *mode, *dynamicFlex, *stabHysteresis, *stabPersistence,
         *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
         *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
-        *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz;
+        *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice;
     std::array<std::atomic<float>*, 12> notes {};
 };
 

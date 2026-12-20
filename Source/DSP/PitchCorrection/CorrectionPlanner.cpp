@@ -67,6 +67,8 @@ void CorrectionPlanner::reset() noexcept
         s = Slot {};
     newest = -1;
     wasVoiced = false;
+    studioNote = -1;
+    engineW = 0.0;
     runStart = noteStart = 0;
     noteIndex = 0;
     target = candidate = 0.0;
@@ -487,7 +489,15 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
         out.centreCents = f.cents;
         out.outputCents = f.cents + prevShift;
         out.melisma = melisma;
+        out.engineWeight = engineW; // held across unvoiced gaps (no switching on consonants)
         return;
+    }
+    {
+        // Hybrid resynthesis: the period-based engine needs a reliable, periodic pitch; uncertain
+        // frames (breath, noise, bleed, polyphony) go to the spectral engine.
+        const double reliability = std::min (f.confidence, f.periodicity);
+        const double wTarget = 1.0 - smoothstep (reliability, 0.45, 0.75);
+        engineW = wTarget + std::exp (-dt / 0.015) * (engineW - wTarget);
     }
 
     auto resetNoteStats = [this] {
@@ -936,6 +946,7 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     out.driftCentsPerSecond = drift;
     out.stabilityCents = stability;
     out.melisma = melisma;
+    out.engineWeight = engineW;
 }
 
 } // namespace zygote::tune

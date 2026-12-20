@@ -59,7 +59,7 @@ void ZygoteTuneProcessor::timerCallback()
     if (! preparedOnce)
         return;
     const auto c = reader.configuration();
-    if (c.quality != activeConfig.quality || c.minHz != activeConfig.minHz || c.maxHz != activeConfig.maxHz)
+    if (c.quality != activeConfig.quality || c.minHz != activeConfig.minHz || c.maxHz != activeConfig.maxHz || c.engine != activeConfig.engine)
         reconfigure (c);
 }
 

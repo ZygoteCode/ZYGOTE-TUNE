@@ -24,6 +24,18 @@ const char* qualityName (QualityMode q) noexcept
     return "Standard";
 }
 
+const char* engineName (ResynthesisEngine e) noexcept
+{
+    switch (e)
+    {
+        case ResynthesisEngine::Auto:     return "Auto";
+        case ResynthesisEngine::Voice:    return "Voice";
+        case ResynthesisEngine::Spectral: return "Spectral";
+        case ResynthesisEngine::Count:    break;
+    }
+    return "Auto";
+}
+
 int ZviaProcessor::lookaheadFrames (QualityMode q) noexcept
 {
     switch (q)
@@ -59,6 +71,8 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     config.maxHz = std::clamp (configuration.maxHz, config.minHz * 2.0, 2500.0);
     if ((int) config.quality >= (int) QualityMode::Count)
         config.quality = QualityMode::Standard;
+    if ((int) config.engine >= (int) ResynthesisEngine::Count)
+        config.engine = ResynthesisEngine::Auto;
 
     PitchAnalyzerSettings a;
     a.minHz = config.minHz;
@@ -76,10 +90,24 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     int wanted = psolaMin;
     if (config.quality != QualityMode::Live)
         wanted = std::max (psolaMin, analyzer.getAnalysisDelaySamples() + plannerLookahead * hopIn + (int) std::ceil (1.1 * t0Max) + hopIn);
-    psola.prepare (fs, channels, config.minHz, config.maxHz, wanted);
-    live.prepare (fs, channels, config.minHz, config.maxHz);
     useLive = config.quality == QualityMode::Live;
-    latency = useLive ? live.getLatencySamples() : psola.getLatencySamples();
+    useSpectral = ! useLive && config.engine != ResynthesisEngine::Voice;
+    if (useSpectral)
+        wanted = std::max (wanted, SpectralShifter::minimumLatency (fs, config.minHz));
+    psola.prepare (fs, channels, config.minHz, config.maxHz, wanted);
+    int aligned = psola.getLatencySamples();
+    if (useSpectral)
+    {
+        spectral.prepare (fs, channels, config.minHz, config.maxHz, aligned);
+        if (spectral.getLatencySamples() != aligned) // both engines must share one latency
+        {
+            aligned = std::max (aligned, spectral.getLatencySamples());
+            psola.prepare (fs, channels, config.minHz, config.maxHz, aligned);
+            spectral.prepare (fs, channels, config.minHz, config.maxHz, aligned);
+        }
+    }
+    live.prepare (fs, channels, config.minHz, config.maxHz);
+    latency = useLive ? live.getLatencySamples() : aligned;
 
     formants.prepare (fs);
     aGain = onePoleCoefficient (kGainTauS, fs);
@@ -98,6 +126,9 @@ void ZviaProcessor::reset() noexcept
     formants.reset();
     f0Track.reset ({ 0.0, 0.0 });
     shiftTrack.reset ({ 0.0, 1.0, 0.0 });
+    engineTrack.reset ({ config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
+    if (useSpectral)
+        spectral.reset();
     planner.setSettings (params.correction);
     gIn = gInTarget;
     gOut = gOutTarget;
@@ -195,6 +226,8 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             if (planner.push (frame, planned, edit))
             {
                 shiftTrack.push ((double) planned.time, { planned.shiftCents, planned.formantRatio, planned.wet });
+                engineTrack.push ((double) planned.time, { config.engine == ResynthesisEngine::Auto ? planned.engineWeight
+                                                           : config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
                 frames.push (planned);
                 calibration.addFrame (planned, hopSeconds);
             }
@@ -212,13 +245,25 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         }
         else
         {
-            psola.process (in, mono, wetOut, f0Track, shiftTrack);
-            wet = clamp01 (shiftTrack.at ((double) (sampleIndex - latency))[2]);
+            const double tOut = (double) (sampleIndex - latency);
+            if (config.engine != ResynthesisEngine::Spectral)
+                psola.process (in, mono, wetOut, f0Track, shiftTrack);
+            if (useSpectral)
+            {
+                double specOut[PsolaShifter::kMaxChannels] {};
+                spectral.process (in, mono, specOut, f0Track, shiftTrack);
+                const double w = config.engine == ResynthesisEngine::Spectral ? 1.0 : clamp01 (engineTrack.at (tOut)[0]);
+                for (int c = 0; c < C; ++c)
+                    wetOut[c] += w * (specOut[c] - wetOut[c]);
+            }
+            wet = clamp01 (shiftTrack.at (tOut)[2]);
         }
         double dryMono = 0.0, tunedMono = 0.0;
         for (int c = 0; c < C; ++c)
         {
-            const double dry = useLive ? live.delayedInput (c) : psola.delayedInput (c);
+            const double dry = useLive ? live.delayedInput (c)
+                               : config.engine == ResynthesisEngine::Spectral ? spectral.delayedInput (c)
+                                                                              : psola.delayedInput (c);
             const double tuned = dry + wet * (wetOut[c] - dry);
             dryMono += dry;
             tunedMono += tuned;

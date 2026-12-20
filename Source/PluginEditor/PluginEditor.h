@@ -66,7 +66,7 @@ private:
     std::vector<std::unique_ptr<juce::Label>> comboLabels;
     juce::ComboBox *quality = nullptr, *voice = nullptr, *key = nullptr, *scale = nullptr, *transition = nullptr,
                    *curve = nullptr, *midiMode = nullptr, *vibShape = nullptr, *vibSync = nullptr, *chordMode = nullptr,
-                   *chordRoot = nullptr, *chordType = nullptr;
+                   *chordRoot = nullptr, *chordType = nullptr, *engineBox = nullptr;
 
     std::vector<std::unique_ptr<ui::Knob>> mainKnobs, expressionKnobs, humanizeKnobs, vibratoKnobs, midiKnobs, ioKnobs;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };

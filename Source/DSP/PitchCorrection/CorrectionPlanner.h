@@ -181,6 +181,7 @@ struct CorrectionFrame
     bool melisma = false;
     bool held = false;
     bool edited = false;               // a Pitch Editing Studio note or curve decided this frame
+    double engineWeight = 0.0;         // hybrid resynthesis: 0 voice engine, 1 spectral engine
 };
 
 /** ZYGOTE Adaptive Pitch Trajectory Engine (docs/MATHEMATICAL_MODEL.md section 5).
@@ -277,6 +278,7 @@ private:
     long long transitionStart = -1, lastSwitchFrame = -1;
     double lastInterval = 0.0;
     int studioNote = -1; // studio note id of the previous decided frame (-1: automatic target)
+    double engineW = 0.0; // smoothed spectral-engine weight
 
     // Melisma detection: frames of the most recent target switches
     std::array<long long, 8> switches {};

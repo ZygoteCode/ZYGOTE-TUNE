@@ -109,6 +109,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                      juce::AudioParameterChoiceAttributes().withAutomatable (false)));
     layout.add (std::make_unique<C> (pid (id::voice), "Voice", namesOf (kVoiceProfiles), 0,
                                      juce::AudioParameterChoiceAttributes().withAutomatable (false)));
+    layout.add (std::make_unique<C> (pid (id::engine), "Engine", juce::StringArray { "Auto (Hybrid)", "Voice (PSOLA)", "Spectral (PV)" }, 0,
+                                     juce::AudioParameterChoiceAttributes().withAutomatable (false)));
     layout.add (std::make_unique<C> (pid (id::key), "Key", keys, 0));
     layout.add (std::make_unique<C> (pid (id::scale), "Scale", scaleNames, 0));
     layout.add (std::make_unique<F> (pid (id::referenceHz), "Reference A4", R (415.0f, 466.0f, 0.1f), 440.0f, unit ("Hz", 1)));
@@ -280,7 +282,7 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
       transitionHumanize (get (s, id::transitionHumanize)), vibRelease (get (s, id::vibRelease)), vibSync (get (s, id::vibSync)),
       chordMode (get (s, id::chordMode)), chordRoot (get (s, id::chordRoot)), chordType (get (s, id::chordType)),
       chordGravity (get (s, id::chordGravity)), midiVelocity (get (s, id::midiVelocity)), midiChannelValue (get (s, id::midiChannel)),
-      customMinHz (get (s, id::customMinHz)), customMaxHz (get (s, id::customMaxHz))
+      customMinHz (get (s, id::customMinHz)), customMaxHz (get (s, id::customMaxHz)), engineChoice (get (s, id::engine))
 {
     for (int n = 0; n < 12; ++n)
         notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
@@ -290,6 +292,7 @@ tune::ZviaConfiguration ParameterReader::configuration() const noexcept
 {
     tune::ZviaConfiguration c;
     c.quality = (tune::QualityMode) juce::jlimit (0, 3, juce::roundToInt (quality->load()));
+    c.engine = (tune::ResynthesisEngine) juce::jlimit (0, 2, juce::roundToInt (engineChoice->load()));
     const auto& v = kVoiceProfiles[(std::size_t) juce::jlimit (0, (int) kVoiceProfiles.size() - 1, juce::roundToInt (voice->load()))];
     c.minHz = v.minHz;
     c.maxHz = v.maxHz;

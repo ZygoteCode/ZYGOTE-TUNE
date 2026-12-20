@@ -8,6 +8,7 @@
 #include "DSP/PitchDetection/PitchAnalyzer.h"
 #include "DSP/Resynthesis/LiveShifter.h"
 #include "DSP/Resynthesis/PsolaShifter.h"
+#include "DSP/Resynthesis/SpectralShifter.h"
 #include "DSP/Resynthesis/Tracks.h"
 
 #include <bitset>
@@ -27,6 +28,20 @@ enum class QualityMode : std::uint8_t
 
 const char* qualityName (QualityMode q) noexcept;
 
+/** Resynthesis engine (docs/MATHEMATICAL_MODEL.md section 8). Auto runs the period-based voice
+    engine and the phase-locked spectral engine side by side and crossfades per analysis frame by
+    the reliability of the pitch analysis: clean voice -> voice engine (PSOLA), breathy, noisy,
+    bleeding or polyphonic material -> spectral engine. Live always uses the low-latency engine. */
+enum class ResynthesisEngine : std::uint8_t
+{
+    Auto = 0,
+    Voice,      // formant-preserving PSOLA
+    Spectral,   // phase-locked vocoder with true-envelope formant preservation
+    Count
+};
+
+const char* engineName (ResynthesisEngine e) noexcept;
+
 /** Every user-facing setting of the engine. */
 struct ZviaParameters
 {
@@ -43,6 +58,7 @@ struct ZviaConfiguration
     QualityMode quality = QualityMode::Standard;
     double minHz = 70.0;
     double maxHz = 1100.0;
+    ResynthesisEngine engine = ResynthesisEngine::Auto;
 };
 
 /** Snapshot for the user interface, published by the audio thread through a triple buffer. */
@@ -118,6 +134,9 @@ private:
     bool useLive = false;
     F0Track f0Track;
     ShiftTrack shiftTrack;
+    TimeTrack<1024, 1> engineTrack; // spectral-engine weight per frame (Auto)
+    SpectralShifter spectral;
+    bool useSpectral = false;
 
     double gIn = 1.0, gOut = 1.0, mixNow = 1.0, bypassMix = 0.0;
     double gInTarget = 1.0, gOutTarget = 1.0, aGain = 0.0, bypassStep = 0.0;

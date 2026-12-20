@@ -125,6 +125,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     addKnob (ioKnobs, ioPage, pid::inputGain, "Input", col::textSecondary, "Input gain");
     addKnob (ioKnobs, ioPage, pid::outputGain, "Output", col::textSecondary, "Output gain");
     addKnob (ioKnobs, ioPage, pid::mix, "Mix", col::textSecondary, "Latency-aligned dry/wet mix");
+    engineBox = &addCombo (pid::engine, "Resynthesis engine. Auto: the voice engine (PSOLA) on clean singing and the phase-locked spectral engine on breathy, noisy, bleeding or polyphonic passages, crossfaded frame by frame. Live quality always uses the low-latency engine. Changing it re-prepares the engine.", &ioPage);
 
     tabs.addTab ("EXPRESSION", col::panel, &expressionPage, false);
     tabs.addTab ("HUMANIZE", col::panel, &humanizePage, false);
@@ -249,6 +250,7 @@ void ZygoteTuneEditor::layoutCanvas()
     layoutPage (vibratoKnobs, kBaseWidth - 24);
     layoutPage (ioKnobs, kBaseWidth - 24);
     vibSync->setBounds (8 + (int) vibratoKnobs.size() * 130 + 20, 40, 120, 24);
+    engineBox->setBounds (8 + (int) ioKnobs.size() * 130 + 20, 40, 160, 24);
     chordMode->setBounds (16, 30, 110, 24);
     chordRoot->setBounds (140, 30, 70, 24);
     chordType->setBounds (224, 30, 130, 24);
