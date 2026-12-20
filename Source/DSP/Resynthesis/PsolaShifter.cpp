@@ -37,7 +37,8 @@ void PsolaShifter::prepare (double sampleRate, int numChannels, double minHz, do
         ola[(std::size_t) c].assign ((std::size_t) size, 0.0);
     }
     mono.assign ((std::size_t) size, 0.0);
-    windowSum.assign ((std::size_t) size, 0.0);
+    for (auto& v : windowSums)
+        v.assign ((std::size_t) size, 0.0);
     reset();
 }
 
@@ -48,7 +49,11 @@ void PsolaShifter::reset() noexcept
     for (auto& v : ola)
         std::fill (v.begin(), v.end(), 0.0);
     std::fill (mono.begin(), mono.end(), 0.0);
-    std::fill (windowSum.begin(), windowSum.end(), 0.0);
+    for (auto& v : windowSums)
+        std::fill (v.begin(), v.end(), 0.0);
+    channelDelay.fill (0.0);
+    interDelay = 0.0;
+    delayCountdown = 0;
     now = -1;
     marks[0] = Mark { 0.0, t0Unvoiced, false };
     markCount = 1;
@@ -236,23 +241,33 @@ bool PsolaShifter::synthesise (const ShiftTrack& shift, long long outputTime) no
     const double beta = voiced ? std::clamp (tr[1], 0.5, 2.0) : 1.0;
     const double leftOut = left / beta, rightOut = right / beta; // grain halves at the output
 
-    if (s - leftOut > (double) outputTime + 1.0)
+    double dMin = 0.0, dMax = 0.0;
+    for (int c = 0; c < channels; ++c)
+    {
+        dMin = std::min (dMin, channelDelay[(std::size_t) c]);
+        dMax = std::max (dMax, channelDelay[(std::size_t) c]);
+    }
+    if (s - leftOut + dMin > (double) outputTime + 1.0)
         return false; // not needed yet: wait (more marks may become available)
 
     // Lowering the pitch spreads the grains apart; their energy is restored on the assumption of
     // incoherent overlap (gain 1/sqrt(r)), raising it is handled by the window-sum normalisation.
     const double gain = r < 1.0 ? 1.0 / std::sqrt (r) : 1.0;
-    const long long k0 = std::max<long long> (outputTime + 1, (long long) std::ceil (s - leftOut));
-    const long long k1 = (long long) std::floor (s + rightOut);
+    const long long k0 = std::max<long long> (outputTime + 1, (long long) std::ceil (s - leftOut + dMin));
+    const long long k1 = (long long) std::floor (s + rightOut + dMax);
     for (long long k = k0; k <= k1; ++k)
     {
-        const double j = (double) k - s;
-        const double w = 0.5 + 0.5 * std::cos (kPi * j / (j < 0.0 ? leftOut : rightOut));
-        const double src = m.pos + j * beta;
         const std::size_t o = (std::size_t) (k & ringMask);
         for (int c = 0; c < channels; ++c)
-            ola[(std::size_t) c][o] += gain * w * readCubic (in[(std::size_t) c], src);
-        windowSum[o] += w;
+        {
+            const double d = channelDelay[(std::size_t) c];
+            const double j = (double) k - s - d;
+            if (j < -leftOut || j > rightOut)
+                continue;
+            const double w = 0.5 + 0.5 * std::cos (kPi * j / (j < 0.0 ? leftOut : rightOut));
+            ola[(std::size_t) c][o] += gain * w * readCubic (in[(std::size_t) c], m.pos + d + j * beta);
+            windowSums[(std::size_t) c][o] += w;
+        }
     }
     nextSynth = s + right / r;
     return true;
@@ -267,6 +282,11 @@ void PsolaShifter::process (const double* input, double monoIn, double* output, 
     mono[w] = sanitise (monoIn);
 
     placeMarks (f0);
+    if (channels == 2 && --delayCountdown <= 0)
+    {
+        delayCountdown = 2048;
+        estimateChannelDelay();
+    }
 
     const long long outputTime = now - latency;
     if (outputTime < 0)
@@ -280,14 +300,70 @@ void PsolaShifter::process (const double* input, double monoIn, double* output, 
     for (int guard = 0; guard < 64 && synthesise (shift, outputTime); ++guard) {}
 
     const std::size_t o = (std::size_t) (outputTime & ringMask);
-    const double sum = windowSum[o];
-    const double g = sum > 1.0 ? 1.0 / sum : 1.0;
     for (int c = 0; c < channels; ++c)
     {
-        output[c] = ola[(std::size_t) c][o] * g;
+        const double sum = windowSums[(std::size_t) c][o];
+        output[c] = ola[(std::size_t) c][o] * (sum > 1.0 ? 1.0 / sum : 1.0);
         ola[(std::size_t) c][o] = 0.0;
+        windowSums[(std::size_t) c][o] = 0.0;
     }
-    windowSum[o] = 0.0;
+}
+
+void PsolaShifter::estimateChannelDelay() noexcept
+{
+    // Normalised cross-correlation of the two channels over the last 1024 samples, lags up to
+    // +-1.5 ms, parabolic refinement; accepted when the peak is clearly periodic-coherent.
+    const int maxLag = std::max (1, (int) std::lround (0.0015 * fs));
+    const int len = 1024;
+    if (now < len + 2 * maxLag + 4)
+        return;
+    const auto& a = in[0];
+    const auto& b = in[1];
+    const long long end = now - maxLag - 1;
+    auto at = [this] (const std::vector<double>& v, long long t) { return v[(std::size_t) (t & ringMask)]; };
+    double ea = 0.0, eb = 0.0;
+    for (long long t = end - len; t < end; ++t)
+    {
+        ea += at (a, t) * at (a, t);
+        eb += at (b, t) * at (b, t);
+    }
+    if (ea < 1.0e-10 || eb < 1.0e-10)
+        return;
+    double best = -2.0, prev = 0.0, next = 0.0;
+    int bestLag = 0;
+    std::array<double, 3> around {};
+    double previousValue = 0.0;
+    for (int lag = -maxLag; lag <= maxLag; ++lag)
+    {
+        double sum = 0.0;
+        for (long long t = end - len; t < end; ++t)
+            sum += at (a, t) * at (b, t + lag);
+        const double v = sum / std::sqrt (ea * eb);
+        if (v > best)
+        {
+            best = v;
+            bestLag = lag;
+            prev = lag > -maxLag ? previousValue : v;
+            next = v; // replaced below when the next lag is computed
+            around = { prev, v, v };
+        }
+        else if (lag == bestLag + 1)
+        {
+            around[2] = v;
+        }
+        previousValue = v;
+    }
+    (void) next;
+    if (best < 0.6)
+        return;
+    double frac = 0.0;
+    const double den = around[0] - 2.0 * around[1] + around[2];
+    if (bestLag > -maxLag && bestLag < maxLag && std::abs (den) > 1.0e-12)
+        frac = std::clamp (0.5 * (around[0] - around[2]) / den, -0.5, 0.5);
+    const double measured = bestLag + frac; // channel 1 lags channel 0 by this many samples
+    interDelay += 0.3 * (measured - interDelay);
+    channelDelay[0] = -0.5 * interDelay;
+    channelDelay[1] = 0.5 * interDelay;
 }
 
 } // namespace zygote::tune

@@ -53,6 +53,8 @@ struct ZviaParameters
     double outputGainDb = 0.0;
     double mix = 1.0;              // 0..1, latency-aligned dry/wet
     bool bypass = false;
+    double formantContrast = 0.0;  // -1..1, spectral-envelope contrast (spectral path only)
+    bool formantFreeze = false;    // hold the spectral envelope (spectral path only)
 };
 
 /** Layout-dependent configuration (changes require prepare(), off the audio thread). */
@@ -152,6 +154,7 @@ private:
     std::array<std::vector<double>, PsolaShifter::kMaxChannels> dcDelay;
     int dcPos = 0;
     double levelDry = 0.0, levelWet = 0.0, levelGain = 1.0, aLevel = 0.0, aLevelGain = 0.0;
+    double envelopeForce = 0.0, aEnvelopeForce = 0.0; // Auto: the spectral engine takes over for envelope processing
 
     double gIn = 1.0, gOut = 1.0, mixNow = 1.0, bypassMix = 0.0;
     double gInTarget = 1.0, gOutTarget = 1.0, aGain = 0.0, bypassStep = 0.0;

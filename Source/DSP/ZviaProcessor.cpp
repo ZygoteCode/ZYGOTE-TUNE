@@ -131,6 +131,7 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     }
     aLevel = onePoleCoefficient (0.2, fs);
     aLevelGain = onePoleCoefficient (0.05, fs);
+    aEnvelopeForce = onePoleCoefficient (0.05, fs);
 
     formants.prepare (fs);
     aGain = onePoleCoefficient (kGainTauS, fs);
@@ -159,6 +160,7 @@ void ZviaProcessor::reset() noexcept
     dcPos = 0;
     levelDry = levelWet = 0.0;
     levelGain = 1.0;
+    envelopeForce = 0.0;
     engineTrack.reset ({ config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
     if (useSpectral)
         spectral.reset();
@@ -184,6 +186,7 @@ void ZviaProcessor::setParameters (const ZviaParameters& p) noexcept
     gInTarget = dbToAmplitude (std::clamp (p.inputGainDb, -48.0, 48.0));
     gOutTarget = dbToAmplitude (std::clamp (p.outputGainDb, -48.0, 48.0));
     planner.setSettings (params.correction);
+    spectral.setEnvelopeProcessing (params.formantContrast, params.formantFreeze);
     if (! prepared)
     {
         gIn = gInTarget;
@@ -219,6 +222,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
     if (plan != nullptr && ! plan->enabled)
         plan = nullptr;
     const bool capturing = captureOn.load (std::memory_order_relaxed);
+    const double envelopeTarget = (useSpectral && config.engine == ResynthesisEngine::Auto && (params.formantContrast != 0.0 || params.formantFreeze)) ? 1.0 : 0.0;
 
     const double bypassTarget = params.bypass ? 1.0 : 0.0;
     double in[PsolaShifter::kMaxChannels] {}, ac[PsolaShifter::kMaxChannels] {}, dcOut[PsolaShifter::kMaxChannels] {},
@@ -300,7 +304,8 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             {
                 double specOut[PsolaShifter::kMaxChannels] {};
                 spectral.process (ac, monoAc, specOut, f0Track, shiftTrack);
-                const double w = config.engine == ResynthesisEngine::Spectral ? 1.0 : clamp01 (engineTrack.at (tOut)[0]);
+                envelopeForce = envelopeTarget + aEnvelopeForce * (envelopeForce - envelopeTarget);
+                const double w = config.engine == ResynthesisEngine::Spectral ? 1.0 : std::max (envelopeForce, clamp01 (engineTrack.at (tOut)[0]));
                 for (int c = 0; c < C; ++c)
                     wetOut[c] += w * (specOut[c] - wetOut[c]);
             }

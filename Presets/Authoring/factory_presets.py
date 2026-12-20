@@ -131,6 +131,8 @@ PARAMS = {
     "vibVariation": (FLOAT, (0.0, 100.0), 0.0),
     "formantShift": (FLOAT, (-1200.0, 1200.0), 0.0),
     "formantPreserve": (FLOAT, (0.0, 100.0), 100.0),
+    "formantContrast": (FLOAT, (-100.0, 100.0), 0.0),
+    "formantFreeze": (BOOL, None, False),
     "midiMode": (CHOICE, MIDI_MODES, "Off"),
     "inputGain": (FLOAT, (-24.0, 24.0), 0.0),
     "outputGain": (FLOAT, (-24.0, 24.0), 0.0),
@@ -1662,6 +1664,20 @@ add("HNM Breathy Pop", POP, "Studio",
     "Tuned harmonics with untouched breath and sibilance.",
     "The HNM engine adds about 10 ms of latency in Standard quality and uses more CPU.",
     K_ANY_SCALE)
+add("Formant Sharpener", FORM, "Studio",
+    dict(formantContrast=50, flex=6),
+    "Sharpens the formant peaks of the voice by half again in dB for a more forward, articulate sound.",
+    "Dull or distant vocals that need presence without an EQ boost.",
+    "Vowels sound clearer and more defined; the Auto engine uses its spectral path while Contrast is not 0.",
+    "Works with the Auto and Spectral engines only (not Voice, HNM or Live quality); strong settings can sound nasal.",
+    K_ANY_SCALE)
+add("Vowel Freeze", CRE, "Studio",
+    dict(formantFreeze=True, retune=0, strength=100),
+    "Holds the timbre of the first sustained vowel while the melody keeps moving.",
+    "Sound design, vocal chops and pads where one vowel colour should stay across the phrase.",
+    "Every note keeps the captured vowel; consonants take on its colour too.",
+    "Works with the Auto and Spectral engines only; switch Freeze off and on to capture a new vowel.",
+    K_ANY)
 add("Spectral Safe", TECH, "Studio",
     dict(engine="Spectral (PV)", confidenceGate=45, strength=85),
     "Uses the phase-locked spectral engine throughout, for takes with bleed, room noise or doubled voices.",
@@ -1843,7 +1859,8 @@ def distance(a: dict, b: dict) -> float:
         d += abs(a["vibVariation"] - b["vibVariation"]) / 30.0
     # Round-2 controls
     d += sum(w for pid, w in (("engine", 1.5), ("vibSync", 1.0), ("chordMode", 1.5)) if a[pid] != b[pid])
-    d += sum(1.0 for pid in ("holdNote", "midiVelocity") if a[pid] != b[pid])
+    d += sum(1.0 for pid in ("holdNote", "midiVelocity", "formantFreeze") if a[pid] != b[pid])
+    d += abs(a["formantContrast"] - b["formantContrast"]) / 30.0
     d += 0.5 if a["midiChannel"] != b["midiChannel"] else 0.0
     d += abs(a["dynamicFlex"] - b["dynamicFlex"]) / 20.0 + abs(a["longNoteResponse"] - b["longNoteResponse"]) / 25.0
     d += abs(a["durationSensitivity"] - b["durationSensitivity"]) / 30.0

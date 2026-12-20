@@ -45,6 +45,8 @@
     "vibVariation": 60.0,
     "formantShift": -100.0,
     "formantPreserve": 100.0,
+    "formantContrast": 0.0,
+    "formantFreeze": false,
     "midiMode": "Off",
     "inputGain": 0.0,
     "outputGain": 0.0,

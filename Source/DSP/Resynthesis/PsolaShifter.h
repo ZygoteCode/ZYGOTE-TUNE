@@ -57,8 +57,16 @@ private:
 
     double fs = 48000.0, t0Max = 600.0, t0Min = 40.0, t0Unvoiced = 240.0;
     int channels = 1, latency = 0, stride = 1;
-    std::array<std::vector<double>, kMaxChannels> in, ola;
-    std::vector<double> mono, windowSum;
+    std::array<std::vector<double>, kMaxChannels> in, ola, windowSums;
+    std::vector<double> mono;
+
+    // Stereo image: the marks come from the mono mix, so a channel that lags the other by d samples
+    // reads and places its grains d/2 later (the other d/2 earlier); each channel keeps its own
+    // window sum, so every channel stays an exact partition of unity.
+    void estimateChannelDelay() noexcept;
+    std::array<double, kMaxChannels> channelDelay {};
+    double interDelay = 0.0;
+    int delayCountdown = 0;
     long long ringMask = 0, now = -1;
 
     std::array<Mark, kMaxMarks> marks {};

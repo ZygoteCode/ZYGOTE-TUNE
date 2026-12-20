@@ -96,7 +96,7 @@ void SpectralShifter::prepare (double sampleRate, int numChannels, double minHz,
     const auto bins = (std::size_t) half + 1;
     monoSpectrum.assign (bins, Complex {});
     previousMono.assign (bins, Complex {});
-    for (auto* v : { &magnitude, &referenceMagnitude, &logMagnitude, &envelopeA, &envelopeV, &logTarget, &hull, &dilated,
+    for (auto* v : { &magnitude, &referenceMagnitude, &logMagnitude, &envelopeA, &envelopeV, &frozenV, &logTarget, &hull, &dilated,
                      &cepstrum, &lifter, &peakDelta, &peakPhase, &peakGain, &previousPhase, &previousDelta, &currentPhase,
                      &currentDelta })
         v->assign (bins, 0.0);
@@ -498,7 +498,7 @@ bool SpectralShifter::transientRegion (int p) const noexcept
     return now2 > kTransientRegionRatio * ref2;
 }
 
-void SpectralShifter::transform (double ratio, double beta, double f0Hz, double centre, double maxMag) noexcept
+void SpectralShifter::transform (double ratio, double beta, double f0Hz, double centre, double maxMag, bool voiced) noexcept
 {
     const int count = findPeaks (maxMag);
     if (count == 0)
@@ -508,16 +508,43 @@ void SpectralShifter::transform (double ratio, double beta, double f0Hz, double 
     }
     const long long anchor = transients ? onsetNear (centre) : -1;
     const bool usePhase = previousValid && anchor < 0;
-    const bool envelope = ratio != 1.0 || beta != 1.0;
+    const bool processing = envContrast != 0.0 || envFreeze;
+    const bool envelope = ratio != 1.0 || beta != 1.0 || processing;
     if (envelope)
     {
         estimateEnvelope (f0Hz, maxMag);
+        const double* source = envelopeV.data();
+        if (envFreeze)
+        {
+            // Capture once the note has settled (6 consecutive voiced frames), not on an onset frame
+            // that still holds silence.
+            freezeVoicedFrames = voiced ? freezeVoicedFrames + 1 : 0;
+            if (! frozenValid && freezeVoicedFrames >= 6)
+            {
+                std::copy (envelopeV.begin(), envelopeV.end(), frozenV.begin());
+                frozenValid = true;
+            }
+            if (frozenValid)
+                source = frozenV.data();
+        }
         for (int j = 0; j <= half; ++j)
         {
             const double x = j / beta;
             const int i = (int) x;
-            logTarget[(std::size_t) j] = i >= half ? envelopeV[(std::size_t) half]
-                                                   : envelopeV[(std::size_t) i] + (x - i) * (envelopeV[(std::size_t) i + 1] - envelopeV[(std::size_t) i]);
+            logTarget[(std::size_t) j] = i >= half ? source[half] : source[i] + (x - i) * (source[i + 1] - source[i]);
+        }
+        if (envContrast != 0.0)
+        {
+            // Formant contrast: the log envelope scaled around its mean over 100 Hz - 8 kHz.
+            const int lo = std::max (1, (int) std::lround (100.0 * n / fs));
+            const int hi = std::max (lo, std::min (half, (int) std::lround (8000.0 * n / fs)));
+            double mean = 0.0;
+            for (int j = lo; j <= hi; ++j)
+                mean += logTarget[(std::size_t) j];
+            mean /= (hi - lo + 1);
+            const double scale = 1.0 + envContrast;
+            for (int j = 0; j <= half; ++j)
+                logTarget[(std::size_t) j] = mean + scale * (logTarget[(std::size_t) j] - mean);
         }
     }
 
@@ -665,6 +692,11 @@ void SpectralShifter::processFrame (long long frameEnd, const F0Track& f0Track, 
         beta = 1.0;
     const double ratio = cents == 0.0 ? 1.0 : centsToRatio (cents);
 
+    if (! envFreeze)
+    {
+        frozenValid = false; // the next freeze captures a fresh envelope
+        freezeVoicedFrames = 0;
+    }
     const bool silent = channelPower < kSilence * windowPower * channels && monoPower < kSilence * windowPower;
     if (silent)
     {
@@ -675,7 +707,7 @@ void SpectralShifter::processFrame (long long frameEnd, const F0Track& f0Track, 
         levelGain = 1.0;
         previousValid = false;
     }
-    else if (ratio == 1.0 && beta == 1.0 && phasesZero)
+    else if (ratio == 1.0 && beta == 1.0 && phasesZero && envContrast == 0.0 && ! envFreeze)
     {
         passThrough(); // perfect reconstruction
         std::fill (previousDelta.begin(), previousDelta.end(), 0.0);
@@ -686,7 +718,7 @@ void SpectralShifter::processFrame (long long frameEnd, const F0Track& f0Track, 
     {
         const auto fv = f0Track.at (centre);
         const bool voiced = std::isfinite (fv[0]) && fv[0] > 0.0 && fv[1] >= 0.5;
-        transform (ratio, beta, voiced ? std::clamp (fv[0], minF0, maxF0) : defaultF0, centre, maxMag);
+        transform (ratio, beta, voiced ? std::clamp (fv[0], minF0, maxF0) : defaultF0, centre, maxMag, voiced);
         previousValid = true;
     }
 

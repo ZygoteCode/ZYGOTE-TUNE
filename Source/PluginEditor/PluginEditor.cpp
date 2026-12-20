@@ -141,12 +141,15 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     canvas.addAndMakeVisible (*holdToggle);
 
     addKnob (ioKnobs, ioPage, pid::formantPreserve, "Preserve", col::formant, "Formant preservation when the pitch moves: 100 % keeps the spectral envelope, 0 % lets it follow the pitch");
+    addKnob (ioKnobs, ioPage, pid::formantContrast, "Contrast", col::formant, "Formant Contrast: flattens (negative) or sharpens (positive) the formant peaks of the spectral envelope. Uses the spectral engine: in Auto it takes over while this is not 0 or Freeze is on; no effect with the Voice and HNM engines or in Live quality.");
     addKnob (ioKnobs, ioPage, pid::transpose, "Transpose", col::outputPitch, "Transposition in semitones");
     addKnob (ioKnobs, ioPage, pid::fineTune, "Fine", col::outputPitch, "Fine offset in cents");
     addKnob (ioKnobs, ioPage, pid::referenceHz, "Ref A4", col::targetNote, "Concert pitch reference");
     addKnob (ioKnobs, ioPage, pid::inputGain, "Input", col::textSecondary, "Input gain");
     addKnob (ioKnobs, ioPage, pid::outputGain, "Output", col::textSecondary, "Output gain");
     addKnob (ioKnobs, ioPage, pid::mix, "Mix", col::textSecondary, "Latency-aligned dry/wet mix");
+    freezeToggle = std::make_unique<ui::Toggle> (s, pid::formantFreeze, "FREEZE", "Formant Freeze: holds the timbre (spectral envelope) of the next voiced moment while the pitch keeps moving. Spectral path only, like Contrast.");
+    ioPage.addAndMakeVisible (*freezeToggle);
     engineBox = &addCombo (pid::engine, "Resynthesis engine. Auto: the voice engine (PSOLA) on clean singing and the phase-locked spectral engine on breathy, noisy, bleeding or polyphonic passages, crossfaded frame by frame. HNM: harmonic-plus-noise resynthesis that moves only the harmonics (breath and consonants stay untouched; ~10 ms more latency). Live quality always uses the low-latency engine. Changing it re-prepares the engine.", &ioPage);
 
     tabs.addTab ("EXPRESSION", col::panel, &expressionPage, false);
@@ -273,9 +276,10 @@ void ZygoteTuneEditor::layoutCanvas()
     layoutPage (expressionKnobs, kBaseWidth - 24);
     layoutPage (humanizeKnobs, kBaseWidth - 24);
     layoutPage (vibratoKnobs, kBaseWidth - 24);
-    layoutPage (ioKnobs, kBaseWidth - 24);
+    layoutPage (ioKnobs, kBaseWidth - 24 - 190); // room for the engine choice and FREEZE
     vibSync->setBounds (8 + (int) vibratoKnobs.size() * 130 + 20, 40, 120, 24);
-    engineBox->setBounds (8 + (int) ioKnobs.size() * 130 + 20, 40, 160, 24);
+    engineBox->setBounds (kBaseWidth - 24 - 176, 30, 168, 24);
+    freezeToggle->setBounds (kBaseWidth - 24 - 176, 72, 110, 24);
     chordMode->setBounds (16, 30, 110, 24);
     chordRoot->setBounds (140, 30, 70, 24);
     chordType->setBounds (224, 30, 130, 24);

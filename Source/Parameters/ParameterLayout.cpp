@@ -146,6 +146,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
 
     layout.add (std::make_unique<F> (pid (id::formantShift), "Formant Shift", R (-1200.0f, 1200.0f, 0.1f), 0.0f, unit ("ct", 1)));
     layout.add (std::make_unique<F> (pid (id::formantPreserve), "Formant Preserve", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::formantContrast), "Formant Contrast", R (-100.0f, 100.0f, 0.1f), 0.0f, percent()));
+    layout.add (std::make_unique<B> (pid (id::formantFreeze), "Formant Freeze", false));
     layout.add (std::make_unique<C> (pid (id::midiMode), "MIDI Mode", juce::StringArray { "Off", "Target", "Target (Octave)", "Scale" }, 0));
 
     layout.add (std::make_unique<F> (pid (id::inputGain), "Input Gain", R (-24.0f, 24.0f, 0.01f), 0.0f, unit ("dB", 2)));
@@ -283,7 +285,8 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
       transitionHumanize (get (s, id::transitionHumanize)), vibRelease (get (s, id::vibRelease)), vibSync (get (s, id::vibSync)),
       chordMode (get (s, id::chordMode)), chordRoot (get (s, id::chordRoot)), chordType (get (s, id::chordType)),
       chordGravity (get (s, id::chordGravity)), midiVelocity (get (s, id::midiVelocity)), midiChannelValue (get (s, id::midiChannel)),
-      customMinHz (get (s, id::customMinHz)), customMaxHz (get (s, id::customMaxHz)), engineChoice (get (s, id::engine))
+      customMinHz (get (s, id::customMinHz)), customMaxHz (get (s, id::customMaxHz)), engineChoice (get (s, id::engine)),
+      formantContrast (get (s, id::formantContrast)), formantFreeze (get (s, id::formantFreeze))
 {
     for (int n = 0; n < 12; ++n)
         notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
@@ -376,6 +379,8 @@ tune::ZviaParameters ParameterReader::read (double bpm) const noexcept
     p.outputGainDb = outputGain->load();
     p.mix = mix->load() * 0.01;
     p.bypass = bypass->load() > 0.5f;
+    p.formantContrast = std::clamp (formantContrast->load() * 0.01, -1.0, 1.0);
+    p.formantFreeze = formantFreeze->load() > 0.5f;
     return p;
 }
 

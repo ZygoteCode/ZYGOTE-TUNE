@@ -210,3 +210,47 @@ TEST_CASE ("Live splices stay aligned on low voices", "[quality][live]")
         }
 }
 
+
+TEST_CASE ("The stereo image survives an inter-channel delay", "[quality][stereo]")
+{
+    // Defect 6 of the quality benchmark: L = vowel, R = the same vowel 0.5 ms later and 3 dB lower.
+    const auto x = vowel (kFs, 1.6, [] (double) { return 196.0; });
+    const int delay = 24;
+    std::vector<float> l = x, r (x.size(), 0.0f);
+    for (std::size_t i = (std::size_t) delay; i < x.size(); ++i)
+        r[i] = 0.7079f * x[i - (std::size_t) delay];
+    for (double shift : { 500.0, -500.0 })
+    {
+        auto z = std::make_unique<ZviaProcessor>();
+        z->prepare (kFs, 512, 2, { QualityMode::Standard, 65.0, 1200.0, ResynthesisEngine::Voice });
+        ZviaParameters p;
+        p.correction.strength = 0.0;
+        p.correction.transposeCents = shift;
+        z->setParameters (p);
+        auto yl = l, yr = r;
+        for (std::size_t pos = 0; pos < yl.size(); pos += 512)
+        {
+            float* ch[2] { yl.data() + pos, yr.data() + pos };
+            z->process (ch, 2, (int) std::min<std::size_t> (512, yl.size() - pos));
+        }
+        const double ild = rmsDb (yl, 0.7, 1.5) - rmsDb (yr, 0.7, 1.5);
+        // inter-channel delay of the output: cross-correlation peak within +-2 ms
+        const auto a = (std::size_t) (0.7 * kFs), b = (std::size_t) (1.5 * kFs);
+        int bestLag = 0;
+        double best = -1.0e30;
+        for (int lag = -96; lag <= 96; ++lag)
+        {
+            double s = 0.0;
+            for (auto i = a; i < b; ++i)
+                s += (double) yl[i] * yr[(std::size_t) ((long long) i + lag)];
+            if (s > best)
+            {
+                best = s;
+                bestLag = lag;
+            }
+        }
+        INFO ("shift " << shift << ": output ILD " << ild << " dB (input 3.0), inter-channel delay " << bestLag << " samples (input " << delay << ")");
+        CHECK (std::abs (ild - 3.0) < 0.3);
+        CHECK (std::abs (bestLag - delay) <= 2);
+    }
+}

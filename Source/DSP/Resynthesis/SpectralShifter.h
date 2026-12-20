@@ -111,6 +111,17 @@ public:
     [[nodiscard]] long long getOnsetCount() const noexcept { return onsetsDetected; }
     void setTransientProcessing (bool enabled) noexcept { transients = enabled; }
 
+    /** Spectral-envelope processing on top of the formant ratio (docs/MATHEMATICAL_MODEL.md 8.1):
+        contrast in [-1, 1] scales the log envelope around its mean over 100 Hz - 8 kHz (-1 flat,
+        +1 formant peaks doubled in dB); freeze holds the envelope captured from the next voiced
+        frame (the timbre / vowel stays while the pitch moves). Off: exact previous behaviour. */
+    void setEnvelopeProcessing (double contrast, bool freeze) noexcept
+    {
+        envContrast = std::clamp (contrast, -1.0, 1.0);
+        envFreeze = freeze;
+    }
+    [[nodiscard]] bool isEnvelopeFrozen() const noexcept { return frozenValid; }
+
 private:
     using Complex = std::complex<double>;
     static constexpr int kBlockRing = 16;
@@ -120,7 +131,7 @@ private:
     void detectOnset (double monoIn) noexcept;
     void processFrame (long long frameEnd, const F0Track& f0, const ShiftTrack& shift) noexcept;
     void passThrough() noexcept;
-    void transform (double ratio, double beta, double f0Hz, double centre, double maxMag) noexcept;
+    void transform (double ratio, double beta, double f0Hz, double centre, double maxMag, bool voiced) noexcept;
     [[nodiscard]] bool transientRegion (int p) const noexcept;
     [[nodiscard]] int findPeaks (double maxMag) noexcept;
     [[nodiscard]] double peakFrequency (int k, bool usePhase) const noexcept;
@@ -156,7 +167,10 @@ private:
     std::vector<double> magnitude, referenceMagnitude;
 
     // envelope
-    std::vector<double> logMagnitude, envelopeA, envelopeV, logTarget, hull, dilated, cepstrum, lifter;
+    std::vector<double> logMagnitude, envelopeA, envelopeV, logTarget, hull, dilated, cepstrum, lifter, frozenV;
+    double envContrast = 0.0;
+    bool envFreeze = false, frozenValid = false;
+    int freezeVoicedFrames = 0; // consecutive voiced frames before the capture (settled note)
     std::vector<int> dequeIndex;
     int lifterCutoff = -1;
 

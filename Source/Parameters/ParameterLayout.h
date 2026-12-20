@@ -45,6 +45,8 @@ namespace id
     inline constexpr const char* vibVariation = "vibVariation";
     inline constexpr const char* formantShift = "formantShift";
     inline constexpr const char* formantPreserve = "formantPreserve";
+    inline constexpr const char* formantContrast = "formantContrast";
+    inline constexpr const char* formantFreeze = "formantFreeze";
     inline constexpr const char* midiMode = "midiMode";
     inline constexpr const char* inputGain = "inputGain";
     inline constexpr const char* outputGain = "outputGain";
@@ -145,7 +147,7 @@ private:
         *midiMode, *inputGain, *outputGain, *mix, *bypass, *mode, *dynamicFlex, *stabHysteresis, *stabPersistence,
         *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
         *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
-        *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice;
+        *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice, *formantContrast, *formantFreeze;
     std::array<std::atomic<float>*, 12> notes {};
 };
 
