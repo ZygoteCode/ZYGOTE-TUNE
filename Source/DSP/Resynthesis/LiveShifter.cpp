@@ -55,11 +55,14 @@ double LiveShifter::delayedInput (int channel) const noexcept
     return ring[(std::size_t) std::clamp (channel, 0, channels - 1)][(std::size_t) ((now - latency) & mask)];
 }
 
-double LiveShifter::spliceCorrelation (double dFrom, double dTo, int half) const noexcept
+double LiveShifter::spliceCorrelation (double dFrom, double dTo, int back, int fwd) const noexcept
 {
-    // Compare the segment the old head will read next with the one the new head would read.
+    // Compare the waveform around the two heads: the `fwd` samples they will read next (only as
+    // far as samples exist: a delay below 1 would be the future) and the `back` samples they read
+    // before, so the comparison can span a whole period even at the minimum delay.
+    fwd = std::clamp (fwd, 0, (int) std::floor (std::min (dFrom, dTo)) - 1);
     double sab = 0.0, saa = 0.0, sbb = 0.0;
-    for (int j = 0; j < 2 * half; ++j)
+    for (int j = -back; j < fwd; ++j)
     {
         const double a = read (0, dFrom - j), b = read (0, dTo - j);
         sab += a * b;
@@ -101,24 +104,47 @@ void LiveShifter::process (const double* input, double* output, double ratio, do
         if (delay < dMin || delay > upper)
         {
             const double nominal = delay < dMin ? delay + period : delay - period;
-            // Refine the jump within +-10 % of the period for the best waveform match.
+            // Refine the jump within +-10 % of the period for the best waveform match: a coarse
+            // grid through k = 0 in both directions (the exact one-period jump is always tried),
+            // a step-1 search around the best point, then a parabolic sub-sample offset. The two
+            // waveforms are compared over at least one period.
             const int search = std::max (1, (int) std::lround (0.1 * period));
-            const int half = std::max (4, fadeLength / 2);
-            double best = -2.0, bestD = nominal;
+            const int back = std::max (fadeLength, (int) std::lround (period));
             const int step = std::max (1, search / 12);
-            for (int k = -search; k <= search; k += step)
-            {
-                const double cand = nominal + k;
-                if (cand < dMin || cand > dMin + 2.0 * maxPeriod)
-                    continue;
-                const double c = spliceCorrelation (delay, cand, half);
+            auto valid = [&] (double cand) { return cand >= dMin && cand <= dMin + 2.0 * maxPeriod; };
+            auto score = [&] (int k) { return valid (nominal + k) ? spliceCorrelation (delay, nominal + k, back, fadeLength) : -3.0; };
+            double best = -2.0;
+            int bestK = 0;
+            auto consider = [&] (int k) {
+                if (std::abs (k) > search)
+                    return;
+                const double c = score (k);
                 if (c > best)
                 {
                     best = c;
-                    bestD = cand;
+                    bestK = k;
                 }
+            };
+            for (int k = 0; k <= search; k += step)
+            {
+                consider (k);
+                if (k > 0)
+                    consider (-k);
             }
-            startSplice (bestD);
+            const int coarse = bestK;
+            for (int k = coarse - step + 1; k <= coarse + step - 1; ++k)
+                if (k != coarse)
+                    consider (k);
+            double frac = 0.0;
+            if (best > -2.0)
+            {
+                const double cm = score (bestK - 1), cp = score (bestK + 1);
+                const double den = cm - 2.0 * best + cp;
+                if (cm > -2.5 && cp > -2.5 && den < -1.0e-12)
+                    frac = std::clamp (0.5 * (cm - cp) / den, -0.5, 0.5);
+            }
+            const double target = nominal + bestK + frac;
+            startSplice (valid (target) ? target : nominal + bestK);
         }
     }
 

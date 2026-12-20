@@ -36,7 +36,7 @@ public:
 
 private:
     [[nodiscard]] double read (int channel, double d) const noexcept;
-    [[nodiscard]] double spliceCorrelation (double dFrom, double dTo, int half) const noexcept;
+    [[nodiscard]] double spliceCorrelation (double dFrom, double dTo, int back, int fwd) const noexcept;
     void startSplice (double newDelay) noexcept;
 
     double fs = 48000.0, periodDefault = 480.0, maxPeriod = 960.0;

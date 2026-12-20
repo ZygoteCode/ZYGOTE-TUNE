@@ -1,0 +1,212 @@
+// Regression tests for the defects found by Research/Python/run_quality_benchmark.py
+// (Research/Reports/QUALITY_BENCHMARK.md): range handling, chords, DC, level, Live splices.
+#include "DSP/Core/Fft.h"
+#include "DSP/ZviaProcessor.h"
+#include "Support/TestSignals.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <memory>
+#include <vector>
+
+using namespace zygote::tune;
+using namespace zygote::test;
+
+namespace
+{
+constexpr double kFs = 48000.0;
+
+struct AnalysisStats
+{
+    double voicedShare = 0.0, outOfRangeShare = 0.0, meanConfidence = 0.0;
+};
+
+AnalysisStats analyse (const std::vector<float>& x, double minHz, double maxHz)
+{
+    PitchAnalyzer a;
+    PitchAnalyzerSettings s;
+    s.minHz = minHz;
+    s.maxHz = maxHz;
+    s.lookaheadFrames = 4;
+    a.prepare (kFs, s);
+    int n = 0, voiced = 0, oor = 0;
+    double conf = 0.0;
+    PitchFrame f;
+    for (float v : x)
+    {
+        a.pushSample (v);
+        while (a.popFrame (f))
+            if ((double) f.centreSample / kFs > 0.3)
+            {
+                ++n;
+                voiced += f.voiced ? 1 : 0;
+                oor += f.outOfRange ? 1 : 0;
+                conf += f.confidence;
+            }
+    }
+    return { (double) voiced / std::max (1, n), (double) oor / std::max (1, n), conf / std::max (1, n) };
+}
+
+std::vector<float> renderEngine (std::vector<float> x, const ZviaConfiguration& cfg, double transpose, double preserve = 1.0)
+{
+    auto z = std::make_unique<ZviaProcessor>();
+    z->prepare (kFs, 512, 1, cfg);
+    ZviaParameters p;
+    p.correction.strength = 0.0; // pure transposition: no note correction
+    p.correction.transposeCents = transpose;
+    p.correction.formantPreserve = preserve;
+    z->setParameters (p);
+    for (std::size_t pos = 0; pos < x.size(); pos += 512)
+    {
+        float* ch[1] { x.data() + pos };
+        z->process (ch, 1, (int) std::min<std::size_t> (512, x.size() - pos));
+    }
+    return x;
+}
+
+double rmsDb (const std::vector<float>& x, double t0, double t1)
+{
+    double s = 0.0;
+    const auto a = (std::size_t) (t0 * kFs), b = std::min (x.size(), (std::size_t) (t1 * kFs));
+    for (auto i = a; i < b; ++i)
+        s += (double) x[i] * x[i];
+    return 10.0 * std::log10 (s / std::max<std::size_t> (1, b - a) + 1.0e-30);
+}
+
+/** Energy between the harmonics of f0 relative to the total (60 Hz - 5 kHz), in dB. */
+double interHarmonicDb (const std::vector<float>& x, double t0, double f0)
+{
+    constexpr int n = 16384;
+    Fft fft;
+    fft.prepare (n);
+    std::vector<std::complex<double>> buf ((std::size_t) n);
+    const auto start = (std::size_t) (t0 * kFs);
+    for (int i = 0; i < n; ++i)
+    {
+        const double w = 0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / n);
+        buf[(std::size_t) i] = { start + (std::size_t) i < x.size() ? w * x[start + (std::size_t) i] : 0.0, 0.0 };
+    }
+    fft.forward (buf.data());
+    // The actual output F0 (a harmonic comb search within +-3 % of the expected value), so a small
+    // pitch error does not count as inter-harmonic energy.
+    auto ratio = [&] (double f) {
+        double harm = 0.0, total = 0.0;
+        for (int k = (int) (60.0 * n / kFs); k <= (int) (5000.0 * n / kFs); ++k)
+        {
+            const double hz = k * kFs / n, p = std::norm (buf[(std::size_t) k]);
+            total += p;
+            const double h = std::round (hz / f);
+            if (h >= 1.0 && std::abs (hz - h * f) < std::max (8.0, 0.06 * f))
+                harm += p;
+        }
+        return (total - harm) / std::max (total, 1.0e-30);
+    };
+    double best = 1.0;
+    for (double f = 0.97 * f0; f <= 1.03 * f0; f += 0.0002 * f0)
+        best = std::min (best, ratio (f));
+    return 10.0 * std::log10 (std::max (1.0e-15, best));
+}
+} // namespace
+
+TEST_CASE ("Notes above the voice range are flagged and left alone, not tracked an octave low", "[quality][range]")
+{
+    const auto x = vowel (kFs, 1.2, [] (double) { return 1300.0; });
+    const auto st = analyse (x, 65.0, 1200.0);
+    INFO ("voiced " << st.voicedShare << ", out of range " << st.outOfRangeShare);
+    CHECK (st.outOfRangeShare > 0.8);
+    CHECK (st.voicedShare < 0.1);
+    const auto y = renderEngine (x, { QualityMode::Standard, 65.0, 1200.0 }, 500.0);
+    const double ihn = interHarmonicDb (y, 0.6, 1300.0);
+    INFO ("inter-harmonic energy of the output around the untouched 1300 Hz note: " << ihn << " dB");
+    CHECK (ihn < -30.0);
+}
+
+TEST_CASE ("Notes below the voice range are not locked onto a formant harmonic", "[quality][range]")
+{
+    const auto x = vowel (kFs, 1.2, [] (double) { return 55.0; });
+    const auto wide = analyse (x, 65.0, 1200.0);
+    INFO ("voiced share with the Wide range: " << wide.voicedShare);
+    CHECK (wide.voicedShare < 0.05);
+    const auto bass = analyse (x, 40.0, 400.0);
+    INFO ("voiced share with a range that contains the note: " << bass.voicedShare);
+    CHECK (bass.voicedShare > 0.9);
+}
+
+TEST_CASE ("A two-note chord is not taken for a single voice", "[quality][polyphony]")
+{
+    const std::vector<double> amps { 1.0, 0.6, 0.45, 0.3, 0.22, 0.15, 0.1, 0.08 };
+    auto c4 = harmonicTone (kFs, 1.2, [] (double) { return 261.63; }, amps);
+    const auto e4 = harmonicTone (kFs, 1.2, [] (double) { return 329.63; }, amps);
+    for (std::size_t i = 0; i < c4.size(); ++i)
+        c4[i] = 0.5f * (c4[i] + e4[i]);
+    const auto st = analyse (c4, 65.0, 1200.0);
+    INFO ("chord: voiced " << st.voicedShare << ", mean confidence " << st.meanConfidence);
+    CHECK (st.voicedShare < 0.3);
+}
+
+TEST_CASE ("Pure digital DC is not voiced", "[quality][dc]")
+{
+    const std::vector<float> x ((std::size_t) (1.0 * kFs), 0.25f);
+    const auto st = analyse (x, 65.0, 1200.0);
+    CHECK (st.voicedShare == 0.0);
+}
+
+TEST_CASE ("A DC offset passes untouched: no buzz when the pitch goes down", "[quality][dc]")
+{
+    const auto x = vowel (kFs, 1.6, [] (double) { return 220.0; });
+    auto xdc = x;
+    for (auto& v : xdc)
+        v += 0.05f;
+    for (auto e : { ResynthesisEngine::Voice, ResynthesisEngine::Spectral, ResynthesisEngine::Hnm })
+    {
+        // The DC must come out unchanged (the defect: 0.05 in, 0.0433 out plus a buzz). Phase
+        // vocoder and HNM output may differ in phase between the two renders, so the means are
+        // compared, not the waveforms.
+        const auto y0 = renderEngine (x, { QualityMode::Standard, 65.0, 1200.0, e }, -500.0, 0.0);
+        const auto y1 = renderEngine (xdc, { QualityMode::Standard, 65.0, 1200.0, e }, -500.0, 0.0);
+        double m0 = 0.0, m1 = 0.0;
+        const auto a = (std::size_t) (0.8 * kFs), b = (std::size_t) (1.5 * kFs);
+        for (auto i = a; i < b; ++i)
+        {
+            m0 += y0[i];
+            m1 += y1[i];
+        }
+        const double dc = (m1 - m0) / (double) (b - a);
+        INFO (engineName (e) << ": output DC " << dc);
+        CHECK (std::abs (dc - 0.05) < 1.0e-3);
+        CHECK (std::abs (rmsDb (y1, 0.8, 1.5) - rmsDb (y0, 0.8, 1.5)) < 1.0); // no added buzz energy beyond the offset
+    }
+}
+
+TEST_CASE ("The output level does not depend on the shift", "[quality][level]")
+{
+    const auto x = vowel (kFs, 1.6, [] (double) { return 196.0; });
+    const double in = rmsDb (x, 0.6, 1.5);
+    for (auto e : { ResynthesisEngine::Voice, ResynthesisEngine::Spectral, ResynthesisEngine::Hnm })
+        for (double shift : { 500.0, -500.0 })
+            for (double preserve : { 1.0, 0.0 })
+            {
+                const auto y = renderEngine (x, { QualityMode::Standard, 65.0, 1200.0, e }, shift, preserve);
+                const double out = rmsDb (y, 0.6 + 0.07, 1.5 + 0.07);
+                INFO (engineName (e) << " shift " << shift << " preserve " << preserve << ": " << out - in << " dB");
+                CHECK (std::abs (out - in) < 0.8);
+            }
+}
+
+TEST_CASE ("Live splices stay aligned on low voices", "[quality][live]")
+{
+    for (double f0 : { 110.0, 147.0 })
+        for (double shift : { 100.0, 500.0 })
+        {
+            const auto x = vowel (kFs, 1.4, [f0] (double) { return f0; });
+            const double reference = interHarmonicDb (x, 0.6, f0); // the test vowel's own noise floor
+            const auto y = renderEngine (x, { QualityMode::Live, 65.0, 1200.0 }, shift);
+            const double ihn = interHarmonicDb (y, 0.6, f0 * std::exp2 (shift / 1200.0));
+            INFO (f0 << " Hz, +" << shift << " cents: inter-harmonic energy " << ihn << " dB (input " << reference << " dB)");
+            CHECK (ihn < reference + 2.0); // splices add nothing measurable
+        }
+}
+

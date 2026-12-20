@@ -2,10 +2,12 @@
 
 #include "DSP/Analysis/VoiceCalibration.h"
 #include "DSP/Core/LockFree.h"
+#include "DSP/Core/Svf.h"
 #include "DSP/Studio/StudioPlan.h"
 #include "DSP/Formants/FormantAnalyzer.h"
 #include "DSP/PitchCorrection/CorrectionPlanner.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
+#include "DSP/Resynthesis/HnmShifter.h"
 #include "DSP/Resynthesis/LiveShifter.h"
 #include "DSP/Resynthesis/PsolaShifter.h"
 #include "DSP/Resynthesis/SpectralShifter.h"
@@ -37,6 +39,7 @@ enum class ResynthesisEngine : std::uint8_t
     Auto = 0,
     Voice,      // formant-preserving PSOLA
     Spectral,   // phase-locked vocoder with true-envelope formant preservation
+    Hnm,        // harmonic-plus-noise: only the harmonic part moves, breath and consonants stay
     Count
 };
 
@@ -136,7 +139,19 @@ private:
     ShiftTrack shiftTrack;
     TimeTrack<1024, 1> engineTrack; // spectral-engine weight per frame (Auto)
     SpectralShifter spectral;
-    bool useSpectral = false;
+    HnmShifter hnm;
+    bool useSpectral = false, useHnm = false;
+
+    // Input conditioning and output integrity (docs/MATHEMATICAL_MODEL.md section 8.5):
+    // a 30 Hz high-pass for the analysis; per channel a 4th-order 3 Hz low-pass DC estimate that
+    // bypasses the shifters (they only see the AC part) and is re-added after the latency, so a
+    // DC offset is neither modulated nor turned into a buzz and the dry path stays exact; and an
+    // adaptive wet/dry energy match (+-3 dB) for the level changes of the resynthesis.
+    Svf analysisHp;
+    std::array<Svf, PsolaShifter::kMaxChannels> dcLp1 {}, dcLp2 {};
+    std::array<std::vector<double>, PsolaShifter::kMaxChannels> dcDelay;
+    int dcPos = 0;
+    double levelDry = 0.0, levelWet = 0.0, levelGain = 1.0, aLevel = 0.0, aLevelGain = 0.0;
 
     double gIn = 1.0, gOut = 1.0, mixNow = 1.0, bypassMix = 0.0;
     double gInTarget = 1.0, gOutTarget = 1.0, aGain = 0.0, bypassStep = 0.0;

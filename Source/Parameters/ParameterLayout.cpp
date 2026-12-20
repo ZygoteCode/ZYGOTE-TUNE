@@ -109,7 +109,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                      juce::AudioParameterChoiceAttributes().withAutomatable (false)));
     layout.add (std::make_unique<C> (pid (id::voice), "Voice", namesOf (kVoiceProfiles), 0,
                                      juce::AudioParameterChoiceAttributes().withAutomatable (false)));
-    layout.add (std::make_unique<C> (pid (id::engine), "Engine", juce::StringArray { "Auto (Hybrid)", "Voice (PSOLA)", "Spectral (PV)" }, 0,
+    layout.add (std::make_unique<C> (pid (id::engine), "Engine", juce::StringArray { "Auto (Hybrid)", "Voice (PSOLA)", "Spectral (PV)", "HNM (Harmonic+Noise)" }, 0,
                                      juce::AudioParameterChoiceAttributes().withAutomatable (false)));
     layout.add (std::make_unique<C> (pid (id::key), "Key", keys, 0));
     layout.add (std::make_unique<C> (pid (id::scale), "Scale", scaleNames, 0));
@@ -292,7 +292,7 @@ tune::ZviaConfiguration ParameterReader::configuration() const noexcept
 {
     tune::ZviaConfiguration c;
     c.quality = (tune::QualityMode) juce::jlimit (0, 3, juce::roundToInt (quality->load()));
-    c.engine = (tune::ResynthesisEngine) juce::jlimit (0, 2, juce::roundToInt (engineChoice->load()));
+    c.engine = (tune::ResynthesisEngine) juce::jlimit (0, 3, juce::roundToInt (engineChoice->load()));
     const auto& v = kVoiceProfiles[(std::size_t) juce::jlimit (0, (int) kVoiceProfiles.size() - 1, juce::roundToInt (voice->load()))];
     c.minHz = v.minHz;
     c.maxHz = v.maxHz;

@@ -137,20 +137,96 @@ double PitchAnalyzer::magnitudeAt (double hz) const noexcept
     return magnitude[(std::size_t) i] + fr * (magnitude[(std::size_t) i + 1] - magnitude[(std::size_t) i]);
 }
 
-double PitchAnalyzer::spectralEvidence (double hz) const noexcept
+double PitchAnalyzer::spectralEvidence (double hz, double* interHarmonic) const noexcept
 {
     const double fTop = std::min (5000.0, 0.45 * analysisRate);
     const int harmonics = std::min (25, (int) std::floor (fTop / hz));
+    if (interHarmonic != nullptr)
+        *interHarmonic = 1.0;
     if (harmonics < 1 || magnitudeMean <= 1.0e-12)
         return 0.0;
-    double s = 0.0, w = 0.0;
+    double s = 0.0, w = 0.0, onH = 0.0, offH = 0.0;
     for (int h = 1; h <= harmonics; ++h)
     {
         const double wh = 1.0 / std::sqrt ((double) h);
-        s += wh * (magnitudeAt (h * hz) - magnitudeAt ((h - 0.5) * hz));
+        const double a = magnitudeAt (h * hz), b = magnitudeAt ((h - 0.5) * hz);
+        s += wh * (a - b);
         w += wh;
+        onH += wh * a;
+        offH += wh * b;
     }
+    if (interHarmonic != nullptr)
+        *interHarmonic = onH > 1.0e-12 ? offH / onH : 1.0;
     return s / (w * magnitudeMean);
+}
+
+bool PitchAnalyzer::chordPattern (double hz) const noexcept
+{
+    // Two notes a third or a sixth apart (4:5, 5:6, 3:5) form a periodic signal at their common
+    // subharmonic, an F0 whose fundamental is missing and whose upper harmonics are sparse
+    // (only the multiples of 4 and 5, ...). A voice, even high-passed, fills h3..h8; a sine has
+    // its fundamental. Judged on the first 8 harmonics (peak within +-1 analysis bin).
+    const double fTop = std::min (5000.0, 0.45 * analysisRate);
+    const int harmonics = std::min (8, (int) std::floor (fTop / hz));
+    if (harmonics < 6)
+        return false;
+    const double binHz = analysisRate / specFft.size();
+    std::array<double, 8> a {};
+    double aMax = 0.0;
+    for (int h = 1; h <= harmonics; ++h)
+    {
+        double m = 0.0;
+        for (double d : { -1.0, 0.0, 1.0 })
+            m = std::max (m, magnitudeAt (h * hz + d * binHz));
+        a[(std::size_t) h - 1] = m;
+        aMax = std::max (aMax, m);
+    }
+    if (aMax <= 1.0e-12 || a[0] >= 0.25 * aMax)
+        return false;
+    int present = 0;
+    for (int h = 3; h <= harmonics; ++h)
+        present += a[(std::size_t) h - 1] >= 0.25 * aMax ? 1 : 0;
+    return (double) present / (harmonics - 2) < 0.6;
+}
+
+bool PitchAnalyzer::secondVoice (double hz) const noexcept
+{
+    // Another harmonic series next to the chosen one (a chord whose upper or lower note was
+    // chosen): strong spectral peaks away from every harmonic of hz. Only where the analysis
+    // spectrum leaves room between the harmonics' main lobes (hz >= 2.2 x the range minimum);
+    // two peaks at >= 0.5, or one at >= 0.8, of the strongest harmonic (compressed magnitudes,
+    // so -6 dB / -2 dB in amplitude) - breath noise and quiet bleed stay below that.
+    if (hz < 2.2 * settings.minHz)
+        return false;
+    const int ns = specFft.size();
+    const double binHz = analysisRate / ns;
+    const double exclusion = 0.88 * settings.minHz; // Hann main-lobe half-width of specLen, +10 %
+    const int loBin = std::max (2, (int) std::lround (80.0 / binHz));
+    const int hiBin = std::min (ns / 2 - 2, (int) std::lround (std::min (5000.0, 0.45 * analysisRate) / binHz));
+    double harmonicMax = 0.0;
+    for (int k = loBin; k <= hiBin; ++k)
+    {
+        const double f = k * binHz, h = std::round (f / hz);
+        if (h >= 1.0 && std::abs (f - h * hz) <= exclusion)
+            harmonicMax = std::max (harmonicMax, magnitude[(std::size_t) k]);
+    }
+    if (harmonicMax <= 1.0e-12)
+        return false;
+    int strong = 0;
+    double strongest = 0.0;
+    for (int k = loBin; k <= hiBin; ++k)
+    {
+        const double f = k * binHz, h = std::round (f / hz);
+        if (h >= 1.0 && std::abs (f - h * hz) <= exclusion)
+            continue;
+        const double m = magnitude[(std::size_t) k];
+        if (m > magnitude[(std::size_t) k - 1] && m >= magnitude[(std::size_t) k + 1] && m >= 0.5 * harmonicMax)
+        {
+            ++strong;
+            strongest = std::max (strongest, m);
+        }
+    }
+    return strong >= 2 || strongest >= 0.8 * harmonicMax;
 }
 
 double PitchAnalyzer::transitionCost (double fromHz, double toHz) noexcept
@@ -178,7 +254,8 @@ void PitchAnalyzer::addCandidate (Frame& f, double tau, bool fromDip) noexcept
     c.hz = analysisRate / tau;
     c.cmndf = interpolate (cmndf, tau);
     c.nccf = interpolate (nccf, tau);
-    c.spectral = spectralEvidence (c.hz);
+    c.spectral = spectralEvidence (c.hz, &c.ihr);
+    c.chordLike = chordPattern (c.hz) || secondVoice (c.hz);
     c.fromDip = fromDip;
 }
 
@@ -260,6 +337,29 @@ void PitchAnalyzer::analyse() noexcept
         }
     }
     f.periodicity = clamp01 (1.0 - minCmndf);
+
+    // Notes above the range: a periodic signal whose period is shorter than tauMin has its first
+    // deep dip below tauMin and only subharmonic dips inside the range, where it would be tracked
+    // an octave low. Such a frame is flagged and left uncorrected (it cannot be shifted right).
+    {
+        const int lo = std::max (2, tauMin / 2);
+        double best = 1.0;
+        int arg = -1;
+        for (int tau = lo; tau < tauMin; ++tau)
+        {
+            const double v = cmndf[(std::size_t) tau];
+            if (v < best && v < cmndf[(std::size_t) tau - 1] && v <= cmndf[(std::size_t) tau + 1])
+            {
+                best = v;
+                arg = tau;
+            }
+        }
+        if (arg > 0 && best < kDipThreshold && best <= minCmndf + 0.03)
+        {
+            const double t = refine (cmndf, arg);
+            f.aboveRange = spectralEvidence (analysisRate / t) >= spectralEvidence (analysisRate / (2.0 * t));
+        }
+    }
     if (f.periodicity > 0.6)
     {
         const double a = onePoleCoefficient (2.0, 1.0 / hopSeconds);
@@ -270,7 +370,7 @@ void PitchAnalyzer::analyse() noexcept
         floorDb = std::min (floorDb, voicedLevelDb - 25.0);
     floorDb = std::clamp (floorDb, -110.0, -20.0);
     f.voicing = smoothstep (f.periodicity, 0.35, 0.75) * smoothstep (f.levelDb - floorDb, 6.0, 15.0)
-                * smoothstep (f.levelDb, -75.0, -60.0);
+                * smoothstep (f.levelDb, -75.0, -60.0) * (f.aboveRange ? 0.0 : 1.0);
 
     // 6. candidates. A periodic signal has equally deep dips (and equally high correlation peaks) at
     //    every multiple of its period, so ranking by depth alone can drop the true period: the
@@ -427,7 +527,23 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
     out.candidates = f.count;
 
     const bool hasCandidate = chosen >= 0 && chosen < f.count;
-    bool voiced = lastVoiced ? f.voicing > 0.3 : f.voicing > 0.55;
+    // Implausible decisions: energy between the harmonics of the chosen F0 as strong as on them
+    // (a note below the range locked onto a formant harmonic, a chord, dense noise). Measured only
+    // where the analysis spectrum resolves half-harmonic spacing (F0 >= 2 x the range minimum).
+    double voicing = f.voicing;
+    if (hasCandidate)
+    {
+        const auto& c = f.c[(std::size_t) chosen];
+        out.interHarmonic = c.ihr;
+        if (c.hz >= 2.0 * settings.minHz)
+            voicing *= 1.0 - smoothstep (c.ihr, 0.65, 0.9);
+        if (c.chordLike)
+            voicing *= 0.15; // an interval, not one voice: left uncorrected
+        out.polyphonic = c.chordLike;
+    }
+    out.voicing = voicing;
+    out.outOfRange = f.aboveRange;
+    bool voiced = lastVoiced ? voicing > 0.3 : voicing > 0.55;
     voiced = voiced && hasCandidate;
     lastVoiced = voiced;
 
@@ -443,7 +559,7 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
         if (voiced)
         {
             out.f0Hz = c.hz;
-            out.confidence = clamp01 (f.voicing * clamp01 (1.0 - c.emission) * (0.5 + 0.5 * agree / 3.0));
+            out.confidence = clamp01 (voicing * clamp01 (1.0 - c.emission) * (0.5 + 0.5 * agree / 3.0));
         }
     }
     out.voiced = voiced;

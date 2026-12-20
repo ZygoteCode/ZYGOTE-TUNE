@@ -9,6 +9,7 @@ add_library(zygote_tune_dsp STATIC
     Resynthesis/PsolaShifter.cpp
     Resynthesis/LiveShifter.cpp
     Resynthesis/SpectralShifter.cpp
+    Resynthesis/HnmShifter.cpp
     HarmonicContext/KeyDetector.cpp
     PitchCorrection/CorrectionPlanner.cpp
     Formants/FormantAnalyzer.cpp

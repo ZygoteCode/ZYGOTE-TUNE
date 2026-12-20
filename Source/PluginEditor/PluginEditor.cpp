@@ -125,7 +125,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     addKnob (ioKnobs, ioPage, pid::inputGain, "Input", col::textSecondary, "Input gain");
     addKnob (ioKnobs, ioPage, pid::outputGain, "Output", col::textSecondary, "Output gain");
     addKnob (ioKnobs, ioPage, pid::mix, "Mix", col::textSecondary, "Latency-aligned dry/wet mix");
-    engineBox = &addCombo (pid::engine, "Resynthesis engine. Auto: the voice engine (PSOLA) on clean singing and the phase-locked spectral engine on breathy, noisy, bleeding or polyphonic passages, crossfaded frame by frame. Live quality always uses the low-latency engine. Changing it re-prepares the engine.", &ioPage);
+    engineBox = &addCombo (pid::engine, "Resynthesis engine. Auto: the voice engine (PSOLA) on clean singing and the phase-locked spectral engine on breathy, noisy, bleeding or polyphonic passages, crossfaded frame by frame. HNM: harmonic-plus-noise resynthesis that moves only the harmonics (breath and consonants stay untouched; ~10 ms more latency). Live quality always uses the low-latency engine. Changing it re-prepares the engine.", &ioPage);
 
     tabs.addTab ("EXPRESSION", col::panel, &expressionPage, false);
     tabs.addTab ("HUMANIZE", col::panel, &humanizePage, false);

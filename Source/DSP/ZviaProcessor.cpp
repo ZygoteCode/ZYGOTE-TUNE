@@ -31,6 +31,7 @@ const char* engineName (ResynthesisEngine e) noexcept
         case ResynthesisEngine::Auto:     return "Auto";
         case ResynthesisEngine::Voice:    return "Voice";
         case ResynthesisEngine::Spectral: return "Spectral";
+        case ResynthesisEngine::Hnm:      return "HNM";
         case ResynthesisEngine::Count:    break;
     }
     return "Auto";
@@ -91,11 +92,24 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     if (config.quality != QualityMode::Live)
         wanted = std::max (psolaMin, analyzer.getAnalysisDelaySamples() + plannerLookahead * hopIn + (int) std::ceil (1.1 * t0Max) + hopIn);
     useLive = config.quality == QualityMode::Live;
-    useSpectral = ! useLive && config.engine != ResynthesisEngine::Voice;
+    useSpectral = ! useLive && (config.engine == ResynthesisEngine::Auto || config.engine == ResynthesisEngine::Spectral);
+    useHnm = ! useLive && config.engine == ResynthesisEngine::Hnm;
     if (useSpectral)
         wanted = std::max (wanted, SpectralShifter::minimumLatency (fs, config.minHz));
+    if (useHnm) // the F0 track must already cover the far edge of every HNM analysis window
+        wanted = std::max (wanted, analyzer.getAnalysisDelaySamples() + plannerLookahead * hopIn + HnmShifter::minimumLatency (fs, config.minHz));
     psola.prepare (fs, channels, config.minHz, config.maxHz, wanted);
     int aligned = psola.getLatencySamples();
+    if (useHnm)
+    {
+        hnm.prepare (fs, channels, config.minHz, config.maxHz, aligned);
+        if (hnm.getLatencySamples() != aligned)
+        {
+            aligned = std::max (aligned, hnm.getLatencySamples());
+            psola.prepare (fs, channels, config.minHz, config.maxHz, aligned);
+            hnm.prepare (fs, channels, config.minHz, config.maxHz, aligned);
+        }
+    }
     if (useSpectral)
     {
         spectral.prepare (fs, channels, config.minHz, config.maxHz, aligned);
@@ -108,6 +122,15 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     }
     live.prepare (fs, channels, config.minHz, config.maxHz);
     latency = useLive ? live.getLatencySamples() : aligned;
+    analysisHp.setParameters (30.0, 0.7071, fs);
+    for (int c = 0; c < PsolaShifter::kMaxChannels; ++c)
+    {
+        dcLp1[(std::size_t) c].setParameters (3.0, 0.5412, fs);
+        dcLp2[(std::size_t) c].setParameters (3.0, 1.3066, fs);
+        dcDelay[(std::size_t) c].assign ((std::size_t) latency + 1, 0.0);
+    }
+    aLevel = onePoleCoefficient (0.2, fs);
+    aLevelGain = onePoleCoefficient (0.05, fs);
 
     formants.prepare (fs);
     aGain = onePoleCoefficient (kGainTauS, fs);
@@ -126,9 +149,21 @@ void ZviaProcessor::reset() noexcept
     formants.reset();
     f0Track.reset ({ 0.0, 0.0 });
     shiftTrack.reset ({ 0.0, 1.0, 0.0 });
+    analysisHp.reset();
+    for (int c = 0; c < PsolaShifter::kMaxChannels; ++c)
+    {
+        dcLp1[(std::size_t) c].reset();
+        dcLp2[(std::size_t) c].reset();
+        std::fill (dcDelay[(std::size_t) c].begin(), dcDelay[(std::size_t) c].end(), 0.0);
+    }
+    dcPos = 0;
+    levelDry = levelWet = 0.0;
+    levelGain = 1.0;
     engineTrack.reset ({ config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
     if (useSpectral)
         spectral.reset();
+    if (useHnm)
+        hnm.reset();
     planner.setSettings (params.correction);
     gIn = gInTarget;
     gOut = gOutTarget;
@@ -186,7 +221,8 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
     const bool capturing = captureOn.load (std::memory_order_relaxed);
 
     const double bypassTarget = params.bypass ? 1.0 : 0.0;
-    double in[PsolaShifter::kMaxChannels] {}, wetOut[PsolaShifter::kMaxChannels] {};
+    double in[PsolaShifter::kMaxChannels] {}, ac[PsolaShifter::kMaxChannels] {}, dcOut[PsolaShifter::kMaxChannels] {},
+        wetOut[PsolaShifter::kMaxChannels] {};
     PitchFrame frame;
     CorrectionFrame planned;
 
@@ -200,17 +236,27 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         else if (bypassMix > bypassTarget)
             bypassMix = std::max (bypassTarget, bypassMix - bypassStep);
 
-        double mono = 0.0;
+        double mono = 0.0, monoAc = 0.0;
+        const int dcSize = (int) dcDelay[0].size();
+        const int dcRead = (dcPos + 1) % dcSize;
         for (int c = 0; c < C; ++c)
         {
             in[c] = sanitise ((double) io[c][n]) * gIn;
+            const double dc = dcLp2[(std::size_t) c].process (dcLp1[(std::size_t) c].process (in[c]).lp).lp;
+            auto& ring = dcDelay[(std::size_t) c];
+            ring[(std::size_t) dcPos] = dc;
+            dcOut[c] = ring[(std::size_t) dcRead]; // DC estimate of the sample now leaving the latency
+            ac[c] = in[c] - dc;
             mono += in[c];
+            monoAc += ac[c];
             sumIn += in[c] * in[c];
         }
+        dcPos = dcRead;
         mono /= C;
+        monoAc /= C;
 
         // Analysis and planning (frame rate).
-        analyzer.pushSample (mono);
+        analyzer.pushSample (analysisHp.process (mono).hp);
         while (analyzer.popFrame (frame))
         {
             f0Track.push ((double) frame.centreSample, { frame.voiced ? frame.f0Hz : 0.0, frame.voicing });
@@ -241,30 +287,51 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             const auto& sh = shiftTrack.latest();
             const auto& f0 = f0Track.latest();
             const bool voiced = f0[0] > 0.0 && f0[1] >= 0.5;
-            live.process (in, wetOut, centsToRatio (std::clamp (sh[0], -2400.0, 2400.0)), voiced ? fs / f0[0] : 0.0, voiced);
+            live.process (ac, wetOut, centsToRatio (std::clamp (sh[0], -2400.0, 2400.0)), voiced ? fs / f0[0] : 0.0, voiced);
         }
         else
         {
             const double tOut = (double) (sampleIndex - latency);
-            if (config.engine != ResynthesisEngine::Spectral)
-                psola.process (in, mono, wetOut, f0Track, shiftTrack);
+            if (useHnm)
+                hnm.process (ac, monoAc, wetOut, f0Track, shiftTrack);
+            else if (config.engine != ResynthesisEngine::Spectral)
+                psola.process (ac, monoAc, wetOut, f0Track, shiftTrack);
             if (useSpectral)
             {
                 double specOut[PsolaShifter::kMaxChannels] {};
-                spectral.process (in, mono, specOut, f0Track, shiftTrack);
+                spectral.process (ac, monoAc, specOut, f0Track, shiftTrack);
                 const double w = config.engine == ResynthesisEngine::Spectral ? 1.0 : clamp01 (engineTrack.at (tOut)[0]);
                 for (int c = 0; c < C; ++c)
                     wetOut[c] += w * (specOut[c] - wetOut[c]);
             }
             wet = clamp01 (shiftTrack.at (tOut)[2]);
         }
+        // Output integrity: wet/dry energy match on the AC parts (voiced frames only), then the
+        // delayed DC estimate goes back into both paths.
+        double dryAc[PsolaShifter::kMaxChannels] {};
+        double eDry = 0.0, eWet = 0.0;
+        for (int c = 0; c < C; ++c)
+        {
+            dryAc[c] = useLive ? live.delayedInput (c)
+                       : useHnm ? hnm.delayedInput (c)
+                       : config.engine == ResynthesisEngine::Spectral ? spectral.delayedInput (c)
+                                                                      : psola.delayedInput (c);
+            eDry += dryAc[c] * dryAc[c];
+            eWet += wetOut[c] * wetOut[c];
+        }
+        if (wet > 0.5)
+        {
+            levelDry = eDry + aLevel * (levelDry - eDry);
+            levelWet = eWet + aLevel * (levelWet - eWet);
+        }
+        const double gainTarget = std::clamp (std::sqrt ((levelDry + 1.0e-12) / (levelWet + 1.0e-12)), 0.708, 1.413);
+        levelGain = gainTarget + aLevelGain * (levelGain - gainTarget);
+
         double dryMono = 0.0, tunedMono = 0.0;
         for (int c = 0; c < C; ++c)
         {
-            const double dry = useLive ? live.delayedInput (c)
-                               : config.engine == ResynthesisEngine::Spectral ? spectral.delayedInput (c)
-                                                                              : psola.delayedInput (c);
-            const double tuned = dry + wet * (wetOut[c] - dry);
+            const double dry = dryAc[c] + dcOut[c];
+            const double tuned = dry + wet * (wetOut[c] * levelGain + dcOut[c] - dry);
             dryMono += dry;
             tunedMono += tuned;
             double y = gOut * (dry + mixNow * (tuned - dry));

@@ -68,7 +68,7 @@ Render render (ResynthesisEngine engine, double noiseRms)
 
 TEST_CASE ("Every resynthesis engine tunes a detuned vowel end to end", "[zvia][hybrid]")
 {
-    for (auto e : { ResynthesisEngine::Auto, ResynthesisEngine::Voice, ResynthesisEngine::Spectral })
+    for (auto e : { ResynthesisEngine::Auto, ResynthesisEngine::Voice, ResynthesisEngine::Spectral, ResynthesisEngine::Hnm })
     {
         const auto r = render (e, 0.0);
         INFO (engineName (e) << ": median " << r.medianHz << " Hz, latency " << r.latency);
@@ -100,6 +100,9 @@ TEST_CASE ("Engines that use the spectral path share one latency of at least one
         CHECK (autoMode->getLatencySamples() >= SpectralShifter::minimumLatency (kFs, minHz));
         CHECK (autoMode->getLatencySamples() == spectral->getLatencySamples());
         CHECK (voice->getLatencySamples() <= autoMode->getLatencySamples());
+        auto harmonic = std::make_unique<ZviaProcessor>();
+        harmonic->prepare (kFs, 256, 2, { QualityMode::Standard, minHz, 1100.0, ResynthesisEngine::Hnm });
+        CHECK (harmonic->getLatencySamples() >= HnmShifter::minimumLatency (kFs, minHz));
     }
     auto live = std::make_unique<ZviaProcessor>();
     live->prepare (kFs, 256, 2, { QualityMode::Live, 70.0, 1100.0, ResynthesisEngine::Auto });

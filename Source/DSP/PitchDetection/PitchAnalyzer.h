@@ -26,6 +26,9 @@ struct PitchFrame
     double nccfHz = 0.0;
     double spectralHz = 0.0;
     int candidates = 0;
+    bool outOfRange = false;     // a periodic note above the voice range (left uncorrected)
+    double interHarmonic = 0.0;  // inter-harmonic / harmonic magnitude ratio of the decision
+    bool polyphonic = false;     // the decision looks like two notes (missing fundamental, sparse harmonics)
 };
 
 struct PitchAnalyzerSettings
@@ -77,8 +80,9 @@ public:
 private:
     struct Candidate
     {
-        double hz = 0.0, tau = 0.0, cmndf = 1.0, nccf = 0.0, spectral = 0.0, emission = 1.0;
+        double hz = 0.0, tau = 0.0, cmndf = 1.0, nccf = 0.0, spectral = 0.0, emission = 1.0, ihr = 0.0;
         bool fromDip = false;
+        bool chordLike = false; // missing fundamental with a sparse harmonic pattern (an interval)
     };
 
     struct Frame
@@ -91,12 +95,15 @@ private:
         long long centre = 0;
         double voicing = 0.0, periodicity = 0.0, levelDb = kFloorDb;
         double yinHz = 0.0, nccfHz = 0.0, spectralHz = 0.0;
+        bool aboveRange = false;
     };
 
     void analyse() noexcept;
     void addCandidate (Frame& f, double tau, bool fromDip) noexcept;
     [[nodiscard]] double interpolate (const std::vector<double>& v, double tau) const noexcept;
-    [[nodiscard]] double spectralEvidence (double hz) const noexcept;
+    [[nodiscard]] double spectralEvidence (double hz, double* interHarmonic = nullptr) const noexcept;
+    [[nodiscard]] bool chordPattern (double hz) const noexcept;
+    [[nodiscard]] bool secondVoice (double hz) const noexcept;
     [[nodiscard]] double magnitudeAt (double hz) const noexcept;
     [[nodiscard]] static double transitionCost (double fromHz, double toHz) noexcept;
     void emit (const Frame& f, int chosen) noexcept;
