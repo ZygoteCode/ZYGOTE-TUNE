@@ -465,6 +465,9 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     out.voiceState = f.voiceState;
     out.h1h2Db = f.h1h2Db;
     out.hnrDb = f.hnrDb;
+    out.polyphonic = f.polyphonic;
+    out.ensemble = f.ensemble;
+    out.notes = f.notes;
     keyDetector.decay (dt);
 
     // Melisma ends when fewer than 2 note changes happened in the last 800 ms.
@@ -499,7 +502,9 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
         // Hybrid resynthesis: the period-based engine needs a reliable, periodic pitch; uncertain
         // frames (breath, noise, bleed, polyphony) go to the spectral engine.
         const double reliability = std::min (f.confidence, f.periodicity);
-        const double wTarget = 1.0 - smoothstep (reliability, 0.45, 0.75);
+        // A unison ensemble (choir, doubled takes) goes to the spectral engine, which moves every
+        // partial of every voice coherently; its centre pitch is still corrected.
+        const double wTarget = f.ensemble ? 1.0 : 1.0 - smoothstep (reliability, 0.45, 0.75);
         engineW = wTarget + std::exp (-dt / 0.015) * (engineW - wTarget);
     }
 

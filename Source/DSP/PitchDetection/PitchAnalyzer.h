@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/Fft.h"
+#include "DSP/PitchDetection/PolyphonyAnalyzer.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/Svf.h"
 
@@ -40,6 +41,8 @@ struct PitchFrame
     double interHarmonic = 0.0;  // inter-harmonic / harmonic magnitude ratio of the decision
     bool polyphonic = false;     // the decision looks like two notes (missing fundamental, sparse harmonics)
     VoiceState voiceState = VoiceState::Unvoiced;
+    bool ensemble = false;       // unison ensemble (choir, doubled takes): one note, several voices
+    int notes = 1;               // notes found by the multi-F0 analysis (long window)
     double h1h2Db = 0.0;         // level of the fundamental minus the second harmonic
     double hnrDb = 0.0;          // harmonics-to-noise ratio from the periodicity, 10 log10(r / (1 - r))
 };
@@ -50,6 +53,9 @@ struct PitchAnalyzerSettings
     double maxHz = 1100.0;
     int lookaheadFrames = 0;     // fixed-lag decoding depth, 0 = causal decisions
     double hopSeconds = 0.0025;
+    /** Robustness rules (research ablations; all on in the plug-in): 1 out-of-range, 2 inter-harmonic,
+        4 missing-fundamental interval patterns, 8 multi-F0 polyphony, 16 second harmonic series. */
+    int checks = 0xF; // 16 (second harmonic series) is off: it fired on reverb tails of real singing
 };
 
 /** ZVIA Multi-Estimator Pitch Consensus (docs/MATHEMATICAL_MODEL.md section 2).
@@ -85,6 +91,8 @@ public:
 
     /** Samples between the newest input sample and the centre of the frame decided at that time. */
     [[nodiscard]] int getAnalysisDelaySamples() const noexcept;
+    /** Latest multi-F0 / ensemble analysis (diagnostics). */
+    [[nodiscard]] const PolyphonyAnalyzer::Result& getPolyphony() const noexcept { return poly.result(); }
     [[nodiscard]] int getHopInputSamples() const noexcept { return hop * decimation; }
     [[nodiscard]] double getAnalysisRate() const noexcept { return analysisRate; }
     [[nodiscard]] int getDecimationFactor() const noexcept { return decimation; }
@@ -95,7 +103,8 @@ private:
     {
         double hz = 0.0, tau = 0.0, cmndf = 1.0, nccf = 0.0, spectral = 0.0, emission = 1.0, ihr = 0.0;
         bool fromDip = false;
-        bool chordLike = false; // missing fundamental with a sparse harmonic pattern (an interval)
+        bool chordLike = false;   // missing fundamental with a sparse harmonic pattern (an interval)
+        bool secondSeries = false; // a second strong harmonic series beside this F0
         double h1h2 = 0.0;      // dB, from the compressed spectrum of the candidate's own frame
     };
 
@@ -110,6 +119,9 @@ private:
         double voicing = 0.0, periodicity = 0.0, levelDb = kFloorDb;
         double yinHz = 0.0, nccfHz = 0.0, spectralHz = 0.0;
         bool aboveRange = false;
+        bool polyphonic = false, ensemble = false; // multi-F0 analysis (latest long window)
+        int notes = 1;
+        double polyMainHz = 0.0;                    // dominant F0 of the long window
     };
 
     void analyse() noexcept;
@@ -149,6 +161,10 @@ private:
     bool voicedLevelValid = false;
     bool lastVoiced = false;
     double lastVoicedHz = 0.0;
+    PolyphonyAnalyzer poly;
+    int polyCounter = 0;
+    int intervalRun = 0;
+    bool intervalState = false;
 };
 
 } // namespace zygote::tune

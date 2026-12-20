@@ -21,7 +21,7 @@ constexpr double kFs = 48000.0;
 
 struct AnalysisStats
 {
-    double voicedShare = 0.0, outOfRangeShare = 0.0, meanConfidence = 0.0;
+    double voicedShare = 0.0, outOfRangeShare = 0.0, meanConfidence = 0.0, ensembleShare = 0.0, polyShare = 0.0;
 };
 
 AnalysisStats analyse (const std::vector<float>& x, double minHz, double maxHz)
@@ -32,7 +32,7 @@ AnalysisStats analyse (const std::vector<float>& x, double minHz, double maxHz)
     s.maxHz = maxHz;
     s.lookaheadFrames = 4;
     a.prepare (kFs, s);
-    int n = 0, voiced = 0, oor = 0;
+    int n = 0, voiced = 0, oor = 0, ens = 0, poly = 0;
     double conf = 0.0;
     PitchFrame f;
     for (float v : x)
@@ -44,10 +44,13 @@ AnalysisStats analyse (const std::vector<float>& x, double minHz, double maxHz)
                 ++n;
                 voiced += f.voiced ? 1 : 0;
                 oor += f.outOfRange ? 1 : 0;
+                ens += f.ensemble ? 1 : 0;
+                poly += f.polyphonic ? 1 : 0;
                 conf += f.confidence;
             }
     }
-    return { (double) voiced / std::max (1, n), (double) oor / std::max (1, n), conf / std::max (1, n) };
+    return { (double) voiced / std::max (1, n), (double) oor / std::max (1, n), conf / std::max (1, n),
+             (double) ens / std::max (1, n), (double) poly / std::max (1, n) };
 }
 
 std::vector<float> renderEngine (std::vector<float> x, const ZviaConfiguration& cfg, double transpose, double preserve = 1.0)
@@ -361,3 +364,102 @@ TEST_CASE ("The safety limiter catches true (inter-sample) peaks", "[quality][li
     CHECK (out <= -1.0 + 0.05);
     CHECK (out > -1.6); // not over-limited
 }
+
+namespace
+{
+std::vector<float> mixTones (const std::vector<double>& hz, double seconds)
+{
+    const std::vector<double> amps { 1.0, 0.6, 0.45, 0.3, 0.22, 0.15, 0.1, 0.08 };
+    std::vector<float> out ((std::size_t) (seconds * kFs), 0.0f);
+    for (double f : hz)
+    {
+        const auto t = harmonicTone (kFs, seconds, [f] (double) { return f; }, amps);
+        for (std::size_t i = 0; i < out.size(); ++i)
+            out[i] += t[i] / (float) hz.size();
+    }
+    return out;
+}
+
+/** Unison ensemble: voices on one note, detuned, each with its own vibrato rate, depth and phase. */
+std::vector<float> choir (double hz, int voices, double seconds)
+{
+    std::vector<float> out ((std::size_t) (seconds * kFs), 0.0f);
+    for (int v = 0; v < voices; ++v)
+    {
+        const double detune = -18.0 + 36.0 * v / std::max (1, voices - 1);
+        const double rate = 4.8 + 0.37 * v, depth = 12.0 + 3.0 * (v % 3), phase = 1.7 * v;
+        const auto x = vowel (kFs, seconds, [=] (double t) { return hz * std::exp2 ((detune + depth * std::sin (kTwoPi * rate * t + phase)) / 1200.0); });
+        for (std::size_t i = 0; i < out.size(); ++i)
+            out[i] += x[i] / (float) voices;
+    }
+    return out;
+}
+} // namespace
+
+TEST_CASE ("Dense chords are recognised and left uncorrected", "[quality][polyphony][multif0]")
+{
+    const std::vector<std::vector<double>> chords {
+        { 261.63, 329.63, 392.0 },          // C major
+        { 220.0, 261.63, 329.63 },          // A minor
+        { 261.63, 329.63, 392.0, 466.16 },  // C7
+        { 196.0, 246.94, 293.66, 349.23 },  // G7
+    };
+    for (const auto& c : chords)
+    {
+        const auto st = analyse (mixTones (c, 1.4), 65.0, 1200.0);
+        INFO (c.size() << "-note chord from " << c[0] << " Hz: voiced " << st.voicedShare << ", polyphonic " << st.polyShare);
+        CHECK (st.voicedShare < 0.3);
+    }
+    // a choir singing a chord (three voices per note)
+    auto satb = choir (196.0, 3, 1.4);
+    for (double hz : { 246.94, 293.66 })
+    {
+        const auto part = choir (hz, 3, 1.4);
+        for (std::size_t i = 0; i < satb.size(); ++i)
+            satb[i] = satb[i] + part[i];
+    }
+    // A detuned choir singing a chord confuses the frame's own pitch tracking, and chord evidence
+    // must agree with it (that agreement keeps solo voices free of false chords: zero loss of voicing
+    // recall on vocadito): the chord is recognised on part of the frames only.
+    const auto st = analyse (satb, 65.0, 1200.0);
+    INFO ("choir chord: voiced " << st.voicedShare << ", polyphonic " << st.polyShare);
+    CHECK (st.polyShare > 0.35);
+    CHECK (st.voicedShare < 0.4);
+}
+
+TEST_CASE ("A unison choir is recognised as an ensemble and still corrected", "[quality][polyphony][ensemble]")
+{
+    const auto st = analyse (choir (220.0, 6, 2.0), 65.0, 1200.0);
+    INFO ("unison choir: voiced " << st.voicedShare << ", ensemble " << st.ensembleShare << ", polyphonic " << st.polyShare);
+    CHECK (st.voicedShare > 0.8);
+    CHECK (st.ensembleShare > 0.5);
+    CHECK (st.polyShare < 0.05);
+}
+
+TEST_CASE ("Single voices are neither chords nor ensembles", "[quality][polyphony][ensemble]")
+{
+    struct Case
+    {
+        const char* name;
+        std::vector<float> x;
+    };
+    std::vector<Case> cases;
+    cases.push_back ({ "steady vowel", vowel (kFs, 2.0, [] (double) { return 220.0; }) });
+    cases.push_back ({ "vibrato +-50 cents", vowel (kFs, 2.0, [] (double t) { return 220.0 * std::exp2 (50.0 * std::sin (kTwoPi * 5.5 * t) / 1200.0); }) });
+    cases.push_back ({ "low male vowel", vowel (kFs, 2.0, [] (double) { return 110.0; }) });
+    cases.push_back ({ "high vowel", vowel (kFs, 2.0, [] (double) { return 660.0; }) });
+    auto breathy = vowel (kFs, 2.0, [] (double) { return 220.0; });
+    addNoise (breathy, 0.3, 5);
+    cases.push_back ({ "breathy vowel", breathy });
+    cases.push_back ({ "glide", vowel (kFs, 2.0, [] (double t) { return 196.0 * std::exp2 (std::min (1.0, t / 1.5)); }) });
+    for (const auto& c : cases)
+    {
+        const auto st = analyse (c.x, 65.0, 1200.0);
+        INFO (c.name << ": voiced " << st.voicedShare << ", ensemble " << st.ensembleShare << ", polyphonic " << st.polyShare);
+        CHECK (st.polyShare < 0.02);
+        CHECK (st.ensembleShare < 0.1);
+        CHECK (st.voicedShare > 0.9);
+    }
+}
+
+

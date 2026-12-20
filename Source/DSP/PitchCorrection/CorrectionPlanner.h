@@ -184,6 +184,8 @@ struct CorrectionFrame
     double engineWeight = 0.0;         // hybrid resynthesis: 0 voice engine, 1 spectral engine
     VoiceState voiceState = VoiceState::Unvoiced;
     double h1h2Db = 0.0, hnrDb = 0.0;
+    bool polyphonic = false, ensemble = false;
+    int notes = 1;
 };
 
 /** ZYGOTE Adaptive Pitch Trajectory Engine (docs/MATHEMATICAL_MODEL.md section 5).

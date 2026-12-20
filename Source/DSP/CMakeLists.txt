@@ -6,6 +6,7 @@ add_library(zygote_tune_dsp STATIC
     Core/DspInfo.cpp
     Core/Fft.cpp
     PitchDetection/PitchAnalyzer.cpp
+    PitchDetection/PolyphonyAnalyzer.cpp
     Resynthesis/PsolaShifter.cpp
     Resynthesis/LiveShifter.cpp
     Resynthesis/SpectralShifter.cpp

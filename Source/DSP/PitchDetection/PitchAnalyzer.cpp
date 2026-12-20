@@ -50,6 +50,7 @@ void PitchAnalyzer::prepare (double sampleRate, const PitchAnalyzerSettings& s)
     hop = std::max (8, (int) std::lround (settings.hopSeconds * analysisRate));
     lag = settings.lookaheadFrames;
 
+    poly.prepare (analysisRate, settings.minHz, settings.maxHz);
     const int ringSize = Fft::nextPowerOfTwo (std::max (corrLen, specLen) + 16);
     ring.assign ((std::size_t) ringSize, 0.0);
     ringMask = ringSize - 1;
@@ -88,6 +89,10 @@ void PitchAnalyzer::reset() noexcept
     voicedLevelValid = false;
     lastVoiced = false;
     lastVoicedHz = 0.0;
+    poly.reset();
+    polyCounter = 0;
+    intervalRun = 0;
+    intervalState = false;
 }
 
 int PitchAnalyzer::getAnalysisDelaySamples() const noexcept
@@ -104,6 +109,7 @@ void PitchAnalyzer::pushSample (double x) noexcept
         return;
     ring[(std::size_t) ringWrite] = y;
     ringWrite = (ringWrite + 1) & ringMask;
+    poly.push (y);
     ++decimatedCount;
     if (++hopCounter >= hop)
     {
@@ -185,9 +191,13 @@ bool PitchAnalyzer::chordPattern (double hz) const noexcept
     if (aMax <= 1.0e-12 || a[0] >= 0.25 * aMax)
         return false;
     const auto on = [&] (int h) { return h <= harmonics && a[(std::size_t) h - 1] >= 0.25 * aMax ? 1 : 0; };
+    // Only even harmonics present: one voice an octave above the candidate (an octave error), not
+    // an interval; every interval puts energy on an odd harmonic of the common subharmonic.
+    if (on (3) + on (5) + on (7) == 0)
+        return false;
     // Fifths (2:3) and fourths (3:4): the holes fall on the 5th and 7th harmonics of the common
-    // subharmonic, which a voice fills; three of h2, h3, h4, h6, h8 carry the two notes.
-    if (harmonics >= 8 && on (5) == 0 && on (7) == 0 && on (2) + on (3) + on (4) + on (6) + on (8) >= 3)
+    // subharmonic, which a voice fills; h3 and two more of h2, h4, h6, h8 carry the two notes.
+    if (harmonics >= 8 && on (5) == 0 && on (7) == 0 && on (3) == 1 && on (2) + on (4) + on (6) + on (8) >= 2)
         return true;
     int present = 0;
     for (int h = 3; h <= harmonics; ++h)
@@ -261,7 +271,8 @@ void PitchAnalyzer::addCandidate (Frame& f, double tau, bool fromDip) noexcept
     c.cmndf = interpolate (cmndf, tau);
     c.nccf = interpolate (nccf, tau);
     c.spectral = spectralEvidence (c.hz, &c.ihr);
-    c.chordLike = chordPattern (c.hz) || secondVoice (c.hz);
+    c.chordLike = chordPattern (c.hz);
+    c.secondSeries = secondVoice (c.hz);
     {
         // compressed magnitudes A = sqrt|X|: H1 - H2 = 40 log10 (A(f) / A(2f)), peak within +-1 bin
         const double binHz = analysisRate / specFft.size();
@@ -371,10 +382,14 @@ void PitchAnalyzer::analyse() noexcept
                 arg = tau;
             }
         }
-        if (arg > 0 && best < kDipThreshold && best <= minCmndf + 0.03)
+        if ((settings.checks & 1) != 0 && arg > 0 && best < kDipThreshold && best <= minCmndf + 0.03)
         {
+            // ... and the in-range subharmonic carries (almost) no energy of its own: a voice inside
+            // the range with a weak but present fundamental and a dominant second harmonic is not
+            // above the range.
             const double t = refine (cmndf, arg);
-            f.aboveRange = spectralEvidence (analysisRate / t) >= spectralEvidence (analysisRate / (2.0 * t));
+            const double fh = analysisRate / t;
+            f.aboveRange = spectralEvidence (fh) >= spectralEvidence (0.5 * fh) && magnitudeAt (0.5 * fh) < 0.2 * magnitudeAt (fh);
         }
     }
     if (f.periodicity > 0.6)
@@ -457,6 +472,24 @@ void PitchAnalyzer::analyse() noexcept
         const double edip = (firstDipTau > 0.0 && c.tau > 1.4 * firstDipTau && c.cmndf < kDipThreshold + 0.1) ? 0.15 : 0.0;
         c.emission = 0.4 * ey + 0.2 * en + 0.4 * es + edip;
     }
+
+    // Multi-F0 / ensemble analysis every 4 frames (~10 ms), checked against this frame's best candidate.
+    if (++polyCounter >= 4)
+    {
+        polyCounter = 0;
+        double bestHz = 0.0, bestE = 1.0e30;
+        for (int i = 0; i < f.count; ++i)
+            if (f.c[(std::size_t) i].emission < bestE)
+            {
+                bestE = f.c[(std::size_t) i].emission;
+                bestHz = f.c[(std::size_t) i].hz;
+            }
+        poly.analyse (f.periodicity, bestHz, f.yinHz);
+    }
+    f.polyphonic = poly.result().polyphonic;
+    f.ensemble = poly.result().ensemble;
+    f.notes = poly.result().notes;
+    f.polyMainHz = poly.result().mainHz;
 
     // Time stamp: the difference function compares x[0, W) with x[tau, tau + W), so the estimate
     // describes the span [0, W + tau) of the buffer, centred (W + tau) / 2 after its oldest sample.
@@ -552,14 +585,32 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
     {
         const auto& c = f.c[(std::size_t) chosen];
         out.interHarmonic = c.ihr;
-        if (c.hz >= 2.0 * settings.minHz)
-            voicing *= 1.0 - smoothstep (c.ihr, 0.65, 0.9);
-        if (c.chordLike)
-            voicing *= 0.15; // an interval, not one voice: left uncorrected
-        out.polyphonic = c.chordLike;
+        // interval patterns must persist for 100 ms (reverb tails and legato overlaps do not)
+        // Interval patterns confirm what the multi-F0 analysis sees (2+ notes in the current long
+        // window): alone they also match single voices with a weak fundamental and formant gaps.
+        const bool pattern = (((settings.checks & 4) != 0 && c.chordLike) || ((settings.checks & 16) != 0 && c.secondSeries)) && f.notes >= 2;
+        intervalRun = pattern ? std::min (intervalRun + 1, 60) : std::max (intervalRun - 1, 0);
+        if (intervalRun >= 40)
+            intervalState = true;
+        else if (intervalRun <= 20)
+            intervalState = false;
+        const bool interval = intervalState;
+        const bool chord = (settings.checks & 8) != 0 && f.polyphonic;
+        // Harmonic lock: a decision 3.5x or more above the dominant F0 of the long window with as
+        // much energy between its harmonics as on them is a formant harmonic of a lower voice (a note
+        // below the range), not the voice. High breathy singing (dominant F0 at the decision or an
+        // octave below) is left alone.
+        const bool locked = f.polyMainHz > 0.0 && c.hz >= 3.5 * f.polyMainHz;
+        if ((settings.checks & 2) != 0 && locked && c.hz >= 2.0 * settings.minHz)
+            voicing *= 1.0 - smoothstep (c.ihr, 0.5, 0.8);
+        if (interval || chord)
+            voicing *= 0.15; // an interval or a chord, not one voice: left uncorrected
+        out.polyphonic = interval || chord;
     }
     out.voicing = voicing;
     out.outOfRange = f.aboveRange;
+    out.ensemble = f.ensemble;
+    out.notes = f.notes;
     bool voiced = lastVoiced ? voicing > 0.3 : voicing > 0.55;
     voiced = voiced && hasCandidate;
     lastVoiced = voiced;

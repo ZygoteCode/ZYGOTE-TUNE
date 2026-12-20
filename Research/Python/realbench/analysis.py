@@ -6,6 +6,7 @@ Research/Signals/generated/real/<dataset>/npz (gitignored). Results are reused o
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 
@@ -49,8 +50,9 @@ def read_mono(path):
 
 
 def run_zvia(wav, csv, lo, hi, lag):
+    extra = os.environ.get("ZT_ANALYZE_ARGS", "").split()  # research ablations, e.g. "--checks 7"
     subprocess.run([str(EXE), "--analyze", str(wav), str(csv), "--min", str(lo), "--max", str(hi),
-                    "--lag", str(lag)], check=True, capture_output=True, timeout=600)
+                    "--lag", str(lag)] + extra, check=True, capture_output=True, timeout=600)
     a = np.loadtxt(csv, delimiter=",", skiprows=1, ndmin=2)
     return {c: a[:, i] for i, c in enumerate(COLS)}
 

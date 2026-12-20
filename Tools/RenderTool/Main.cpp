@@ -62,7 +62,7 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     return true;
 }
 
-int analyse (const std::string& inPath, const std::string& csvPath, double minHz, double maxHz, int lag)
+int analyse (const std::string& inPath, const std::string& csvPath, double minHz, double maxHz, int lag, int checks, double debugFrom, double debugTo)
 {
     zygote::tools::AudioData in;
     std::string err;
@@ -76,6 +76,7 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
     s.minHz = minHz;
     s.maxHz = maxHz;
     s.lookaheadFrames = lag;
+    s.checks = checks;
     a.prepare (in.sampleRate, s);
     std::ofstream csv (csvPath);
     csv << "time_s,voiced,f0_hz,cents,confidence,voicing,periodicity,harmonicity,level_db,yin_hz,nccf_hz,spectral_hz,candidates\n";
@@ -88,9 +89,19 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
             mono += in.channels[(std::size_t) c][(std::size_t) i];
         a.pushSample (mono / std::max (1, in.numChannels()));
         while (a.popFrame (f))
+        {
+            const double t = (double) f.centreSample / in.sampleRate;
+            if (debugFrom < debugTo && t >= debugFrom && t <= debugTo)
+            {
+                const auto& p = a.getPolyphony();
+                std::printf ("%.3f voiced %d f0 %.1f voicing %.2f ihr %.2f polyFlag %d | notes %d raw %d expl %.2f main %.1f second %.1f poly %d ens %d\n", t,
+                             f.voiced ? 1 : 0, f.f0Hz, f.voicing, f.interHarmonic, f.polyphonic ? 1 : 0, p.notes, p.rawNotes, p.explained, p.mainHz,
+                             p.secondHz, p.polyphonic ? 1 : 0, p.ensemble ? 1 : 0);
+            }
             csv << (double) f.centreSample / in.sampleRate << ',' << (f.voiced ? 1 : 0) << ',' << f.f0Hz << ',' << f.cents << ','
                 << f.confidence << ',' << f.voicing << ',' << f.periodicity << ',' << f.harmonicity << ',' << f.levelDb << ','
                 << f.yinHz << ',' << f.nccfHz << ',' << f.spectralHz << ',' << f.candidates << '\n';
+        }
     }
     std::printf ("analysed %d samples, delay %d samples\n", n, a.getAnalysisDelaySamples());
     return 0;
@@ -106,7 +117,8 @@ int main (int argc, char** argv)
         return 2;
     }
     double minHz = 70.0, maxHz = 1100.0;
-    int lag = 0;
+    int lag = 0, checks = 0xF;
+    double debugFrom = 0.0, debugTo = 0.0;
     if (std::string (argv[1]) == "--analyze")
     {
         for (int i = 4; i + 1 < argc; i += 2)
@@ -115,8 +127,11 @@ int main (int argc, char** argv)
             if (k == "--min") minHz = std::atof (argv[i + 1]);
             else if (k == "--max") maxHz = std::atof (argv[i + 1]);
             else if (k == "--lag") lag = std::atoi (argv[i + 1]);
+            else if (k == "--checks") checks = std::atoi (argv[i + 1]);
+            else if (k == "--debug-from") debugFrom = std::atof (argv[i + 1]);
+            else if (k == "--debug-to") debugTo = std::atof (argv[i + 1]);
         }
-        return analyse (argv[2], argv[3], minHz, maxHz, lag);
+        return analyse (argv[2], argv[3], minHz, maxHz, lag, checks, debugFrom, debugTo);
     }
 
     ZviaParameters params;
