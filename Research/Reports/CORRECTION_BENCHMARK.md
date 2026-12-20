@@ -15,21 +15,21 @@ Generated 2026-12-20 by `Research/Python/run_correction_benchmark.py` (48 kHz, s
 
 | quality | input median dev. (ct) | output median dev. (ct) | output p95 dev. (ct) |
 |---|---|---|---|
-| live | 35.0 | 1.26 | 3.35 |
-| standard | 35.0 | 0.80 | 2.31 |
-| high | 35.0 | 0.82 | 2.34 |
+| live | 35.0 | 1.24 | 3.45 |
+| standard | 35.0 | 0.79 | 2.31 |
+| high | 35.0 | 0.82 | 2.33 |
 | ultra | 35.0 | 0.81 | 2.26 |
 
 ## 3. Retune Speed: measured 90 % settling of the planned correction (note 40 cents sharp)
 
 | retune (ms) | quality | measured 90 % time (ms) | overshoot (ct) |
 |---|---|---|---|
-| 0 | standard | 0.0 | 3.62 |
-| 10 | standard | 7.5 | 2.54 |
-| 50 | standard | 47.5 | 0.89 |
+| 0 | standard | 0.0 | 3.67 |
+| 10 | standard | 7.5 | 2.56 |
+| 50 | standard | 47.5 | 0.90 |
 | 200 | standard | 197.5 | 0.26 |
-| -20 | standard | 0.0 | 3.94 |
-| -80 | high | 0.0 | 0.96 |
+| -20 | standard | 0.0 | 3.86 |
+| -80 | high | 0.0 | 1.02 |
 
 Negative values anticipate: the correction is already complete at the note onset (0 ms) because the target trajectory is averaged over the next |R| of the lookahead.
 
@@ -47,9 +47,9 @@ Input: A3 + 50 cents with a slow 15-cent wobble (0.7 Hz) and 2 cents of jitter, 
 
 | vibrato amount | output centre error (ct) | output vibrato extent (ct, half peak-to-peak) |
 |---|---|---|
-| 100 % | +0.6 | 80.8 |
-| 50 % | +0.1 | 41.3 |
-| 0 % | +0.2 | 9.5 |
+| 100 % | +0.9 | 80.7 |
+| 50 % | +0.3 | 41.4 |
+| 0 % | +0.1 | 10.4 |
 
 ## 6. Formants when shifting: harmonic-envelope test on a synthetic /a/ at 196 Hz
 
@@ -77,8 +77,8 @@ With strength 0 the PSOLA engine is an exact identity on voiced grains (asymmetr
 
 | quality | real-time factor (x faster than real time) |
 |---|---|
-| live (stereo) | 24 |
-| standard (stereo) | 20 |
-| high (stereo) | 20 |
-| ultra (stereo) | 20 |
+| live (stereo) | 11 |
+| standard (stereo) | 6 |
+| high (stereo) | 6 |
+| ultra (stereo) | 6 |
 

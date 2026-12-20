@@ -52,7 +52,11 @@ MODE_NAMES = ["Natural", "Studio", "Live", "Modern", "Classic", "Hard Tune", "Ro
               "Natural Vibrato", "Manual"]
 QUALITIES = ["Live", "Standard", "High", "Ultra"]
 VOICES = ["Wide (Any Voice)", "Bass", "Baritone", "Tenor", "Alto", "Soprano", "Falsetto / Head",
-          "Rap / Spoken", "Experimental"]
+          "Rap / Spoken", "Experimental", "Custom (Calibrated)"]
+ENGINES = ["Auto (Hybrid)", "Voice (PSOLA)", "Spectral (PV)", "HNM (Harmonic+Noise)"]
+VIB_SYNC = ["Off", "1/1", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16", "1/16T"]
+CHORD_MODES = ["Off", "MIDI", "Manual"]
+CHORD_TYPES = ["Major", "Minor", "Dominant 7", "Major 7", "Minor 7", "Diminished", "Augmented", "Sus2", "Sus4"]
 KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 CURVES = ["Exponential", "Smooth", "Linear"]
 TRANSITIONS = ["Natural", "Quantize", "Glide", "Steps"]
@@ -96,6 +100,7 @@ PARAMS = {
     "mode": (CHOICE, MODE_NAMES, "Studio"),
     "quality": (CHOICE, QUALITIES, "Standard"),
     "voice": (CHOICE, VOICES, "Wide (Any Voice)"),
+    "engine": (CHOICE, ENGINES, "Auto (Hybrid)"),
     "key": (CHOICE, KEYS, "C"),
     "scale": (CHOICE, list(SCALES), "Chromatic"),
     "referenceHz": (FLOAT, (415.0, 466.0), 440.0),
@@ -130,9 +135,31 @@ PARAMS = {
     "inputGain": (FLOAT, (-24.0, 24.0), 0.0),
     "outputGain": (FLOAT, (-24.0, 24.0), 0.0),
     "mix": (FLOAT, (0.0, 100.0), 100.0),
+    "dynamicFlex": (FLOAT, (0.0, 100.0), 0.0),
+    "stabHysteresis": (FLOAT, (0.0, 80.0), 40.0),
+    "stabPersistence": (FLOAT, (0.0, 200.0), 60.0),
+    "holdNote": (BOOL, None, False),
+    "vibratoRateScale": (FLOAT, (0.5, 2.0), 1.0),
+    "longNoteResponse": (FLOAT, (0.0, 100.0), 0.0),
+    "durationSensitivity": (FLOAT, (0.0, 100.0), 50.0),
+    "naturalness": (FLOAT, (0.0, 100.0), 100.0),
+    "expressiveness": (FLOAT, (0.0, 100.0), 50.0),
+    "pitchVariation": (FLOAT, (0.0, 100.0), 100.0),
+    "transitionHumanize": (FLOAT, (0.0, 100.0), 50.0),
+    "vibRelease": (FLOAT, (0.0, 1000.0), 80.0),
+    "vibSync": (CHOICE, VIB_SYNC, "Off"),
+    "chordMode": (CHOICE, CHORD_MODES, "Off"),
+    "chordRoot": (CHOICE, KEYS, "C"),
+    "chordType": (CHOICE, CHORD_TYPES, "Major"),
+    "chordGravity": (FLOAT, (0.0, 100.0), 50.0),
+    "midiVelocity": (BOOL, None, False),
+    "midiChannel": (INT, (0, 16), 0),
+    "customMinHz": (FLOAT, (40.0, 1000.0), 80.0),
+    "customMaxHz": (FLOAT, (100.0, 2500.0), 1000.0),
     **{f"note{n}": (BOOL, None, True) for n in range(12)},
 }
 NOTE_IDS = [f"note{n}" for n in range(12)]
+NOT_STORED = {"customMinHz", "customMaxHz"}  # params::isExcludedFromPresets: the singer's calibrated range
 COMMON = {pid: spec[2] for pid, spec in PARAMS.items()}
 
 # Mirror of params::applyModeDefaults (ParameterLayout.cpp). Indices are mapped to choice names.
@@ -1557,6 +1584,93 @@ add("Custom Scale Starting Point", TECH, "Studio",
     "Custom scale: click the keyboard to choose the allowed notes")
 
 
+# ---------------------------------------------------------------- Round 2: ZAPTE v2, engines -----
+add("Scoop Remover", NAT, "Studio",
+    dict(humanize=40, expressiveness=0, naturalness=60, pitchVariation=60, transitionHumanize=0),
+    "Corrects the scoop at the start of every note while long notes keep a natural, gently corrected body.",
+    "Singers who habitually slide up into notes when the slide is not wanted.",
+    "Onsets land on the note; the lookahead takes the target from the stable part of the note, so the scoop never chooses the note.",
+    "Intentional expressive scoops are removed too; raise Expressiveness (HUMANIZE tab) to keep them.",
+    K_ANY_SCALE)
+add("Melisma Precision", SHORT, "Studio",
+    dict(retune=8, shortNoteResponse=80, durationSensitivity=20, stabilizer=30, stabPersistence=30),
+    "Fast runs are corrected note by note while sustained notes keep a slower, more natural response.",
+    "Gospel and R&B runs, riffs and fast melismas.",
+    "Each note of a run is centred quickly; the melisma detector halves the note stabilizer inside runs.",
+    "Very fast runs below the analysis resolution (shorter notes than about 40 ms) stay as sung.",
+    K_ANY_RUNS)
+add("Drift Lock", LONG, "Studio",
+    dict(pitchSustain=80, longNoteResponse=0, dynamicFlex=0, naturalness=0),
+    "Locks the centre of long notes to the target so they never sag or creep, while the vibrato stays.",
+    "Long held notes in ballads that slowly drift flat or sharp.",
+    "Sustained notes stay on pitch for their whole length; vibrato and onsets are left alone.",
+    "A note that is meant to bend slowly is held on the note; automate Pitch Sustain for intentional bends.",
+    K_ANY_SCALE)
+add("Long Note Natural", LONG, "Natural",
+    dict(longNoteResponse=70, durationSensitivity=40, humanize=30, naturalness=100),
+    "Corrects short notes firmly and lets long notes move more freely, up to nine times slower.",
+    "Expressive singers whose sustained notes carry intentional movement.",
+    "Fast, clean onsets and short notes; long notes keep their natural wander around the target.",
+    "Long notes are corrected slowly by design; use Drift Lock when they must be exact.",
+    K_ANY_SCALE)
+add("MIDI Velocity Tune", TECH, "Studio",
+    dict(midiMode="Target", midiVelocity=True, retune=10),
+    "Each held MIDI note sets the target, and its velocity sets how strongly the voice is pulled to it.",
+    "Precise MIDI-guided tuning where soft notes should be corrected gently and accented notes hard.",
+    "Velocity 127 corrects fully, lower velocities proportionally less.",
+    "Needs MIDI notes on the plug-in's track; without held notes the voice passes uncorrected in Target mode.",
+    K_MIDI)
+add("Chord-Aware Backing", POP, "Studio",
+    dict(chordMode="MIDI", chordGravity=70, flex=10),
+    "Held MIDI chords pull pitches between two notes towards chord tones, so backing vocals sit in the harmony.",
+    "Backing vocals and harmonies over a chord track sent to the plug-in as MIDI.",
+    "Ambiguous notes resolve to a chord tone instead of the nearest semitone; clear notes are unchanged.",
+    "Needs MIDI chords on the plug-in's track; the chord context works with MIDI Mode Off.",
+    K_MIDI)
+add("Manual Chord Gravity", CRE, "Studio",
+    dict(chordMode="Manual", chordRoot="A", chordType="Minor", chordGravity=100),
+    "A fixed A minor chord attracts every pitch between two notes towards its chord tones.",
+    "Drones, loops and one-chord sections where the harmony does not change.",
+    "Notes between two semitones fall to A, C or E; notes clearly on another pitch stay there.",
+    "The chord is fixed; change Chord Root and Type (MIDI & CHORDS tab) to match the song.",
+    K_ANY)
+add("Synced Vibrato 1/8", ELEC, "Electronic",
+    dict(vibSync="1/8", vibDepth=40, vibDelay=150, vibAttack=200, vibRelease=60),
+    "An artificial vibrato locked to the host tempo at eighth notes, fading out before each note ends.",
+    "Electronic and pop productions where the vibrato should breathe with the groove.",
+    "Vibrato cycles stay in time with the song at any tempo.",
+    "Without a host tempo (Standalone) the vibrato falls back to the Rate control.",
+    K_ANY_SNAP)
+add("Vibrato Speed-Up", LONG, "Natural Vibrato",
+    dict(vibratoRateScale=1.3, vibrato=115),
+    "Resynthesises the singer's own vibrato 30 % faster and 15 % deeper.",
+    "Sustained notes whose natural vibrato is slow or wobbly.",
+    "A livelier vibrato with the singer's own shape.",
+    "Works on detected vibrato only (after about 0.4 s of a note); straight notes are unchanged.",
+    K_ANY_SCALE)
+add("Hold Note Bends", CRE, "Studio",
+    dict(holdNote=True, retune=0, strength=100),
+    "Freezes the current target note, so wide bends, falls and vibrato are pulled back to one pitch.",
+    "Riffs and bends that must stay anchored to a single note; automate Hold Note for the passage.",
+    "Everything sung while Hold Note is on is corrected to the note that was active when it was switched on.",
+    "Switch Hold Note off for the next note; left on, the whole take is pulled to one pitch.",
+    K_ANY)
+add("HNM Breathy Pop", POP, "Studio",
+    dict(engine="HNM (Harmonic+Noise)", humanize=20, flex=8),
+    "Moves only the harmonic part of the voice, so breath, air and consonants stay exactly as recorded.",
+    "Airy, breathy pop vocals where the breath noise must not be shifted or smeared.",
+    "Tuned harmonics with untouched breath and sibilance.",
+    "The HNM engine adds about 10 ms of latency in Standard quality and uses more CPU.",
+    K_ANY_SCALE)
+add("Spectral Safe", TECH, "Studio",
+    dict(engine="Spectral (PV)", confidenceGate=45, strength=85),
+    "Uses the phase-locked spectral engine throughout, for takes with bleed, room noise or doubled voices.",
+    "Noisy or bleeding recordings where the period-based engine could produce artefacts.",
+    "The whole spectrum is shifted coherently; uncertain frames are corrected less.",
+    "On clean solo vocals the Auto engine (PSOLA on clean frames) is usually more transparent.",
+    K_ANY_SCALE)
+
+
 # ------------------------------------------------------------------------------------------------
 # Composition and validation
 # ------------------------------------------------------------------------------------------------
@@ -1602,7 +1716,7 @@ def compose(entry) -> dict:
     if mode not in MODES:
         raise PresetError(f"{where}: unknown mode {mode!r}")
     for pid in overrides:
-        if pid in ("mode", "bypass"):
+        if pid in ("mode", "bypass") or pid in NOT_STORED:
             raise PresetError(f"{where}: '{pid}' must not be set in the overrides")
         if pid not in PARAMS:
             raise PresetError(f"{where}: unknown parameter id '{pid}'")
@@ -1727,6 +1841,20 @@ def distance(a: dict, b: dict) -> float:
         d += abs(a["vibRate"] - b["vibRate"]) + (0.5 if a["vibShape"] != b["vibShape"] else 0.0)
         d += abs(a["vibDelay"] - b["vibDelay"]) / 200.0 + abs(a["vibAttack"] - b["vibAttack"]) / 200.0
         d += abs(a["vibVariation"] - b["vibVariation"]) / 30.0
+    # Round-2 controls
+    d += sum(w for pid, w in (("engine", 1.5), ("vibSync", 1.0), ("chordMode", 1.5)) if a[pid] != b[pid])
+    d += sum(1.0 for pid in ("holdNote", "midiVelocity") if a[pid] != b[pid])
+    d += 0.5 if a["midiChannel"] != b["midiChannel"] else 0.0
+    d += abs(a["dynamicFlex"] - b["dynamicFlex"]) / 20.0 + abs(a["longNoteResponse"] - b["longNoteResponse"]) / 25.0
+    d += abs(a["durationSensitivity"] - b["durationSensitivity"]) / 30.0
+    d += abs(a["stabHysteresis"] - b["stabHysteresis"]) / 20.0 + abs(a["stabPersistence"] - b["stabPersistence"]) / 50.0
+    d += abs(a["vibratoRateScale"] - b["vibratoRateScale"]) / 0.25
+    if a["humanize"] > 0 or b["humanize"] > 0:
+        d += sum(abs(a[pid] - b[pid]) / 30.0 for pid in ("naturalness", "expressiveness", "pitchVariation", "transitionHumanize"))
+    if a["vibDepth"] > 0 and b["vibDepth"] > 0:
+        d += abs(a["vibRelease"] - b["vibRelease"]) / 200.0
+    if a["chordMode"] != "Off" or b["chordMode"] != "Off":
+        d += abs(a["chordGravity"] - b["chordGravity"]) / 25.0 + (0.5 if (a["chordRoot"], a["chordType"]) != (b["chordRoot"], b["chordType"]) else 0.0)
     return d
 
 
@@ -1839,7 +1967,7 @@ def main() -> None:
             "schema": SCHEMA, "schemaVersion": SCHEMA_VERSION, "name": name, "category": category,
             "description": desc, "intendedSource": source, "intendedResult": result, "limitations": limits,
             "keyRequirement": key_req, "author": AUTHOR, "version": VERSION,
-            "parameters": {pid: params[pid] for pid in PARAMS},
+            "parameters": {pid: params[pid] for pid in PARAMS if pid not in NOT_STORED},
         }
         folder = OUT / slug(category)
         folder.mkdir(parents=True, exist_ok=True)

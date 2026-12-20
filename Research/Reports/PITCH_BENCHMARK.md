@@ -20,7 +20,7 @@ Generated 2026-12-20 by `Research/Python/run_pitch_benchmark.py` on the syntheti
 | vocal fry 62 Hz | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.895 | 1.000 |
 | vibrato 5.8 Hz +-90 ct | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.950 |
 | glissando 1 octave | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.838 |
-| melisma 90 ms notes | 0.871 | 0.871 | 0.871 | 0.871 | 0.869 | 0.871 | 0.877 | 0.256 |
+| melisma 90 ms notes | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.877 | 0.256 |
 | breathy 220 Hz | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.000 | 0.339 |
 | distorted 220 Hz | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
 | noisy SNR 20 dB | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.341 |
@@ -28,7 +28,7 @@ Generated 2026-12-20 by `Research/Python/run_pitch_benchmark.py` on the syntheti
 | noisy SNR 5 dB | 1.000 | 1.000 | 1.000 | 1.000 | 0.973 | 1.000 | 0.000 | 0.341 |
 | noisy SNR 0 dB | 0.979 | 0.988 | 0.987 | 0.361 | 0.771 | 0.941 | 0.000 | 0.293 |
 | phrase with gaps | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.568 |
-| **mean** | **0.993** | **0.994** | **0.994** | **0.965** | **0.982** | **0.991** | **0.852** | **0.606** |
+| **mean** | **0.999** | **0.999** | **0.999** | **0.971** | **0.988** | **0.997** | **0.852** | **0.606** |
 
 ## Octave-error rate (fraction of detected frames off by about one or two octaves)
 
@@ -67,24 +67,24 @@ Generated 2026-12-20 by `Research/Python/run_pitch_benchmark.py` on the syntheti
 | sine 440 Hz | 0.10 | 0.10 | 0.10 | 0.10 | 0.02 | 0.10 | 0.07 | 1.44 |
 | sine 880 Hz | 0.98 | 0.98 | 0.98 | 0.98 | 0.05 | 0.98 | 0.10 | 4151.32 |
 | harmonic 150 Hz | 0.03 | 0.03 | 0.03 | 0.03 | 0.00 | 0.03 | 0.01 | 0.00 |
-| male vowel 110 Hz | 0.92 | 0.92 | 0.93 | 0.92 | 0.92 | 0.92 | 0.95 | 1.44 |
+| male vowel 110 Hz | 0.91 | 0.91 | 0.93 | 0.91 | 0.91 | 0.91 | 0.95 | 1.44 |
 | male vowel 165 Hz | 0.94 | 0.94 | 0.95 | 0.94 | 0.96 | 0.94 | 0.91 | 0.54 |
-| female vowel 262 Hz | 0.87 | 0.87 | 0.88 | 0.87 | 0.91 | 0.87 | 0.94 | 1202.77 |
-| female vowel 440 Hz | 0.92 | 0.92 | 0.92 | 0.92 | 0.98 | 0.92 | 0.93 | 1.44 |
+| female vowel 262 Hz | 0.87 | 0.87 | 0.90 | 0.87 | 0.91 | 0.87 | 0.94 | 1202.77 |
+| female vowel 440 Hz | 0.92 | 0.92 | 0.92 | 0.92 | 0.97 | 0.92 | 0.93 | 1.44 |
 | falsetto 587 Hz | 0.89 | 0.89 | 0.90 | 0.89 | 0.94 | 0.89 | 0.90 | 2399.54 |
 | high soprano 880 Hz | 1.16 | 1.16 | 1.16 | 1.16 | 0.91 | 1.16 | 0.91 | 1198.56 |
 | vocal fry 62 Hz | 8.21 | 8.21 | 8.32 | 8.21 | 8.21 | 8.21 | 8.06 | 8.49 |
-| vibrato 5.8 Hz +-90 ct | 12.23 | 12.23 | 12.26 | 12.23 | 12.22 | 12.23 | 12.31 | 13.45 |
-| glissando 1 octave | 6.47 | 6.47 | 6.48 | 6.47 | 6.56 | 6.47 | 6.51 | 6.84 |
+| vibrato 5.8 Hz +-90 ct | 1.48 | 1.48 | 1.49 | 1.48 | 1.46 | 1.48 | 12.31 | 13.45 |
+| glissando 1 octave | 0.23 | 0.23 | 0.23 | 0.23 | 0.18 | 0.23 | 6.51 | 6.84 |
 | melisma 90 ms notes | 0.17 | 0.17 | 0.18 | 0.17 | 0.04 | 0.17 | 0.02 | 1200.51 |
-| breathy 220 Hz | 2.58 | 2.58 | 2.58 | 2.58 | 2.35 | 2.58 | nan | 1198.56 |
+| breathy 220 Hz | 2.59 | 2.59 | 2.58 | 2.59 | 2.38 | 2.59 | nan | 1198.56 |
 | distorted 220 Hz | 0.17 | 0.17 | 0.17 | 0.17 | 0.10 | 0.17 | 0.05 | 1.44 |
 | noisy SNR 20 dB | 0.38 | 0.38 | 0.38 | 0.38 | 0.39 | 0.38 | 0.93 | 1198.56 |
-| noisy SNR 10 dB | 3.11 | 3.11 | 3.09 | 3.11 | 3.20 | 3.11 | 9.77 | 1202.52 |
-| noisy SNR 5 dB | 9.48 | 9.48 | 9.52 | 9.58 | 8.21 | 9.48 | nan | 1202.52 |
-| noisy SNR 0 dB | 15.68 | 15.57 | 15.61 | 1199.17 | 18.29 | 16.26 | nan | 1206.48 |
-| phrase with gaps | 1.98 | 1.98 | 1.98 | 1.98 | 1.97 | 1.98 | 2.02 | 11.71 |
-| **mean** | **3.06** | **3.06** | **3.07** | **56.86** | **3.06** | **3.09** | **2.39** | **736.83** |
+| noisy SNR 10 dB | 3.09 | 3.09 | 3.08 | 3.09 | 3.20 | 3.09 | 9.77 | 1202.52 |
+| noisy SNR 5 dB | 9.46 | 9.46 | 9.48 | 9.56 | 8.18 | 9.46 | nan | 1202.52 |
+| noisy SNR 0 dB | 15.61 | 15.45 | 15.57 | 1199.17 | 18.10 | 16.21 | nan | 1206.48 |
+| phrase with gaps | 1.33 | 1.33 | 1.33 | 1.33 | 1.33 | 1.33 | 2.02 | 11.71 |
+| **mean** | **2.25** | **2.25** | **2.26** | **56.06** | **2.24** | **2.28** | **2.39** | **736.83** |
 
 ## Voicing decision error (all frames away from edges)
 
@@ -116,4 +116,4 @@ Generated 2026-12-20 by `Research/Python/run_pitch_benchmark.py` on the syntheti
 
 ## Confidence calibration of ZVIA (lag 0)
 
-Mean expected calibration error over the suite: 0.027 (5 bins; correct = within 50 cents). The confidence is not yet calibrated against real recordings.
+Mean expected calibration error over the suite: 0.021 (5 bins; correct = within 50 cents). The confidence is not yet calibrated against real recordings.
