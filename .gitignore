@@ -28,3 +28,6 @@ __pycache__/
 # Downloaded evaluation datasets (licences in scripts/fetch_datasets.ps1) and copied tools for long benchmark runs
 /Research/Datasets/
 /Research/Tools/
+
+# Agent worktrees and local tool state
+/.claude/
