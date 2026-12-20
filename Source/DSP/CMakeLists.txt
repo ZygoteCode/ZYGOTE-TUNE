@@ -6,6 +6,7 @@ add_library(zygote_tune_dsp STATIC
     Core/DspInfo.cpp
     Core/Fft.cpp
     PitchDetection/PitchAnalyzer.cpp
+    Resynthesis/PsolaShifter.cpp
 )
 
 target_include_directories(zygote_tune_dsp PUBLIC "${PROJECT_SOURCE_DIR}/Source")
