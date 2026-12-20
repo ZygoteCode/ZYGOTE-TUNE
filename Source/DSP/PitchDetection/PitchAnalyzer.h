@@ -1,0 +1,132 @@
+#pragma once
+
+#include "DSP/Core/Fft.h"
+#include "DSP/Core/MathUtils.h"
+#include "DSP/Core/Svf.h"
+
+#include <array>
+#include <complex>
+#include <vector>
+
+namespace zygote::tune
+{
+/** One decided analysis frame of the ZVIA Multi-Estimator Pitch Consensus (MEPC). */
+struct PitchFrame
+{
+    long long centreSample = 0;  // host-rate sample index the estimate refers to
+    double f0Hz = 0.0;           // decided F0, 0 when unvoiced
+    double cents = 0.0;          // 1200 log2(f0 / fref) (MIDI cents), valid when voiced
+    double confidence = 0.0;     // 0..1, calibrated by benchmarks (docs/VALIDATION.md)
+    double voicing = 0.0;        // 0..1 voicing probability
+    bool voiced = false;         // decision with hysteresis
+    double periodicity = 0.0;    // 1 - CMNDF at the best lag
+    double harmonicity = 0.0;    // normalised harmonic-minus-interharmonic evidence of the decision
+    double levelDb = kFloorDb;   // frame level (analysis band)
+    double yinHz = 0.0;          // preferred F0 of each estimator alone (diagnostics, agreement)
+    double nccfHz = 0.0;
+    double spectralHz = 0.0;
+    int candidates = 0;
+};
+
+struct PitchAnalyzerSettings
+{
+    double minHz = 70.0;         // voice-profile range
+    double maxHz = 1100.0;
+    int lookaheadFrames = 0;     // fixed-lag decoding depth, 0 = causal decisions
+    double hopSeconds = 0.0025;
+};
+
+/** ZVIA Multi-Estimator Pitch Consensus (docs/MATHEMATICAL_MODEL.md section 2).
+
+    Per hop, on a decimated analysis signal (16-24 kHz):
+      E1  YIN cumulative-mean-normalised difference d'(tau)       (de Cheveigne & Kawahara 2002)
+      E2  normalised cross-correlation phi(tau)                   (as in RAPT, Talkin 1995)
+      E3  harmonic-minus-interharmonic spectral evidence S(f)      (SWIPE-style kernel idea,
+          Camacho & Harris 2008: positive weight at harmonics, negative between them)
+    share one FFT-based correlation; candidates are the d' minima, the phi maxima and the octave
+    relatives of the best ones. Each candidate gets an emission cost
+        J(f) = 0.4 min(d', 1) + 0.2 min(1 - phi, 1) + 0.4 E_S(f) + E_dip(f)
+    and frames are linked by a continuity cost in cents with an explicit octave-jump term. With
+    lookahead L > 0 a fixed-lag Viterbi decides frame t - L from frames up to t; with L = 0 the
+    decision is causal. Voicing combines periodicity and level above a tracked floor, with
+    hysteresis; confidence combines voicing, the decision's cost and estimator agreement.
+    prepare() allocates; pushSample() never does. Deterministic. */
+class PitchAnalyzer
+{
+public:
+    static constexpr int kMaxCandidates = 12;
+    static constexpr int kMaxLookahead = 64;
+    static constexpr int kFifoSize = 64;
+
+    void prepare (double sampleRate, const PitchAnalyzerSettings& settings);
+    void reset() noexcept;
+
+    /** Feeds one host-rate sample of the mono analysis signal. */
+    void pushSample (double x) noexcept;
+
+    /** Next decided frame, oldest first. */
+    bool popFrame (PitchFrame& frame) noexcept;
+
+    /** Samples between the newest input sample and the centre of the frame decided at that time. */
+    [[nodiscard]] int getAnalysisDelaySamples() const noexcept;
+    [[nodiscard]] int getHopInputSamples() const noexcept { return hop * decimation; }
+    [[nodiscard]] double getAnalysisRate() const noexcept { return analysisRate; }
+    [[nodiscard]] int getDecimationFactor() const noexcept { return decimation; }
+    [[nodiscard]] const PitchAnalyzerSettings& getSettings() const noexcept { return settings; }
+
+private:
+    struct Candidate
+    {
+        double hz = 0.0, tau = 0.0, cmndf = 1.0, nccf = 0.0, spectral = 0.0, emission = 1.0;
+        bool fromDip = false;
+    };
+
+    struct Frame
+    {
+        std::array<Candidate, kMaxCandidates> c {};
+        std::array<double, kMaxCandidates> cum {};
+        std::array<int, kMaxCandidates> back {};
+        int count = 0;
+        bool linked = false;       // connected to the previous frame in the trellis
+        long long centre = 0;
+        double voicing = 0.0, periodicity = 0.0, levelDb = kFloorDb;
+        double yinHz = 0.0, nccfHz = 0.0, spectralHz = 0.0;
+    };
+
+    void analyse() noexcept;
+    void addCandidate (Frame& f, double tau, bool fromDip) noexcept;
+    [[nodiscard]] double interpolate (const std::vector<double>& v, double tau) const noexcept;
+    [[nodiscard]] double spectralEvidence (double hz) const noexcept;
+    [[nodiscard]] double magnitudeAt (double hz) const noexcept;
+    [[nodiscard]] static double transitionCost (double fromHz, double toHz) noexcept;
+    void emit (const Frame& f, int chosen) noexcept;
+
+    PitchAnalyzerSettings settings;
+    double fs = 48000.0, analysisRate = 24000.0;
+    int decimation = 2;
+    Decimator decimator;
+
+    int tauMin = 2, tauMax = 300, window = 300, corrLen = 600, specLen = 800, hop = 60;
+    std::vector<double> ring;
+    int ringMask = 0, ringWrite = 0;
+    long long decimatedCount = 0, inputCount = 0;
+    int hopCounter = 0;
+
+    Fft corrFft, specFft;
+    std::vector<std::complex<double>> bufA, bufB, bufS;
+    std::vector<double> frameBuf, prefix, cmndf, nccf, magnitude, hann;
+    double magnitudeMean = 0.0;
+
+    std::array<Frame, kMaxLookahead + 1> trellis {};
+    int trellisHead = -1, framesSeen = 0, lag = 0;
+
+    std::array<PitchFrame, kFifoSize> fifo {};
+    int fifoRead = 0, fifoWrite = 0;
+
+    double floorDb = -80.0;
+    double voicedLevelDb = 0.0;
+    bool voicedLevelValid = false;
+    bool lastVoiced = false;
+};
+
+} // namespace zygote::tune
