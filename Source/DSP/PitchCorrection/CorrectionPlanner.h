@@ -27,6 +27,15 @@ enum class TransitionStyle : std::uint8_t
     Count
 };
 
+/** How the correction relates to the performance (set by the operating mode). */
+enum class Strategy : std::uint8_t
+{
+    Decoupled = 0,   // ZVIA: only the note centre is corrected; vibrato/micro have their own gains
+    Classic,         // the whole instantaneous pitch is pulled to the target: speed and vibrato coupled
+    Manual,          // no automatic duration-dependent adaptation: every control acts literally
+    Count
+};
+
 enum class VibratoShape : std::uint8_t
 {
     Sine = 0,
@@ -44,6 +53,14 @@ enum class MidiMode : std::uint8_t
     Count
 };
 
+enum class ChordMode : std::uint8_t
+{
+    Off = 0,
+    Midi,            // held MIDI notes are the current chord (when MIDI Mode is Off)
+    Manual,          // chord root and type chosen by the user
+    Count
+};
+
 enum class NotePhase : std::uint8_t
 {
     Silent = 0,
@@ -54,15 +71,35 @@ enum class NotePhase : std::uint8_t
     Transition
 };
 
+/** Chord types as pitch-class sets relative to the root (bit i = root + i semitones). */
+inline constexpr std::array<std::uint16_t, 9> kChordMasks {
+    0x091, // major      0 4 7
+    0x089, // minor      0 3 7
+    0x491, // dominant 7 0 4 7 10
+    0x891, // major 7    0 4 7 11
+    0x489, // minor 7    0 3 7 10
+    0x049, // diminished 0 3 6
+    0x111, // augmented  0 4 8
+    0x085, // sus2       0 2 7
+    0x0A1, // sus4       0 5 7
+};
+inline constexpr std::array<const char*, 9> kChordNames { "Major", "Minor", "Dominant 7", "Major 7", "Minor 7", "Diminished", "Augmented", "Sus2", "Sus4" };
+
 /** User-facing settings of the ZYGOTE Adaptive Pitch Trajectory Engine (ZAPTE). Units are the
     natural ones; every value has a documented meaning (docs/MATHEMATICAL_MODEL.md section 5). */
 struct CorrectionSettings
 {
+    Strategy strategy = Strategy::Decoupled;
+
     // Musical context
     int keyRoot = 0;                      // 0 = C
     std::uint16_t scaleMask = 0xFFF;      // relative pitch-class set (bit i = root + i)
     double referenceHz = 440.0;           // A4
     double transposeCents = 0.0;
+    ChordMode chordMode = ChordMode::Off;
+    int chordRoot = 0;
+    int chordType = 0;                    // index into kChordMasks
+    double chordGravity = 0.5;            // 0..1: chord tones attract ambiguous pitches (up to 50 cents)
 
     // Speed, strength, tolerance
     double retuneMs = 20.0;               // > 0 lag (90 % time), 0 instant, < 0 anticipation (needs lookahead)
@@ -70,31 +107,46 @@ struct CorrectionSettings
     double strength = 1.0;                // 0..1 fraction of the (flexed) centre error removed
     double flexCents = 0.0;               // tolerance zone around the target
     double flexKneeCents = 10.0;          // soft knee width of the tolerance edge
+    double dynamicFlex = 0.0;             // 0..1: wider zone for low confidence and passing notes
     double confidenceGate = 0.35;         // correction fades out below this confidence (0..1)
 
     // Transitions and stabiliser
     TransitionStyle transition = TransitionStyle::Natural;
     double transitionMs = 80.0;
-    double stabilizer = 0.5;              // 0..1: target hysteresis 0..40 cents, persistence 0..60 ms
+    double stabilizer = 0.5;              // 0..1 macro of hysteresis and persistence
+    double stabilizerHysteresisMax = 40.0;  // cents at stabilizer 100 %
+    double stabilizerPersistenceMax = 60.0; // ms at stabilizer 100 %
+    bool holdNote = false;                // freeze the current target
 
     // Expression (signed gains: 1 keeps, 0 removes, -1 inverts, 2 doubles)
     double vibratoAmount = 1.0;           // natural vibrato
     double microAmount = 1.0;             // fine fluctuation and residual wobble
+    double vibratoRateScale = 1.0;        // 0.5..2: natural vibrato resynthesised at a scaled rate
 
     // Note duration intelligence
     double sustainThresholdMs = 400.0;    // body -> sustain
-    double shortNoteResponse = 0.0;       // 0..1: retune of onsets/short notes, 1 = instant
+    double durationSensitivity = 0.5;     // 0..1: how quickly notes count as sustained
+    double shortNoteResponse = 0.0;       // 0..1: faster retune of onsets/short notes, 1 = instant
+    double longNoteResponse = 0.0;        // 0..1: slower correction of sustained notes (up to 9x)
     double naturalSustain = 0.0;          // 0..1: restores natural expression on sustained notes
-    double sustainLock = 0.0;             // 0..1: "Pitch Sustain" - locks the sustained centre to the target
-    double humanize = 0.0;                // 0..1: slower correction on long notes + seeded micro-variation
+    double sustainLock = 0.0;             // 0..1: "Pitch Sustain" - drift control of sustained notes
     double releasePreservation = 0.5;     // 0..1: correction fades in the release of notes (lookahead)
+
+    // Humanisation (each component is scaled by humanize)
+    double humanize = 0.0;                // 0..1 master amount
+    double naturalness = 1.0;             // gentler correction and intonation wander on long notes
+    double expressiveness = 0.5;          // keep the singer's onset scoops
+    double pitchVariation = 1.0;          // seeded micro-variation where the natural one is missing
+    double transitionHumanize = 0.5;      // natural overshoot added to artificial transitions
 
     // Artificial vibrato
     double vibratoDepthCents = 0.0;       // 0 = off
     double vibratoRateHz = 5.5;
+    double vibratoRateSyncHz = 0.0;       // > 0: tempo-synced rate (computed by the host side)
     VibratoShape vibratoShape = VibratoShape::Sine;
     double vibratoDelayMs = 250.0;
     double vibratoAttackMs = 350.0;
+    double vibratoReleaseMs = 80.0;
     double vibratoVariation = 0.0;        // 0..1 seeded rate/depth variation
 
     // Formants
@@ -103,6 +155,7 @@ struct CorrectionSettings
 
     // MIDI
     MidiMode midiMode = MidiMode::Off;
+    bool midiVelocity = false;            // held-note velocity scales the strength in Target modes
 };
 
 /** Per decided frame: the planned transformation plus diagnostics for meters and the GUI. */
@@ -121,7 +174,11 @@ struct CorrectionFrame
     NotePhase phase = NotePhase::Silent;
     double noteAgeMs = 0.0;
     bool vibrato = false;
-    double vibratoRateHz = 0.0, vibratoDepthCents = 0.0;
+    double vibratoRateHz = 0.0, vibratoDepthCents = 0.0, vibratoAsymmetry = 0.0, vibratoOnsetMs = 0.0;
+    double driftCentsPerSecond = 0.0;  // slope of the note centre over the current note
+    double stabilityCents = 0.0;       // RMS spread of the note centre around its trend
+    bool melisma = false;
+    bool held = false;
 };
 
 /** ZYGOTE Adaptive Pitch Trajectory Engine (docs/MATHEMATICAL_MODEL.md section 5).
@@ -129,20 +186,21 @@ struct CorrectionFrame
     Works on analysis frames (hop ~2.5 ms). With lookahead L frames it decides frame t - L using
     frames up to t. Per decided frame:
       1. centre p_c = mean pitch over one vibrato period (centred as far as the lookahead allows,
-         restricted to the same voiced run and to frames within 250 cents), so vibrato never moves
-         the target; deviation d = p - p_c split into vibrato v (when a 4-8.5 Hz, >= 15 cent,
-         >= 2-cycle regular oscillation is present) and residual micro-variation m;
-      2. target T = nearest allowed note to p_c (scale/key, MIDI), with hysteresis H and
-         persistence P from the Stabilizer, held when the confidence is low;
-      3. goal g = s * flex(T_traj - p_c) * gate(confidence) * transition and release factors;
-      4. centre correction Delta = h_R * g: R > 0 causal response (curve selectable, 90 % at R),
-         R = 0 identity, R < 0 the target trajectory is box-averaged over the next |R| (anti-causal,
-         lookahead-limited), so the output ramps towards the next note before the singer reaches
-         it and arrives exactly at the note change;
-      5. output pitch p_out = p_c + Delta + g_v v + g_m m + vibrato_synth + transpose,
-         shift = p_out - p; formant ratio 2^((F + (1 - preserve) shift) / 1200).
-    Note phase (onset/body/sustain/release), duration, humanisation and the dual sustain controls
-    act on R, s, g_v and g_m as documented. Deterministic (seeded variation), no allocation. */
+         restricted to the same voiced run), deviation split into vibrato v and micro m;
+      2. target T = nearest allowed note (scale/key, MIDI, chord gravity) to p_c with
+         direction-aware hysteresis and persistence, held at low confidence or with Hold Note; at
+         a note onset the target comes from the first stable part inside the lookahead, so a
+         scoop does not choose the note;
+      3. goal g = s * flex(T_traj - p_c) * gate * transition and release factors, with a dynamic
+         tolerance (confidence, passing notes, short notes, long-note wander);
+      4. centre correction Delta = h_R * g (R > 0 causal 90 % response, R = 0 identity, R < 0 target
+         trajectory box-averaged over the next |R|);
+      5. output p_out = p_c + Delta + g_v v' + g_m m + vibrato_synth + humanisation + transpose
+         (v' = natural vibrato, optionally resynthesised at a scaled rate); the Classic strategy
+         pulls the instantaneous pitch instead (speed and vibrato coupled).
+    Melismas (>= 3 note changes within 600 ms) are corrected note by note; glides between notes
+    keep the singer's portamento in the Natural style. Deterministic (seeded variation), no
+    allocation. */
 class CorrectionPlanner
 {
 public:
@@ -154,8 +212,9 @@ public:
     void setSettings (const CorrectionSettings& s) noexcept { settings = s; }
     [[nodiscard]] const CorrectionSettings& getSettings() const noexcept { return settings; }
 
-    /** Held MIDI notes (note-on/off state), used by the MIDI modes. */
+    /** Held MIDI notes (note-on/off state) and the highest held velocity (0..1). */
     void setHeldNotes (const std::bitset<128>& notes) noexcept { held = notes; }
+    void setHeldVelocity (double maxVelocity01) noexcept { heldVelocity = clamp01 (maxVelocity01); }
 
     /** Feeds one analysis frame; returns true and fills out when a frame is decided. */
     bool push (const PitchFrame& in, CorrectionFrame& out) noexcept;
@@ -165,8 +224,10 @@ public:
     [[nodiscard]] KeyDetector::Result getKeyEstimate() const noexcept { return keyDetector.evaluate(); }
     void resetKeyDetection() noexcept { keyDetector.reset(); }
 
-    /** Nearest allowed note (cents) to p under the current scale/MIDI context. */
+    /** Nearest allowed note (cents) to p under the current scale/MIDI/chord context. */
     [[nodiscard]] double nearestAllowed (double cents) const noexcept;
+    /** Active chord pitch classes (absolute), 0 when there is no chord context. */
+    [[nodiscard]] std::uint16_t chordMask() const noexcept;
 
 private:
     struct Slot
@@ -184,12 +245,16 @@ private:
     [[nodiscard]] std::uint16_t allowedMask() const noexcept;
     [[nodiscard]] double flex (double error, double tolerance) const noexcept;
     [[nodiscard]] double targetAt (long long i, double fallback) const noexcept;
+    [[nodiscard]] double stableOnsetPitch (long long i) const noexcept;
+    [[nodiscard]] bool isStableDegree (double targetCents) const noexcept;
     void detectVibrato (long long i) noexcept;
     void decide (long long i, CorrectionFrame& out) noexcept;
+    void registerSwitch (long long i) noexcept;
     [[nodiscard]] double nextNoise() noexcept;
 
     CorrectionSettings settings;
     std::bitset<128> held;
+    double heldVelocity = 1.0;
     double fs = 48000.0, hop = 0.0025, frameRate = 400.0;
     int lookahead = 0;
 
@@ -204,19 +269,31 @@ private:
     double delta = 0.0, delta2 = 0.0, linearSlope = 0.0, lastGoalTarget = 0.0;
     double prevShift = 0.0, wet = 0.0;
     double transitionFrom = 0.0;
-    long long transitionStart = -1;
+    long long transitionStart = -1, lastSwitchFrame = -1;
+    double lastInterval = 0.0;
 
-    // Vibrato analysis
+    // Melisma detection: frames of the most recent target switches
+    std::array<long long, 8> switches {};
+    int switchCount = 0;
+    bool melisma = false;
+
+    // Note statistics (drift and stability of the current note centre)
+    double noteSumT = 0.0, noteSumC = 0.0, noteSumTT = 0.0, noteSumTC = 0.0, noteSumCC = 0.0;
+    int noteFrames = 0;
+
+    // Vibrato analysis and resynthesis
     bool vibratoOn = false;
-    double vibratoRate = 5.5, vibratoDepth = 0.0;
+    double vibratoRate = 5.5, vibratoDepth = 0.0, vibratoAsym = 0.0, vibratoOnsetMs = 0.0;
+    double vibAmp = 0.0, vibResPhase = 0.0, prevV = 0.0;
+    bool vibResActive = false;
 
     // Artificial vibrato and humanisation
-    double vibPhase = 0.0, vibRateJitter = 0.0, vibDepthJitter = 0.0;
+    double vibPhase = 0.0, vibRateJitter = 0.0, vibDepthJitter = 0.0, vibReleaseEnv = 1.0;
     std::uint64_t noiseState = 0x5DEECE66Dull;
     double humanA = 0.0, humanB = 0.0, humanGain = 1.0;
+    double microRms = 0.0;
 
     KeyDetector keyDetector;
-    double keyStableFrames = 0.0;
     long long lastKeyNote = -1;
 };
 
