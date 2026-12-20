@@ -1,0 +1,106 @@
+#pragma once
+
+#include "DSP/Core/LockFree.h"
+#include "DSP/PitchCorrection/CorrectionPlanner.h"
+#include "DSP/PitchDetection/PitchAnalyzer.h"
+#include "DSP/Resynthesis/PsolaShifter.h"
+#include "DSP/Resynthesis/Tracks.h"
+
+#include <bitset>
+
+namespace zygote::tune
+{
+/** Processing quality: each mode fixes the analysis decoding lag, the correction lookahead and
+    hence the latency reported to the host (docs/LATENCY.md). */
+enum class QualityMode : std::uint8_t
+{
+    Live = 0,   // minimum latency for tracking: causal decisions, analysis data may be slightly late
+    Standard,   // aligned analysis, 10 ms decoding lag, 20 ms correction lookahead
+    High,       // 20 ms decoding lag, 100 ms lookahead: centred vibrato analysis, anticipation
+    Ultra,      // 40 ms decoding lag, 200 ms lookahead: mixing / rendering
+    Count
+};
+
+const char* qualityName (QualityMode q) noexcept;
+
+/** Every user-facing setting of the engine. */
+struct ZviaParameters
+{
+    CorrectionSettings correction;
+    double inputGainDb = 0.0;
+    double outputGainDb = 0.0;
+    double mix = 1.0;              // 0..1, latency-aligned dry/wet
+    bool bypass = false;
+};
+
+/** Layout-dependent configuration (changes require prepare(), off the audio thread). */
+struct ZviaConfiguration
+{
+    QualityMode quality = QualityMode::Standard;
+    double minHz = 70.0;
+    double maxHz = 1100.0;
+};
+
+/** Snapshot for the user interface, published by the audio thread through a triple buffer. */
+struct ZviaStatus
+{
+    KeyDetector::Result key {};
+    int latencySamples = 0;
+    double inputLevelDb = -120.0, outputLevelDb = -120.0;
+};
+
+/** ZYGOTE Vocal Intelligence Architecture — top-level processor.
+
+    Input conditioning -> Multi-Estimator Pitch Consensus (PitchAnalyzer) -> ZAPTE
+    (CorrectionPlanner) -> pitch-synchronous resynthesis (PsolaShifter) -> consonant-preservation
+    crossfade with the latency-aligned dry signal -> mix and output. Stereo is analysed as mid and
+    resynthesised with shared marks. Real-time contract: no allocation, locks or I/O in process();
+    the latency is fixed by prepare() and constant while processing. */
+class ZviaProcessor
+{
+public:
+    void prepare (double sampleRate, int maxBlockSize, int numChannels, const ZviaConfiguration& configuration);
+    void reset() noexcept;
+
+    void setParameters (const ZviaParameters& p) noexcept;
+    void setHeldNotes (const std::bitset<128>& notes) noexcept { planner.setHeldNotes (notes); }
+    void resetKeyDetection() noexcept { resetKeyRequested = true; }
+
+    void process (float* const* channels, int numChannels, int numSamples) noexcept;
+
+    [[nodiscard]] int getLatencySamples() const noexcept { return latency; }
+    [[nodiscard]] const ZviaConfiguration& getConfiguration() const noexcept { return config; }
+    [[nodiscard]] double getSampleRate() const noexcept { return fs; }
+
+    /** GUI side (one consumer thread). */
+    bool popFrame (CorrectionFrame& f) noexcept { return frames.pop (f); }
+    void readStatus (ZviaStatus& s) noexcept { status.read (s); }
+
+    static int lookaheadFrames (QualityMode q) noexcept;
+    static int decodingLagFrames (QualityMode q) noexcept;
+
+private:
+    double fs = 48000.0;
+    int channels = 2, latency = 0;
+    ZviaConfiguration config;
+    ZviaParameters params;
+    bool prepared = false;
+
+    PitchAnalyzer analyzer;
+    CorrectionPlanner planner;
+    PsolaShifter psola;
+    F0Track f0Track;
+    ShiftTrack shiftTrack;
+
+    double gIn = 1.0, gOut = 1.0, mixNow = 1.0, bypassMix = 0.0;
+    double gInTarget = 1.0, gOutTarget = 1.0, aGain = 0.0, bypassStep = 0.0;
+    long long sampleIndex = 0;
+    double sumIn = 0.0, sumOut = 0.0;
+    int statusCounter = 0, statusInterval = 4800, levelCount = 0;
+    bool resetKeyRequested = false;
+
+    SpscFifo<CorrectionFrame, 2048> frames;
+    TripleBuffer<ZviaStatus> status;
+};
+
+} // namespace zygote::tune
