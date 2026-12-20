@@ -1,4 +1,4 @@
-﻿#include "PluginProcessor/PluginProcessor.h"
+#include "PluginProcessor/PluginProcessor.h"
 #include "PluginEditor/PluginEditor.h"
 
 #include "DSP/HarmonicContext/Scales.h"
@@ -13,6 +13,9 @@ ZygoteTuneProcessor::ZygoteTuneProcessor()
       reader (state)
 {
     activeConfig = reader.configuration();
+    studioPlans = std::make_unique<tune::SnapshotBuffer<tune::StudioPlan>>();
+    zvia.setStudioPlans (studioPlans.get());
+    captureScratch.reserve (16384);
     startTimerHz (10);
 }
 
@@ -56,6 +59,7 @@ void ZygoteTuneProcessor::reconfigure (const tune::ZviaConfiguration& c)
 
 void ZygoteTuneProcessor::timerCallback()
 {
+    pollStudio();
     if (! preparedOnce)
         return;
     const auto c = reader.configuration();
@@ -110,11 +114,22 @@ void ZygoteTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             maxVelocity = std::max (maxVelocity, (double) velocities[(std::size_t) n]);
     if ((targets & ~held).any())
         maxVelocity = 1.0; // virtual notes play at full velocity
-    double bpm = 0.0;
+    double bpm = 0.0, seconds = 0.0;
+    bool playing = false;
     if (auto* head = getPlayHead())
         if (const auto pos = head->getPosition())
+        {
             if (const auto b = pos->getBpm())
                 bpm = *b;
+            playing = pos->getIsPlaying();
+            if (const auto ts = pos->getTimeInSamples())
+                seconds = (double) *ts / currentRate;
+            else if (const auto tsec = pos->getTimeInSeconds())
+                seconds = *tsec;
+        }
+    hostPlaying.store (playing, std::memory_order_relaxed);
+    hostSeconds.store (seconds, std::memory_order_relaxed);
+    zvia.setTimeline (playing, seconds);
 
     const int numCh = std::min (buffer.getNumChannels(), getTotalNumInputChannels());
     for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c)
@@ -183,6 +198,18 @@ void ZygoteTuneProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto copy = state.copyState();
     copy.setProperty ("stateVersion", params::kStateVersion, nullptr);
     copy.setProperty ("pluginVersion", ZYGOTE_VERSION_STRING, nullptr);
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        refreshStudioCache (true);
+    {
+        const juce::ScopedLock sl (studioCacheLock);
+        if (studioCache.getSize() > 0)
+        {
+            juce::ValueTree st ("STUDIO");
+            st.setProperty ("enabled", studioEnabled, nullptr);
+            st.setProperty ("data", studioCache.toBase64Encoding(), nullptr);
+            copy.appendChild (st, nullptr);
+        }
+    }
     if (auto xml = copy.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -191,7 +218,144 @@ void ZygoteTuneProcessor::setStateInformation (const void* data, int sizeInBytes
 {
     if (auto xml = getXmlFromBinary (data, sizeInBytes))
         if (xml->hasTagName (state.state.getType()))
-            state.replaceState (juce::ValueTree::fromXml (*xml));
+        {
+            auto tree = juce::ValueTree::fromXml (*xml);
+            juce::MemoryBlock blob;
+            bool enabled = true;
+            if (const auto st = tree.getChildWithName ("STUDIO"); st.isValid())
+            {
+                enabled = (bool) st.getProperty ("enabled", true);
+                blob.fromBase64Encoding (st.getProperty ("data").toString());
+                tree.removeChild (st, nullptr);
+            }
+            state.replaceState (tree);
+            if (juce::MessageManager::existsAndIsCurrentThread())
+            {
+                applyStudioBlob (blob, enabled);
+            }
+            else
+            {
+                const juce::ScopedLock sl (studioCacheLock);
+                pendingStudio = blob;
+                pendingStudioEnabled = enabled;
+                pendingStudioValid = true;
+            }
+        }
+}
+
+// Pitch Editing Studio -------------------------------------------------------------------------------
+
+tune::StudioModel::Snap ZygoteTuneProcessor::studioSnap() const
+{
+    const auto s = reader.read().correction;
+    tune::StudioModel::Snap snap;
+    snap.mask = tune::absoluteMask (s.scaleMask, s.keyRoot);
+    snap.referenceOffset = 1200.0 * std::log2 (std::clamp (s.referenceHz, 380.0, 500.0) / 440.0);
+    return snap;
+}
+
+void ZygoteTuneProcessor::setStudioEnabled (bool on)
+{
+    studioEnabled = on;
+    publishStudio();
+}
+
+void ZygoteTuneProcessor::setCaptureArmed (bool on)
+{
+    captureArmed = on;
+    zvia.setCaptureEnabled (on);
+}
+
+void ZygoteTuneProcessor::studioChanged()
+{
+    publishStudio();
+}
+
+void ZygoteTuneProcessor::publishStudio()
+{
+    if (studio.revision() == publishedRevision && studioEnabled == publishedEnabled)
+        return;
+    auto& plan = studioPlans->beginWrite();
+    studio.buildPlan (plan, studioEnabled);
+    studioPlans->endWrite();
+    publishedRevision = studio.revision();
+    publishedEnabled = studioEnabled;
+}
+
+void ZygoteTuneProcessor::refreshStudioCache (bool force)
+{
+    if (! force && studio.revision() == cachedRevision)
+        return;
+    juce::MemoryBlock compressed;
+    if (! studio.grid().empty() || ! studio.notes().empty() || ! studio.strokes().empty())
+    {
+        const auto raw = studio.serialise();
+        juce::MemoryOutputStream mos (compressed, false);
+        juce::GZIPCompressorOutputStream gz (mos, 6);
+        gz.write (raw.data(), raw.size());
+        gz.flush();
+    }
+    const juce::ScopedLock sl (studioCacheLock);
+    studioCache = std::move (compressed);
+    cachedRevision = studio.revision();
+}
+
+void ZygoteTuneProcessor::applyStudioBlob (const juce::MemoryBlock& compressed, bool enabled)
+{
+    studioEnabled = enabled;
+    bool ok = false;
+    if (compressed.getSize() > 0)
+    {
+        juce::MemoryInputStream mis (compressed, false);
+        juce::GZIPDecompressorInputStream gz (mis);
+        juce::MemoryBlock raw;
+        gz.readIntoMemoryBlock (raw);
+        ok = studio.deserialise (static_cast<const std::uint8_t*> (raw.getData()), raw.getSize());
+    }
+    if (! ok)
+        studio.clearAll();
+    publishStudio();
+    refreshStudioCache (true);
+}
+
+void ZygoteTuneProcessor::pollStudio()
+{
+    {
+        juce::MemoryBlock blob;
+        bool enabled = true, apply = false;
+        {
+            const juce::ScopedLock sl (studioCacheLock);
+            if (pendingStudioValid)
+            {
+                blob = pendingStudio;
+                enabled = pendingStudioEnabled;
+                pendingStudioValid = false;
+                apply = true;
+            }
+        }
+        if (apply)
+            applyStudioBlob (blob, enabled);
+    }
+    captureScratch.clear();
+    tune::CaptureFrame f;
+    while (captureScratch.size() < captureScratch.capacity() && zvia.popCapture (f))
+        captureScratch.push_back (f);
+    if (! captureScratch.empty())
+    {
+        studio.addCapture (captureScratch.data(), (int) captureScratch.size());
+        studio.segmentPending (studioSnap(), 0.5); // the last half second may still be sung
+    }
+    else if (studio.hasPendingCapture())
+    {
+        studio.segmentPending (studioSnap(), 0.0);
+    }
+    publishStudio();
+    // The host may ask for the state from another thread: keep a compressed copy at most every 2 s.
+    if (--cacheCountdown <= 0)
+    {
+        cacheCountdown = 20;
+        refreshStudioCache (false);
+    }
 }
 
 juce::AudioProcessorEditor* ZygoteTuneProcessor::createEditor()

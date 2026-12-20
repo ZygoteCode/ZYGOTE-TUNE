@@ -8,6 +8,8 @@
 #include "UI/PitchDisplay.h"
 #include "UI/PresetBar.h"
 #include "UI/VoicePanel.h"
+#include "UI/StudioInspector.h"
+#include "UI/StudioView.h"
 #include "UI/ZygoteLookAndFeel.h"
 
 #include <memory>
@@ -31,6 +33,7 @@ public:
     /** Pulls the latest analysis from the engine (normally on the 30 Hz timer; public for tools). */
     void refreshFromProcessor() { timerCallback(); }
     void showAdvancedTab (int index) { tabs.setCurrentTabIndex (index); }
+    void showStudioView (bool on) { showStudio (on); }
 
     static constexpr int kBaseWidth = 1180, kBaseHeight = 860;
 
@@ -57,6 +60,10 @@ private:
     ui::ModeSelector modes;
     ui::Toggle bypass;
     juce::TextButton aboutButton { "ABOUT" };
+    juce::TextButton studioButton { "STUDIO" };
+    std::unique_ptr<ui::StudioView> studioView;
+    std::unique_ptr<ui::StudioInspector> studioInspector;
+    void showStudio (bool on);
     ui::PitchDisplay display;
     ui::AnalysisPanel analysis;
     ui::NoteKeyboard keyboard;

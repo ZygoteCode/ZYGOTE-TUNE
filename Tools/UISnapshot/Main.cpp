@@ -39,7 +39,28 @@ int main (int argc, char** argv)
     if (editor == nullptr)
         return 1;
     editor->setSize (width, height);
-    editor->showAdvancedTab (tab);
+    const bool studio = tab == 99; // Pitch Editing Studio demo
+    if (! studio)
+        editor->showAdvancedTab (tab);
+
+    // A host transport that plays from 0 s, so the Studio can capture on the timeline.
+    struct Transport final : juce::AudioPlayHead
+    {
+        long long samples = 0;
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo p;
+            p.setIsPlaying (true);
+            p.setTimeInSamples (samples);
+            p.setBpm (120.0);
+            return p;
+        }
+    } transport;
+    if (studio)
+    {
+        processor.setPlayHead (&transport);
+        processor.setCaptureArmed (true);
+    }
 
     // Melody (MIDI notes, durations in s), each sung with a fixed detune; vibrato after 0.3 s.
     struct Note { int midi; double dur, detune; };
@@ -89,6 +110,35 @@ int main (int argc, char** argv)
             buffer.setSample (1, i, (float) v);
         }
         processor.processBlock (buffer, midi);
+        transport.samples += block;
+        if (studio && b % 10 == 0)
+            processor.pollStudio();
+        editor->refreshFromProcessor();
+    }
+    if (studio)
+    {
+        processor.setCaptureArmed (false);
+        for (int k = 0; k < 4; ++k)
+            processor.pollStudio();
+        auto& model = processor.getStudio();
+        const auto snap = processor.studioSnap();
+        const auto& notes = model.notes();
+        if (notes.size() >= 6)
+        {
+            model.setTarget (notes[3].id, notes[3].targetCents + 200.0);                      // moved up a tone
+            model.quantize ({ notes[1].id, notes[2].id }, snap, 1.0f, 0.0f);                  // selective quantisation
+            model.setParam ({ notes[5].id }, zygote::tune::StudioModel::Param::Vibrato, 0.0f); // vibrato removed
+            const double a = notes[4].start, b2 = notes[4].end;
+            std::vector<zygote::tune::StudioCurvePoint> curve;
+            for (int k = 0; k <= 20; ++k)
+            {
+                const double u = k / 20.0;
+                curve.push_back ({ a + u * (b2 - a), (float) (notes[4].targetCents + 150.0 * std::sin (3.14159 * u)), 0 });
+            }
+            model.addStroke (curve);
+        }
+        processor.studioChanged();
+        editor->showStudioView (true);
         editor->refreshFromProcessor();
     }
 

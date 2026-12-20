@@ -43,6 +43,28 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     aboutButton.setTooltip ("Version, licence and credits");
     aboutButton.onClick = [this] { showAbout(); };
 
+    // Pitch Editing Studio: replaces the live pitch display and the analysis panel when active.
+    ui::StudioHost studioHost;
+    studioHost.model = &processor.getStudio();
+    studioHost.snap = [this] { return processor.studioSnap(); };
+    studioHost.edited = [this] { processor.studioChanged(); };
+    studioHost.hostSeconds = [this] { return processor.getHostSeconds(); };
+    studioHost.hostPlaying = [this] { return processor.isHostPlaying(); };
+    studioHost.captureArmed = [this] { return processor.isCaptureArmed(); };
+    studioHost.setCaptureArmed = [this] (bool on) { processor.setCaptureArmed (on); };
+    studioHost.editsEnabled = [this] { return processor.isStudioEnabled(); };
+    studioHost.setEditsEnabled = [this] (bool on) { processor.setStudioEnabled (on); };
+    studioView = std::make_unique<ui::StudioView> (studioHost);
+    studioInspector = std::make_unique<ui::StudioInspector> (studioHost, *studioView);
+    studioView->onSelectionChanged = [this] { studioInspector->update(); };
+    canvas.addChildComponent (*studioView);
+    canvas.addChildComponent (*studioInspector);
+    studioButton.setClickingTogglesState (true);
+    studioButton.setColour (juce::TextButton::buttonOnColourId, col::targetNote.darker (0.35f));
+    studioButton.setTooltip ("Pitch Editing Studio: capture the track's pitch on the host timeline, then edit notes (targets, selective quantisation, drift, vibrato, transitions, onsets) or draw pitch curves. Undo/redo with Ctrl+Z / Ctrl+Y.");
+    studioButton.onClick = [this] { showStudio (studioButton.getToggleState()); };
+    canvas.addAndMakeVisible (studioButton);
+
     quality = &addCombo (pid::quality, "Processing quality and latency: Live (~3 ms, formants follow pitch), Standard, High (100 ms lookahead), Ultra (200 ms, for mixing). Changing it re-prepares the engine.");
     voice = &addCombo (pid::voice, "Pitch-search range. A narrower range lowers latency and avoids octave errors.");
     key = &addCombo (pid::key, "Key root");
@@ -221,6 +243,9 @@ void ZygoteTuneEditor::layoutCanvas()
 
     display.setBounds (12, 104, 820, 346);
     analysis.setBounds (842, 104, kBaseWidth - 854, 346);
+    studioView->setBounds (display.getBounds());
+    studioInspector->setBounds (analysis.getBounds());
+    studioButton.setBounds (206, 20, 82, 28);
 
     // Musical context row
     key->setBounds (12, 478, 70, 24);
@@ -259,9 +284,30 @@ void ZygoteTuneEditor::layoutCanvas()
     velocityToggle->setBounds (650, 40, 120, 24);
 }
 
+void ZygoteTuneEditor::showStudio (bool on)
+{
+    studioButton.setToggleState (on, juce::dontSendNotification);
+    studioView->setVisible (on);
+    studioInspector->setVisible (on);
+    display.setVisible (! on);
+    analysis.setVisible (! on);
+    if (on)
+    {
+        studioInspector->update();
+        studioView->grabKeyboardFocus();
+    }
+}
+
 bool ZygoteTuneEditor::keyPressed (const juce::KeyPress& k)
 {
     const auto mods = k.getModifiers();
+    if (studioView->isVisible() && mods.isCommandDown() && (k.getKeyCode() == 'Z' || k.getKeyCode() == 'Y'))
+    {
+        // Studio edits have their own history; parameter changes keep the host-side undo.
+        const bool redo = k.getKeyCode() == 'Y' || mods.isShiftDown();
+        if (redo ? studioView->redo() : studioView->undo())
+            return true;
+    }
     if (mods.isCommandDown() && k.getKeyCode() == 'Z')
     {
         mods.isShiftDown() ? processor.getUndoManager().redo() : processor.getUndoManager().undo();
@@ -291,6 +337,11 @@ void ZygoteTuneEditor::showAbout()
 
 void ZygoteTuneEditor::timerCallback()
 {
+    if (studioView->isVisible())
+    {
+        studioView->refresh();
+        studioInspector->repaint (0, 0, studioInspector->getWidth(), 90); // status lines
+    }
     auto& engine = processor.getEngine();
     tune::CorrectionFrame f;
     bool any = false;

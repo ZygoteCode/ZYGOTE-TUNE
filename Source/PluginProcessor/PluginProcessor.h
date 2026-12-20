@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Studio/StudioModel.h"
 #include "DSP/ZviaProcessor.h"
 #include "Parameters/ParameterLayout.h"
 #include "Presets/PresetManager.h"
@@ -62,10 +63,28 @@ public:
     /** Applies the detected key (if confident) to the key/scale parameters. Message thread. */
     bool applyDetectedKey();
 
+    // Pitch Editing Studio (message thread) ------------------------------------------------------
+    tune::StudioModel& getStudio() noexcept { return studio; }
+    /** Snapping context from the current key, scale and reference. */
+    [[nodiscard]] tune::StudioModel::Snap studioSnap() const;
+    /** Publishes the edit plan to the audio thread after an edit. */
+    void studioChanged();
+    [[nodiscard]] bool isStudioEnabled() const noexcept { return studioEnabled; }
+    void setStudioEnabled (bool on);
+    [[nodiscard]] bool isCaptureArmed() const noexcept { return captureArmed; }
+    void setCaptureArmed (bool on);
+    [[nodiscard]] double getHostSeconds() const noexcept { return hostSeconds.load (std::memory_order_relaxed); }
+    [[nodiscard]] bool isHostPlaying() const noexcept { return hostPlaying.load (std::memory_order_relaxed); }
+    /** Drains the capture, segments and publishes (the 10 Hz timer; public for tools and tests). */
+    void pollStudio();
+
 private:
     juce::AudioProcessorEditor* createEditor() override;
     void timerCallback() override;
     void reconfigure (const tune::ZviaConfiguration& c);
+    void publishStudio();
+    void refreshStudioCache (bool force);
+    void applyStudioBlob (const juce::MemoryBlock& compressed, bool enabled);
 
     juce::UndoManager undoManager;
     juce::AudioProcessorValueTreeState state;
@@ -77,6 +96,19 @@ private:
     double currentRate = 48000.0;
     int currentBlock = 512;
     bool preparedOnce = false;
+
+    tune::StudioModel studio;
+    std::unique_ptr<tune::SnapshotBuffer<tune::StudioPlan>> studioPlans;
+    std::vector<tune::CaptureFrame> captureScratch;
+    bool studioEnabled = true, captureArmed = false, publishedEnabled = true;
+    std::uint64_t publishedRevision = 0, cachedRevision = 0;
+    int cacheCountdown = 0;
+    juce::CriticalSection studioCacheLock;   // guards the cached blob and the pending state below
+    juce::MemoryBlock studioCache;            // gzip of the serialised model (host state requests)
+    juce::MemoryBlock pendingStudio;          // state restored off the message thread, applied by the timer
+    bool pendingStudioValid = false, pendingStudioEnabled = true;
+    std::atomic<double> hostSeconds { 0.0 };
+    std::atomic<bool> hostPlaying { false };
 
     std::bitset<128> held;
     std::array<float, 128> velocities {};

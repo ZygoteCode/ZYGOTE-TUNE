@@ -195,3 +195,42 @@ TEST_CASE ("The editor opens and closes without a host", "[plugin][editor]")
     CHECK (editor->getWidth() == ZygoteTuneEditor::kBaseWidth);
     editor.reset();
 }
+
+TEST_CASE ("Pitch Editing Studio edits survive a state round trip and drive the engine", "[plugin][studio]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    auto a = std::make_unique<zygote::ZygoteTuneProcessor>();
+    auto& model = a->getStudio();
+    std::vector<zygote::tune::CaptureFrame> cap;
+    for (int k = 0; k < 800; ++k)
+    {
+        const double t = 0.5 + k * 0.0025;
+        cap.push_back ({ t, (float) (t < 1.5 ? 5715.0 : 6020.0), 0.9f, -20.0f, true });
+    }
+    model.addCapture (cap.data(), (int) cap.size());
+    model.segmentPending (a->studioSnap());
+    REQUIRE (model.notes().size() == 2);
+    model.setTarget (model.notes()[1].id, 6200.0);
+    model.addStroke ({ { 0.6, 5700.0f, 0 }, { 0.8, 5750.0f, 0 } });
+    a->setStudioEnabled (false);
+    a->studioChanged();
+
+    juce::MemoryBlock state;
+    a->getStateInformation (state);
+    auto b = std::make_unique<zygote::ZygoteTuneProcessor>();
+    b->setStateInformation (state.getData(), (int) state.getSize());
+    const auto& m2 = b->getStudio();
+    REQUIRE (m2.notes().size() == 2);
+    CHECK (m2.notes()[1].targetCents == 6200.0);
+    CHECK (m2.notes()[1].edited);
+    CHECK (m2.strokes().size() == 1);
+    CHECK (m2.grid().size() == model.grid().size());
+    CHECK_FALSE (b->isStudioEnabled());
+
+    // A state without Studio data clears the Studio.
+    auto c = std::make_unique<zygote::ZygoteTuneProcessor>();
+    juce::MemoryBlock plain;
+    c->getStateInformation (plain);
+    b->setStateInformation (plain.getData(), (int) plain.getSize());
+    CHECK (b->getStudio().notes().empty());
+}
