@@ -3,6 +3,7 @@
 #include "DSP/Core/LockFree.h"
 #include "DSP/PitchCorrection/CorrectionPlanner.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
+#include "DSP/Resynthesis/LiveShifter.h"
 #include "DSP/Resynthesis/PsolaShifter.h"
 #include "DSP/Resynthesis/Tracks.h"
 
@@ -14,7 +15,7 @@ namespace zygote::tune
     hence the latency reported to the host (docs/LATENCY.md). */
 enum class QualityMode : std::uint8_t
 {
-    Live = 0,   // minimum latency for tracking: causal decisions, analysis data may be slightly late
+    Live = 0,   // low-latency engine for tracking (~3 ms): causal decisions, formants follow pitch
     Standard,   // aligned analysis, 10 ms decoding lag, 20 ms correction lookahead
     High,       // 20 ms decoding lag, 100 ms lookahead: centred vibrato analysis, anticipation
     Ultra,      // 40 ms decoding lag, 200 ms lookahead: mixing / rendering
@@ -52,8 +53,9 @@ struct ZviaStatus
 /** ZYGOTE Vocal Intelligence Architecture — top-level processor.
 
     Input conditioning -> Multi-Estimator Pitch Consensus (PitchAnalyzer) -> ZAPTE
-    (CorrectionPlanner) -> pitch-synchronous resynthesis (PsolaShifter) -> consonant-preservation
-    crossfade with the latency-aligned dry signal -> mix and output. Stereo is analysed as mid and
+    (CorrectionPlanner) -> resynthesis -> consonant-preservation crossfade with the latency-aligned
+    dry signal -> mix and output. Resynthesis: the formant-preserving PSOLA engine in Standard,
+    High and Ultra; the variable-rate pitch-synchronous LiveShifter in Live mode. Stereo is analysed as mid and
     resynthesised with shared marks. Real-time contract: no allocation, locks or I/O in process();
     the latency is fixed by prepare() and constant while processing. */
 class ZviaProcessor
@@ -89,6 +91,8 @@ private:
     PitchAnalyzer analyzer;
     CorrectionPlanner planner;
     PsolaShifter psola;
+    LiveShifter live;
+    bool useLive = false;
     F0Track f0Track;
     ShiftTrack shiftTrack;
 

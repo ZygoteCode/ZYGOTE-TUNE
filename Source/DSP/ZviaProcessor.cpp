@@ -77,7 +77,9 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     if (config.quality != QualityMode::Live)
         wanted = std::max (psolaMin, analyzer.getAnalysisDelaySamples() + plannerLookahead * hopIn + (int) std::ceil (1.1 * t0Max) + hopIn);
     psola.prepare (fs, channels, config.minHz, config.maxHz, wanted);
-    latency = psola.getLatencySamples();
+    live.prepare (fs, channels, config.minHz, config.maxHz);
+    useLive = config.quality == QualityMode::Live;
+    latency = useLive ? live.getLatencySamples() : psola.getLatencySamples();
 
     aGain = onePoleCoefficient (kGainTauS, fs);
     bypassStep = 1.0 / (kBypassFadeS * fs);
@@ -91,6 +93,7 @@ void ZviaProcessor::reset() noexcept
     analyzer.reset();
     planner.reset();
     psola.reset();
+    live.reset();
     f0Track.reset ({ 0.0, 0.0 });
     shiftTrack.reset ({ 0.0, 1.0, 0.0 });
     planner.setSettings (params.correction);
@@ -171,12 +174,23 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         }
 
         // Resynthesis and consonant-preservation crossfade.
-        psola.process (in, mono, wetOut, f0Track, shiftTrack);
-        const double outTime = (double) (sampleIndex - latency);
-        const double wet = clamp01 (shiftTrack.at (outTime)[2]);
+        double wet = 1.0;
+        if (useLive)
+        {
+            // Low-latency engine: the newest plan and analysis are applied at once (no lookahead).
+            const auto& sh = shiftTrack.latest();
+            const auto& f0 = f0Track.latest();
+            const bool voiced = f0[0] > 0.0 && f0[1] >= 0.5;
+            live.process (in, wetOut, centsToRatio (std::clamp (sh[0], -2400.0, 2400.0)), voiced ? fs / f0[0] : 0.0, voiced);
+        }
+        else
+        {
+            psola.process (in, mono, wetOut, f0Track, shiftTrack);
+            wet = clamp01 (shiftTrack.at ((double) (sampleIndex - latency))[2]);
+        }
         for (int c = 0; c < C; ++c)
         {
-            const double dry = psola.delayedInput (c);
+            const double dry = useLive ? live.delayedInput (c) : psola.delayedInput (c);
             const double tuned = dry + wet * (wetOut[c] - dry);
             double y = gOut * (dry + mixNow * (tuned - dry));
             if (bypassMix > 0.0)
