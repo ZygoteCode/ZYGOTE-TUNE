@@ -29,6 +29,7 @@ public:
 
     /** Pulls the latest analysis from the engine (normally on the 30 Hz timer; public for tools). */
     void refreshFromProcessor() { timerCallback(); }
+    void showAdvancedTab (int index) { tabs.setCurrentTabIndex (index); }
 
     static constexpr int kBaseWidth = 1180, kBaseHeight = 860;
 

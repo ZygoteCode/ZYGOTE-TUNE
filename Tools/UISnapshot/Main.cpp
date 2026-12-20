@@ -2,7 +2,7 @@
 // synthetic sung melody (detuned notes, vibrato on long notes, consonant gaps), so the interface
 // can be reviewed without a host.
 //
-//   zygote_tune_ui_snapshot <out.png> [width height [mode-index]]
+//   zygote_tune_ui_snapshot <out.png> [width height [mode-index [advanced-tab]]]
 
 #include "PluginEditor/PluginEditor.h"
 #include "PluginProcessor/PluginProcessor.h"
@@ -20,6 +20,7 @@ int main (int argc, char** argv)
     const int width = argc >= 4 ? std::atoi (argv[2]) : zygote::ZygoteTuneEditor::kBaseWidth;
     const int height = argc >= 4 ? std::atoi (argv[3]) : zygote::ZygoteTuneEditor::kBaseHeight;
     const int mode = argc >= 5 ? std::atoi (argv[4]) : 1;
+    const int tab = argc >= 6 ? std::atoi (argv[5]) : 0;
 
     juce::ScopedJuceInitialiser_GUI juceInit;
     zygote::ZygoteTuneProcessor processor;
@@ -38,6 +39,7 @@ int main (int argc, char** argv)
     if (editor == nullptr)
         return 1;
     editor->setSize (width, height);
+    editor->showAdvancedTab (tab);
 
     // Melody (MIDI notes, durations in s), each sung with a fixed detune; vibrato after 0.3 s.
     struct Note { int midi; double dur, detune; };

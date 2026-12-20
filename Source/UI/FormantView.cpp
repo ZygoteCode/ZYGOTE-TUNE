@@ -82,25 +82,25 @@ void FormantView::paint (juce::Graphics& g)
 
     // Read-outs
     auto line = [&] (const juce::String& label, const juce::String& value, juce::Colour c) {
-        auto row = info.removeFromTop (18.0f);
-        g.setFont (font (12.5f));
+        auto row = info.removeFromTop (15.5f);
+        g.setFont (font (12.0f));
         g.setColour (colours::textSecondary);
         g.drawText (label, row, juce::Justification::centredLeft);
         g.setColour (c);
         g.drawText (value, row, juce::Justification::centredRight);
     };
-    info.removeFromTop (4.0f);
+    info.removeFromTop (1.0f);
     line ("formant shift", juce::String (shiftCents, 0) + " ct", colours::formant);
     line ("preserve", juce::String ((int) preserve) + " %", colours::formant);
     line ("F1 / F2 in", snap.valid ? juce::String ((int) snap.inputHz[0]) + " / " + juce::String ((int) snap.inputHz[1]) + " Hz" : "-", colours::inputPitch);
     line ("F1 / F2 out", snap.valid ? juce::String ((int) snap.outputHz[0]) + " / " + juce::String ((int) snap.outputHz[1]) + " Hz" : "-", colours::formant);
     line ("displacement", snap.valid ? juce::String (snap.displacementPct, 1) + " %" : "-", colours::textPrimary);
     line ("envelope difference", snap.valid ? juce::String (snap.differenceDb, 1) + " dB" : "-", colours::textPrimary);
-    auto row = info.removeFromTop (20.0f);
-    g.setFont (font (12.5f));
+    auto row = info.removeFromTop (16.0f);
+    g.setFont (font (12.0f));
     g.setColour (colours::textSecondary);
     g.drawText ("confidence", row.removeFromLeft (80.0f), juce::Justification::centredLeft);
-    auto bar = row.reduced (0.0f, 6.0f);
+    auto bar = row.reduced (0.0f, 4.5f);
     g.setColour (colours::panelRaised);
     g.fillRoundedRectangle (bar, 3.0f);
     g.setColour (colours::confidence);
