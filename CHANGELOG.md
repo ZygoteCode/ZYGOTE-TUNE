@@ -4,6 +4,24 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-20
+
+### Added
+- **Formant Contrast** (-100..+100 %): flattens or sharpens the formant peaks of the spectral envelope
+  (true envelope scaled around its mean over 100 Hz - 8 kHz; +100 % doubles the peaks in dB).
+- **Formant Freeze**: holds the timbre (spectral envelope) of a settled voiced moment while the pitch
+  keeps moving.
+- Both run on the spectral path: in Auto the phase vocoder takes over with a 50 ms crossfade while
+  either is active; the Voice and HNM engines and Live quality ignore them. CONTRAST knob and FREEZE
+  toggle on the FORMANT & OUTPUT page; 74 parameters.
+- Presets: Formant Sharpener, Vowel Freeze (201 in total).
+
+### Fixed
+- Stereo image with a delay between the channels (quality benchmark defect 6): the PSOLA engine now
+  estimates the inter-channel delay and offsets each channel's grains, with a window sum per channel.
+  At ±500 cents the level difference stays within 0.15 dB per note (was up to 1.36 dB) and the delay
+  within 0.496-0.505 ms for 0.5 ms in.
+
 ## [0.1.0] - 2026-12-20
 
 First complete release.

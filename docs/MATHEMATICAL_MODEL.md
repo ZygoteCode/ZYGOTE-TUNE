@@ -257,6 +257,25 @@ Tre motori con lo stesso contratto (traccia F0, traccia dello shift `{Δ, β, we
 Tutti i motori che usano il percorso spettrale condividono una sola latenza `L ≥ N`; con HNM l'orchestratore
 usa `L = D_an + Λ·hop + L_HNM`, così la traccia F0 copre già il bordo lontano di ogni finestra d'analisi.
 
+### 8.1 Elaborazione dell'inviluppo (v0.2.0, solo percorso spettrale)
+
+Sull'inviluppo bersaglio `T(j) = V(j/β)`:
+- **Formant Contrast** κ ∈ [−1, 1]: `T'(j) = μ + (1 + κ)·(T(j) − μ)`, μ = media di T su 100 Hz – 8 kHz
+  (κ = −1 inviluppo piatto, κ = +1 picchi formantici raddoppiati in dB). Misurato: dispersione dei livelli
+  armonici 7.4 dB → 14.7 dB a +100 %, ≈ 0 a −100 %.
+- **Formant Freeze**: `V_f` = inviluppo catturato dopo 6 frame voiced consecutivi (nota assestata); finché è
+  attivo `T(j) = V_f(j/β)`, quindi `|Y| = |X|·V_f/V`: il timbro resta quello catturato. Misurato: 0.6 dB
+  dall'inviluppo congelato su una vocale diversa (3.x dB da quella cantata).
+- Il guadagno totale resta normalizzato (sez. 8). In Auto, se κ ≠ 0 o Freeze, il peso del motore spettrale
+  è portato a 1 con τ = 50 ms; Voice, HNM e Live ignorano questi controlli.
+
+### 8.2 Immagine stereo nel PSOLA (v0.2.0)
+
+Ritardo tra i canali d = argmax della correlazione normalizzata L/R su 1024 campioni ogni 2048 (|lag| ≤ 1.5 ms,
+raffinamento parabolico, accettato se il picco ≥ 0.6, lisciato con passo 0.3). I segni restano quelli del mono;
+il canale c legge e posiziona i grani con offset `δ_c = ∓d/2`: `y_c(k) += w(k − s − δ_c)·x_c(m + δ_c + (k − s − δ_c)·β)`,
+con una somma delle finestre per canale (ogni canale resta una partizione dell'unità, identità a shift 0).
+
 ## 9. Condizionamento dell'ingresso e integrità dell'uscita
 
 - Analisi: passa-alto Butterworth del 2° ordine a 30 Hz sul segnale mono prima del decimatore (il DC puro

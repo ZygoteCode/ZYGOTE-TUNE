@@ -76,6 +76,14 @@ ridimensionabile (interfaccia vettoriale scalata), tooltip su ogni controllo.
   in più in Standard e più CPU.
 - In qualità Live si usa sempre il motore a bassa latenza. Cambiare motore ri-prepara il motore audio.
 
+## Formanti: Contrast e Freeze (scheda FORMANT & OUTPUT, v0.2.0)
+- **Contrast** (−100…+100 %): valori negativi appiattiscono i picchi formantici (suono più neutro, al limite
+  sussurrato/robotico), positivi li accentuano (voce più presente e articolata).
+- **FREEZE**: blocca il timbro della prossima vocale stabile; la melodia continua a muoversi con quel timbro.
+  Spegni e riaccendi per catturarne un'altra.
+- Funzionano con i motori Auto e Spectral (in Auto il motore spettrale subentra con una dissolvenza di 50 ms);
+  nessun effetto con Voice, HNM o in qualità Live.
+
 ## Schede HUMANIZE e MIDI & CHORDS
 - **HUMANIZE**: quote della manopola Humanize — Naturalness (note lunghe più morbide e libere fino a 12 cent),
   Expressiveness (mantiene gli scoop d'attacco), Pitch Variation (micro-variazione naturale solo dove manca),
@@ -119,6 +127,6 @@ di ricerca e bicordi (terze, seste) vengono lasciati intatti.
   livello si correggono meno (confidenza ridotta).
 - Motore Live: i formanti seguono il pitch sugli spostamenti grandi; usa Standard o superiore per
   la preservazione dei formanti e per le funzioni che richiedono lookahead.
-- Immagine stereo: con un ritardo tra i canali il motore Standard può alterare la differenza di livello
-  (fino a ~1.4 dB a ±500 cent).
+- Immagine stereo: in qualità Live un ritardo tra i canali scala con lo shift (ricampionamento); nei motori
+  Standard il ritardo e la differenza di livello sono conservati (corretto in 0.2.0).
 - Nessun test d'ascolto, nessun test in DAW automatizzato, niente ARA2 e build macOS.

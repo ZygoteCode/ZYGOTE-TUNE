@@ -1,8 +1,8 @@
 {
  "meta": {
-  "date": "2026-12-20T17:18:42",
+  "date": "2026-12-20T18:27:56",
   "exe": "Research\\Tools\\zygote_tune_render_quality.exe",
-  "exe_sha256": "752d2e2d7e7ba0f21ae7083782f88b508f7a73cb346d212b7f76b17cf9cd1ed3",
+  "exe_sha256": "efd18f9568323902f26e41335c17ebbb348c046f843a4197ab8db931edbff7d1",
   "fs": 48000,
   "tally": {
    "renders": 302,
@@ -900,11 +900,11 @@
    "engine": "std",
    "itd_in": 0.5,
    "ild_in": -3.003,
-   "itd_med": 0.501,
-   "itd_min": 0.495,
-   "itd_max": 0.506,
-   "ild_med": -2.985,
-   "ild_dev": 0.051,
+   "itd_med": 0.5,
+   "itd_min": 0.499,
+   "itd_max": 0.501,
+   "ild_med": -3.002,
+   "ild_dev": 0.021,
    "coh_min": 1.0
   },
   {
@@ -913,11 +913,11 @@
    "engine": "std_p0",
    "itd_in": 0.5,
    "ild_in": -3.003,
-   "itd_med": 0.501,
-   "itd_min": 0.493,
-   "itd_max": 0.509,
-   "ild_med": -3.001,
-   "ild_dev": 0.022,
+   "itd_med": 0.5,
+   "itd_min": 0.499,
+   "itd_max": 0.501,
+   "ild_med": -3.002,
+   "ild_dev": 0.023,
    "coh_min": 1.0
   },
   {
@@ -939,12 +939,12 @@
    "engine": "std",
    "itd_in": 0.5,
    "ild_in": -3.003,
-   "itd_med": 0.467,
-   "itd_min": 0.455,
-   "itd_max": 0.485,
-   "ild_med": -2.094,
-   "ild_dev": 1.417,
-   "coh_min": 0.962
+   "itd_med": 0.499,
+   "itd_min": 0.496,
+   "itd_max": 0.504,
+   "ild_med": -2.967,
+   "ild_dev": 0.154,
+   "coh_min": 0.999
   },
   {
    "case": "ITD 0.50 ms, ILD -3 dB",
@@ -952,12 +952,12 @@
    "engine": "std_p0",
    "itd_in": 0.5,
    "ild_in": -3.003,
-   "itd_med": 0.376,
-   "itd_min": 0.369,
-   "itd_max": 0.381,
+   "itd_med": 0.496,
+   "itd_min": 0.485,
+   "itd_max": 0.516,
    "ild_med": -3.002,
-   "ild_dev": 0.03,
-   "coh_min": 1.0
+   "ild_dev": 0.035,
+   "coh_min": 0.999
   },
   {
    "case": "ITD 0.50 ms, ILD -3 dB",
@@ -978,12 +978,12 @@
    "engine": "std",
    "itd_in": 0.5,
    "ild_in": -3.003,
-   "itd_med": 0.492,
-   "itd_min": 0.486,
-   "itd_max": 0.494,
-   "ild_med": -2.702,
-   "ild_dev": 0.793,
-   "coh_min": 0.957
+   "itd_med": 0.5,
+   "itd_min": 0.499,
+   "itd_max": 0.501,
+   "ild_med": -3.018,
+   "ild_dev": 0.063,
+   "coh_min": 0.999
   },
   {
    "case": "ITD 0.50 ms, ILD -3 dB",
@@ -991,12 +991,12 @@
    "engine": "std_p0",
    "itd_in": 0.5,
    "ild_in": -3.003,
-   "itd_med": 0.669,
-   "itd_min": 0.658,
-   "itd_max": 0.68,
-   "ild_med": -3.003,
-   "ild_dev": 0.015,
-   "coh_min": 1.0
+   "itd_med": 0.505,
+   "itd_min": 0.475,
+   "itd_max": 0.523,
+   "ild_med": -3.005,
+   "ild_dev": 0.008,
+   "coh_min": 0.999
   },
   {
    "case": "ITD 0, ILD -6 dB",
@@ -1017,11 +1017,11 @@
    "engine": "std",
    "itd_in": -0.0,
    "ild_in": -6.0,
-   "itd_med": 0.0,
-   "itd_min": -0.0,
+   "itd_med": -0.0,
+   "itd_min": -0.001,
    "itd_max": 0.0,
    "ild_med": -6.0,
-   "ild_dev": 0.0,
+   "ild_dev": 0.002,
    "coh_min": 1.0
   },
   {
@@ -1030,11 +1030,11 @@
    "engine": "std_p0",
    "itd_in": -0.0,
    "ild_in": -6.0,
-   "itd_med": 0.0,
-   "itd_min": -0.0,
+   "itd_med": -0.0,
+   "itd_min": -0.002,
    "itd_max": 0.0,
-   "ild_med": -6.0,
-   "ild_dev": 0.0,
+   "ild_med": -5.999,
+   "ild_dev": 0.003,
    "coh_min": 1.0
   },
   {
@@ -1056,12 +1056,12 @@
    "engine": "std",
    "itd_in": -0.0,
    "ild_in": -6.0,
-   "itd_med": -0.0,
+   "itd_med": 0.001,
    "itd_min": -0.0,
-   "itd_max": 0.0,
-   "ild_med": -6.0,
-   "ild_dev": 0.0,
-   "coh_min": 1.0
+   "itd_max": 0.006,
+   "ild_med": -6.045,
+   "ild_dev": 0.178,
+   "coh_min": 0.999
   },
   {
    "case": "ITD 0, ILD -6 dB",
@@ -1069,12 +1069,12 @@
    "engine": "std_p0",
    "itd_in": -0.0,
    "ild_in": -6.0,
-   "itd_med": -0.0,
-   "itd_min": -0.0,
-   "itd_max": -0.0,
-   "ild_med": -6.0,
-   "ild_dev": 0.0,
-   "coh_min": 1.0
+   "itd_med": 0.006,
+   "itd_min": -0.002,
+   "itd_max": 0.024,
+   "ild_med": -5.999,
+   "ild_dev": 0.004,
+   "coh_min": 0.998
   },
   {
    "case": "ITD 0, ILD -6 dB",
@@ -1097,10 +1097,10 @@
    "ild_in": -6.0,
    "itd_med": 0.0,
    "itd_min": -0.0,
-   "itd_max": 0.0,
-   "ild_med": -6.0,
-   "ild_dev": 0.0,
-   "coh_min": 1.0
+   "itd_max": 0.002,
+   "ild_med": -6.013,
+   "ild_dev": 0.053,
+   "coh_min": 0.999
   },
   {
    "case": "ITD 0, ILD -6 dB",
@@ -1108,12 +1108,12 @@
    "engine": "std_p0",
    "itd_in": -0.0,
    "ild_in": -6.0,
-   "itd_med": -0.0,
-   "itd_min": -0.0,
-   "itd_max": 0.0,
-   "ild_med": -6.0,
-   "ild_dev": 0.0,
-   "coh_min": 1.0
+   "itd_med": -0.008,
+   "itd_min": -0.038,
+   "itd_max": 0.002,
+   "ild_med": -5.999,
+   "ild_dev": 0.004,
+   "coh_min": 0.998
   }
  ],
  "noise": [

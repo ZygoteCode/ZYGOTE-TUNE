@@ -105,3 +105,10 @@ prima dei controlli di robustezza del round 2; il loro confronto "dopo" è nel r
 
 ### 8.5 Non ancora fatto
 Test d'ascolto, test in DAW e pluginval, confronto con prodotti commerciali.
+
+### 8.6 v0.2.0
+- Stereo (0.5 ms, −3 dB tra i canali, ±500 cent, motore Standard): ILD −2.97…−3.02 dB (max 0.15 dB per nota),
+  ITD 0.496–0.505 ms, coerenza ≥ 0.999 (prima: ILD alterato fino a 1.36 dB). Test di regressione in
+  `QualityDefectTests` (senza la correzione: 2.58 dB invece di 3.00).
+- Formant Contrast: dispersione dell'inviluppo 7.4 → 14.7 dB a +100 %, ≈ 0 a −100 %; Formant Freeze: 0.6 dB
+  dall'inviluppo congelato. 103 casi DSP, 8 casi del plug-in, 201 preset renderizzati.

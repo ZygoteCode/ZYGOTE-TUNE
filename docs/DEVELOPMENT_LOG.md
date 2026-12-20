@@ -56,3 +56,9 @@ Registro cronologico delle decisioni tecniche, dei risultati misurati e dei prob
 - Benchmark su dati reali (vocadito, PTDB-TUG, VocalSet scaricati con approvazione dell'utente, non versionati).
 - Centro senza vibrato ai minimi quadrati per i modi con poco lookahead; fonazione (modale, breathy, testa, fry).
 - 199 preset; documentazione aggiornata.
+
+## 2026-12-20 — 0.2.0: formanti avanzate e immagine stereo
+
+- Formant Contrast e Formant Freeze nel motore spettrale (true envelope), con presa in carico automatica in Auto.
+- Correzione dell'immagine stereo nel PSOLA (ritardo tra i canali stimato e compensato per canale).
+- 74 parametri, 201 preset; benchmark di qualità stereo rieseguito.

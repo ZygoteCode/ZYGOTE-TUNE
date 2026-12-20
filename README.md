@@ -41,6 +41,9 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   and consonants stay untouched). **Auto** runs PSOLA and the vocoder side by side and crossfades
   frame by frame by the reliability of the analysis.
 - **Honest latency.** Four quality modes, each with a fixed latency reported to the host.
+- **Formant processing.** Formant shift and preservation in every engine, plus Formant Contrast
+  (flatten or sharpen the formant peaks of the spectral envelope) and Formant Freeze (keep one vowel's
+  timbre while the melody moves) on the spectral path.
 - **Musical context.** 26 documented scales plus custom note sets, Auto Key that reports its
   confidence and alternatives, a key-change timeline, MIDI target / octave / scale modes with
   velocity and channel, chord context from MIDI or a manual chord, virtual target notes.
@@ -76,6 +79,7 @@ done, so **no superiority over any product is claimed**.
 | Vibrato ±80 cents at Retune 0 ms | kept: 80.7 cents with Vibrato 100 %; removed to 10 cents with 0 % |
 | Formants, ±500 cents (PSOLA / HNM, preserve 100 %) | envelope kept within 0.8–1.5 dB / 0.5–1.0 dB |
 | Level at ±500 cents, any engine | within 0.04 dB (adaptive wet/dry energy match) |
+| Stereo, 0.5 ms / 3 dB between the channels, ±500 cents (Standard) | level difference kept within 0.15 dB, delay 0.496–0.505 ms, coherence ≥ 0.999 |
 | Live engine, 110 Hz voice shifted | inter-harmonic noise −88…−115 dB (was −42…−53 dB before the quality fixes) |
 | DC offset 0.05 with the pitch going down | passes as 0.0500, artefacts ≥ 67 dB below it |
 | Strength 0 (transparency) | bit-identical to the latency-aligned input |
@@ -97,13 +101,13 @@ pitch-synchronous engine for tracking (formants follow the pitch there).
 
 - 10 modes with documented strategies: Natural, Studio, Live, Modern, Classic, Hard Tune, Robot,
   Electronic, Natural Vibrato, Manual.
-- 72 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
+- 74 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
   strength, Flex Tune with soft knee and Dynamic Flex, confidence gate, Note Stabilizer with its own
   hysteresis and persistence, Hold Note, transitions (Natural, Quantize, Glide, Steps), vibrato and
   micro-variation gains (−100…200 %), natural vibrato rate, short/long note response, duration
   sensitivity, Natural Sustain, Pitch Sustain, Humanize and its four components, release
   preservation, artificial vibrato (depth, rate or tempo sync, shape, delay, attack, release, seeded
-  variation), formant shift and preservation, engine choice, chord context and gravity, MIDI
+  variation), formant shift, preservation, contrast and freeze, engine choice, chord context and gravity, MIDI
   velocity and channel, transpose and fine tune, A4 reference 415–466 Hz.
 - Voice-range profiles (Wide, Bass, Baritone, Tenor, Alto, Soprano, Falsetto/Head, Rap/Spoken,
   Experimental) and **voice calibration**: sing for 8 seconds to measure range, typical pitch,
@@ -113,12 +117,12 @@ pitch-synchronous engine for tracking (formants follow the pitch there).
   Key with alternatives), formant monitor (input/output envelopes, F1–F3, displacement), one-octave
   keyboard for custom scales and virtual MIDI targets.
 - Pitch Editing Studio (above).
-- **199 factory presets** in 13 categories, user presets, favourites; undo/redo; resizable vector
+- **201 factory presets** in 13 categories, user presets, favourites; undo/redo; resizable vector
   UI; latency-compensated bypass; mono and stereo (shared analysis, image preserved).
 
 ## Installation (Windows 10/11 x64)
 
-Download `ZYGOTE-TUNE-v0.1.0-windows-x64-VST3.zip` from the
+Download `ZYGOTE-TUNE-v0.2.0-windows-x64-VST3.zip` from the
 [Releases](https://github.com/ZygoteCode/ZYGOTE-TUNE/releases) page and copy the whole
 `ZYGOTE TUNE.vst3` folder to `C:\Program Files\Common Files\VST3\` (administrator rights needed),
 then rescan plug-ins in your host. The Standalone build is in the `-Standalone.zip` archive. The
@@ -153,12 +157,13 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 
 ## Status and known limitations
 
-Version 0.1.0 is the first complete release, validated on synthetic signals and public datasets
+Version 0.2.0 is validated on synthetic signals and public datasets
 only: listening tests, automated DAW tests and pluginval runs are still to be done. The engine is
 designed for monophonic vocals; two-note intervals of a third or a sixth are detected and left
-uncorrected, fourths and fifths are not yet. With a time delay between the stereo channels the
-Standard engine can shift the level difference by up to ~1.4 dB at ±500 cents. Very hot, already
-clipped input can come out above 0 dBFS after large downward shifts. No ARA2, no macOS build.
+uncorrected, fourths and fifths are not yet. In Live quality a delay between the stereo channels
+scales with the pitch shift (inherent to its resampling). Formant Contrast and Freeze need the Auto
+or Spectral engine. Very hot, already clipped input can come out above 0 dBFS after large downward
+shifts. No ARA2, no macOS build.
 
 ## Sister project
 

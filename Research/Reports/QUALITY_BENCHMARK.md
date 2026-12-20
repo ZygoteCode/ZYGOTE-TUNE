@@ -28,9 +28,11 @@ regressione in `Tests/Unit/QualityDefectTests.cpp`.
 | 5. Livello dipendente dallo shift | −1.7…−2.5 dB a +500 cent, +1.25 dB a −500 cent (preserve 0 %) | entro ±0.04 dB in tutti i casi (adattamento d'energia wet/dry, ±3 dB) |
 | 7. Bicordi presi per una voce | corretti verso un F0 inesistente (confidenza 0.57) | riconosciuti come polifonici (fondamentale mancante o seconda serie armonica) e lasciati intatti |
 | 8. DC puro classificato voiced | 97–99 % dei frame | 0 % (passa-alto 30 Hz sul percorso d'analisi) |
+| 6. Immagine stereo con ritardo tra i canali (commit `65339ab`) | ILD alterato fino a 1.36 dB, coerenza 0.95 a ±500 cent | Standard: ILD −3.00 → −2.97…−3.02 dB (max 0.15 dB per nota), ITD 0.496–0.505 ms, coerenza ≥ 0.999 |
 | CPU (stereo, I/O incluso) | Live 6.9 %, Standard 8.2 % di un core | Live 4.5 %, Standard 8.3 % (ora con due motori in parallelo) |
 
-Restano aperti: il difetto 6 (immagine stereo con ritardo tra i canali, segni calcolati sul segnale mid); la
+Restano aperti: nel motore Live il ritardo tra i canali scala con 1/r (0.375 ms a +500 cent, 0.669 ms a −500
+cent per 0.5 ms in ingresso: è intrinseco al ricampionamento a ritardo variabile, l'ILD resta intatto); la
 crescita dei picchi su ingressi già clippati a fondo scala (RMS invariato, ma il fattore di cresta cambia: fino
 a +2.3 dBFS a −500 cent nel motore Standard), per cui servirebbe un limitatore di sicurezza opzionale; il
 difetto 9 (immagini del ricampionatore Live sopra 18 kHz, −95…−107 dB, inudibili). I quarti e le quinte giuste
