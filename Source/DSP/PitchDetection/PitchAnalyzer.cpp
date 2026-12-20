@@ -91,7 +91,8 @@ void PitchAnalyzer::reset() noexcept
 
 int PitchAnalyzer::getAnalysisDelaySamples() const noexcept
 {
-    return decimation * (corrLen / 2 + lag * hop);
+    // Worst case (shortest lag): the estimate refers to (W + tauMin) / 2 after the oldest sample.
+    return decimation * (corrLen - (window + tauMin) / 2 + lag * hop);
 }
 
 void PitchAnalyzer::pushSample (double x) noexcept
@@ -242,7 +243,6 @@ void PitchAnalyzer::analyse() noexcept
     trellisHead = (trellisHead + 1) % slots;
     Frame& f = trellis[(std::size_t) trellisHead];
     f = Frame {};
-    f.centre = inputCount - (long long) decimation * corrLen / 2;
 
     const double hopSeconds = hop / analysisRate;
     f.levelDb = powerToDb (prefix[(std::size_t) corrLen] / corrLen);
@@ -339,6 +339,22 @@ void PitchAnalyzer::analyse() noexcept
         const double es = specMax > 1.0e-9 ? clamp01 ((specMax - c.spectral) / (specMax + 0.05)) : 0.5;
         const double edip = (firstDipTau > 0.0 && c.tau > 1.4 * firstDipTau && c.cmndf < kDipThreshold + 0.1) ? 0.15 : 0.0;
         c.emission = 0.4 * ey + 0.2 * en + 0.4 * es + edip;
+    }
+
+    // Time stamp: the difference function compares x[0, W) with x[tau, tau + W), so the estimate
+    // describes the span [0, W + tau) of the buffer, centred (W + tau) / 2 after its oldest sample.
+    // Using the lag of the best-scoring candidate keeps fast trajectories (vibrato) aligned.
+    {
+        double tauRef = yinTau;
+        double bestEmission = 1.0e30;
+        for (int i = 0; i < f.count; ++i)
+            if (f.c[(std::size_t) i].emission < bestEmission)
+            {
+                bestEmission = f.c[(std::size_t) i].emission;
+                tauRef = f.c[(std::size_t) i].tau;
+            }
+        const double centreFromOldest = 0.5 * (window + std::clamp (tauRef, (double) tauMin, (double) tauMax));
+        f.centre = inputCount - (long long) std::llround (decimation * (corrLen - centreFromOldest));
     }
 
     // 8. trellis link and cumulative costs
