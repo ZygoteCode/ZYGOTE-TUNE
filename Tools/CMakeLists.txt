@@ -14,3 +14,9 @@ if (ZYGOTE_BUILD_PLUGIN)
     target_link_libraries(zygote_tune_ui_snapshot PRIVATE zygote_tune_plugin_shared)
     set_target_properties(zygote_tune_ui_snapshot PROPERTIES FOLDER "ZYGOTE")
 endif()
+
+# zygote_tune_perf: CPU cost of the engine per quality mode (process() only).
+add_executable(zygote_tune_perf PerfTool/Main.cpp)
+target_link_libraries(zygote_tune_perf PRIVATE zygote_tune_dsp)
+zygote_apply_compiler_options(zygote_tune_perf)
+set_target_properties(zygote_tune_perf PROPERTIES FOLDER "ZYGOTE")

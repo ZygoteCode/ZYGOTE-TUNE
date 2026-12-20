@@ -43,7 +43,7 @@ Standalone
 Run "ZYGOTE TUNE.exe" and choose the audio device in its settings.
 
 Notes
-- Early development release: see the README and CHANGELOG on GitHub for status and limitations.
+- See the README and CHANGELOG on GitHub for features, measured results and known limitations.
 - The binaries are not code-signed. No Visual C++ redistributable is required.
 - Licence: GNU Affero General Public License v3.0 (LICENSE). The complete corresponding source code
   is available at https://github.com/ZygoteCode/ZYGOTE-TUNE (tag v$version).

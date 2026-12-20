@@ -52,8 +52,10 @@ confidenza, 5 classi). Esclusi i frame entro 30 ms dai bordi di voicing e i prim
   il pitch (errore 0.4 dB rispetto a quel modello), come documentato.
 - Trasparenza: con Strength 0 l'uscita è identica all'ingresso allineato (null 238 dB) in tutte le
   modalità.
-- CPU (render offline con I/O, stereo, 48 kHz): 7–12× tempo reale su un core. Una profilazione
-  dedicata e le ottimizzazioni (FFT reali, hop adattivo) sono pianificate.
+- CPU (`zygote_tune_perf`, solo `process()`, stereo, un core): 3.8–4.8 % a 44.1/48 kHz e
+  4.1–5.6 % a 96 kHz secondo la modalità (fattore 18–27× tempo reale). Il benchmark Python, che
+  include avvio del processo e I/O su file, riporta valori più alti (7–12×) e serve solo come limite
+  superiore.
 
 ## 6. Confronto con prodotti commerciali
 Non eseguito: richiede le licenze dei prodotti e lo stesso materiale reale a pari tonalità, target,
