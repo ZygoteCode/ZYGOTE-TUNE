@@ -7,6 +7,7 @@
 #include "UI/NoteKeyboard.h"
 #include "UI/PitchDisplay.h"
 #include "UI/PresetBar.h"
+#include "UI/VoicePanel.h"
 #include "UI/ZygoteLookAndFeel.h"
 
 #include <memory>
@@ -72,6 +73,7 @@ private:
     juce::Component expressionPage, humanizePage, vibratoPage, midiPage, ioPage;
     std::unique_ptr<ui::Toggle> holdToggle, velocityToggle;
     ui::FormantView formantView;
+    ui::VoicePanel voicePanel;
 
     tune::CorrectionFrame lastFrame;
 };

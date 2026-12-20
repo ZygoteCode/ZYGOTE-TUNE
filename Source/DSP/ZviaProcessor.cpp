@@ -138,6 +138,15 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         planner.resetKeyDetection();
         resetKeyRequested = false;
     }
+    if (const double req = calibrationRequest.exchange (0.0); req != 0.0)
+    {
+        if (req > 0.0)
+            calibration.start (req);
+        else
+            calibration.stop();
+        calibrationStatus.write (calibration.get());
+    }
+    const double hopSeconds = analyzer.getHopInputSamples() / fs;
 
     const double bypassTarget = params.bypass ? 1.0 : 0.0;
     double in[PsolaShifter::kMaxChannels] {}, wetOut[PsolaShifter::kMaxChannels] {};
@@ -172,6 +181,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             {
                 shiftTrack.push ((double) planned.time, { planned.shiftCents, planned.formantRatio, planned.wet });
                 frames.push (planned);
+                calibration.addFrame (planned, hopSeconds);
             }
         }
 
@@ -206,7 +216,10 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         {
             const auto& f0 = f0Track.at ((double) (sampleIndex - latency));
             if (formants.push (dryMono / C, tunedMono / C, f0[0], f0[1]))
+            {
                 formantStatus.write (formants.snapshot());
+                calibration.addFormants (formants.snapshot());
+            }
         }
         ++sampleIndex;
         ++levelCount;
@@ -220,6 +233,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             s.inputLevelDb = powerToDb (sumIn / std::max (1, levelCount * C));
             s.outputLevelDb = powerToDb (sumOut / std::max (1, levelCount * C));
             status.write (s);
+            calibrationStatus.write (calibration.get());
             sumIn = sumOut = 0.0;
             levelCount = 0;
         }

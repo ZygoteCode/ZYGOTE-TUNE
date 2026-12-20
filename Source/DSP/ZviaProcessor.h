@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/Analysis/VoiceCalibration.h"
 #include "DSP/Core/LockFree.h"
 #include "DSP/Formants/FormantAnalyzer.h"
 #include "DSP/PitchCorrection/CorrectionPlanner.h"
@@ -81,6 +82,11 @@ public:
     void readStatus (ZviaStatus& s) noexcept { status.read (s); }
     void readFormants (FormantSnapshot& s) noexcept { formantStatus.read (s); }
 
+    /** Voice calibration: analyses the next `voicedSeconds` of confident voiced input. */
+    void requestCalibration (double voicedSeconds) noexcept { calibrationRequest.store (voicedSeconds); }
+    void cancelCalibration() noexcept { calibrationRequest.store (-1.0); }
+    void readCalibration (CalibrationResult& r) noexcept { calibrationStatus.read (r); }
+
     static int lookaheadFrames (QualityMode q) noexcept;
     static int decodingLagFrames (QualityMode q) noexcept;
 
@@ -110,6 +116,9 @@ private:
     TripleBuffer<ZviaStatus> status;
     FormantAnalyzer formants;
     TripleBuffer<FormantSnapshot> formantStatus;
+    VoiceCalibration calibration;
+    TripleBuffer<CalibrationResult> calibrationStatus;
+    std::atomic<double> calibrationRequest { 0.0 };
 };
 
 } // namespace zygote::tune

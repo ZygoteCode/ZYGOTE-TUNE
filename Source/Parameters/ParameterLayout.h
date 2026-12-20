@@ -68,6 +68,8 @@ namespace id
     inline constexpr const char* chordGravity = "chordGravity";
     inline constexpr const char* midiVelocity = "midiVelocity";
     inline constexpr const char* midiChannel = "midiChannel";
+    inline constexpr const char* customMinHz = "customMinHz";
+    inline constexpr const char* customMaxHz = "customMaxHz";
     inline constexpr std::array<const char*, 12> notes { "note0", "note1", "note2", "note3", "note4", "note5",
                                                          "note6", "note7", "note8", "note9", "note10", "note11" };
 } // namespace id
@@ -87,7 +89,7 @@ struct VoiceProfile
 };
 
 /** Pitch-search ranges. Names are technical starting points, not classifications of the singer. */
-inline constexpr std::array<VoiceProfile, 9> kVoiceProfiles {{
+inline constexpr std::array<VoiceProfile, 10> kVoiceProfiles {{
     { "Wide (Any Voice)", 65.0, 1200.0 },
     { "Bass", 55.0, 350.0 },
     { "Baritone", 70.0, 450.0 },
@@ -97,6 +99,7 @@ inline constexpr std::array<VoiceProfile, 9> kVoiceProfiles {{
     { "Falsetto / Head", 200.0, 1400.0 },
     { "Rap / Spoken", 60.0, 500.0 },
     { "Experimental", 40.0, 1600.0 },
+    { "Custom (Calibrated)", 0.0, 0.0 }, // uses customMinHz / customMaxHz
 }};
 
 juce::StringArray modeNames();
@@ -141,7 +144,7 @@ private:
         *midiMode, *inputGain, *outputGain, *mix, *bypass, *mode, *dynamicFlex, *stabHysteresis, *stabPersistence,
         *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
         *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
-        *midiVelocity, *midiChannelValue;
+        *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz;
     std::array<std::atomic<float>*, 12> notes {};
 };
 

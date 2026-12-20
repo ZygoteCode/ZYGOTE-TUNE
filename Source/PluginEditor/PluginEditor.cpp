@@ -132,6 +132,20 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     tabs.addTab ("MIDI & CHORDS", col::panel, &midiPage, false);
     tabs.addTab ("FORMANT & OUTPUT", col::panel, &ioPage, false);
     tabs.addTab ("FORMANT MONITOR", col::panel, &formantView, false);
+    tabs.addTab ("VOICE", col::panel, &voicePanel, false);
+    voicePanel.onCalibrate = [this] (double seconds) { processor.getEngine().requestCalibration (seconds); };
+    voicePanel.onCancel = [this] { processor.getEngine().cancelCalibration(); };
+    voicePanel.onApplyRange = [this] (double lo, double hi) {
+        auto& st = processor.getState();
+        for (auto [id, value] : { std::pair<const char*, float> { pid::customMinHz, (float) lo }, std::pair<const char*, float> { pid::customMaxHz, (float) hi },
+                                  std::pair<const char*, float> { pid::voice, (float) (params::kVoiceProfiles.size() - 1) } })
+            if (auto* p = st.getParameter (id))
+            {
+                p->beginChangeGesture();
+                p->setValueNotifyingHost (p->convertTo0to1 (value));
+                p->endChangeGesture();
+            }
+    };
     tabs.setTabBarDepth (26);
     tabs.setOutline (0);
     canvas.addAndMakeVisible (tabs);
@@ -297,6 +311,12 @@ void ZygoteTuneEditor::timerCallback()
     keyboard.setLive (lastFrame.voiced ? pcOf (lastFrame.inputCents) : -1, lastFrame.voiced ? pcOf (lastFrame.targetCents) : -1,
                       processor.getHeldNotes() | processor.getVirtualNotes());
     display.setContext (keyboard.effectiveMask(), offset, processor.getState().getRawParameterValue (pid::flex)->load());
+    if (tabs.getCurrentContentComponent() == &voicePanel)
+    {
+        tune::CalibrationResult cr;
+        engine.readCalibration (cr);
+        voicePanel.setResult (cr);
+    }
     if (tabs.getCurrentContentComponent() == &formantView)
     {
         tune::FormantSnapshot fs;

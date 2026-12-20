@@ -182,6 +182,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (std::make_unique<B> (pid (id::midiVelocity), "MIDI Velocity", false));
     layout.add (std::make_unique<juce::AudioParameterInt> (pid (id::midiChannel), "MIDI Channel", 0, 16, 0,
                                                            juce::AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return v == 0 ? juce::String ("Omni") : juce::String (v); })));
+    layout.add (std::make_unique<F> (pid (id::customMinHz), "Custom Range Min", R (40.0f, 1000.0f, 0.1f, 0.5f), 80.0f,
+                                     unit ("Hz", 1).withAutomatable (false)));
+    layout.add (std::make_unique<F> (pid (id::customMaxHz), "Custom Range Max", R (100.0f, 2500.0f, 0.1f, 0.5f), 1000.0f,
+                                     unit ("Hz", 1).withAutomatable (false)));
     return layout;
 }
 
@@ -275,7 +279,8 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
       naturalness (get (s, id::naturalness)), expressiveness (get (s, id::expressiveness)), pitchVariation (get (s, id::pitchVariation)),
       transitionHumanize (get (s, id::transitionHumanize)), vibRelease (get (s, id::vibRelease)), vibSync (get (s, id::vibSync)),
       chordMode (get (s, id::chordMode)), chordRoot (get (s, id::chordRoot)), chordType (get (s, id::chordType)),
-      chordGravity (get (s, id::chordGravity)), midiVelocity (get (s, id::midiVelocity)), midiChannelValue (get (s, id::midiChannel))
+      chordGravity (get (s, id::chordGravity)), midiVelocity (get (s, id::midiVelocity)), midiChannelValue (get (s, id::midiChannel)),
+      customMinHz (get (s, id::customMinHz)), customMaxHz (get (s, id::customMaxHz))
 {
     for (int n = 0; n < 12; ++n)
         notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
@@ -288,6 +293,11 @@ tune::ZviaConfiguration ParameterReader::configuration() const noexcept
     const auto& v = kVoiceProfiles[(std::size_t) juce::jlimit (0, (int) kVoiceProfiles.size() - 1, juce::roundToInt (voice->load()))];
     c.minHz = v.minHz;
     c.maxHz = v.maxHz;
+    if (v.minHz <= 0.0) // Custom (Calibrated)
+    {
+        c.minHz = customMinHz->load();
+        c.maxHz = std::max ((double) customMaxHz->load(), 2.0 * c.minHz);
+    }
     return c;
 }
 
