@@ -23,7 +23,7 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   candidates with explicit octave checks and continuity costs, decoded causally or with a fixed-lag
   Viterbi. Every frame carries a voicing probability, a confidence that gates the correction and a
   **phonation estimate** (modal, breathy, head voice, vocal fry). Notes outside the voice range and
-  two-note chords are recognised and **left alone** instead of being "corrected" into artefacts.
+  two-note intervals are recognised and **left alone** instead of being "corrected" into artefacts.
 - **Correction as a planned trajectory (ZAPTE).** The *ZYGOTE Adaptive Pitch Trajectory Engine*
   corrects only the **note centre**; vibrato and micro-variation are separate components with
   signed gains (keep, remove, invert, exaggerate) that are **independent of the retune speed** — also
@@ -101,13 +101,13 @@ pitch-synchronous engine for tracking (formants follow the pitch there).
 
 - 10 modes with documented strategies: Natural, Studio, Live, Modern, Classic, Hard Tune, Robot,
   Electronic, Natural Vibrato, Manual.
-- 74 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
+- 76 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
   strength, Flex Tune with soft knee and Dynamic Flex, confidence gate, Note Stabilizer with its own
   hysteresis and persistence, Hold Note, transitions (Natural, Quantize, Glide, Steps), vibrato and
   micro-variation gains (−100…200 %), natural vibrato rate, short/long note response, duration
   sensitivity, Natural Sustain, Pitch Sustain, Humanize and its four components, release
   preservation, artificial vibrato (depth, rate or tempo sync, shape, delay, attack, release, seeded
-  variation), formant shift, preservation, contrast and freeze, engine choice, chord context and gravity, MIDI
+  variation), formant shift, preservation, contrast and freeze, engine choice, output safety limiter, chord context and gravity, MIDI
   velocity and channel, transpose and fine tune, A4 reference 415–466 Hz.
 - Voice-range profiles (Wide, Bass, Baritone, Tenor, Alto, Soprano, Falsetto/Head, Rap/Spoken,
   Experimental) and **voice calibration**: sing for 8 seconds to measure range, typical pitch,
@@ -122,7 +122,7 @@ pitch-synchronous engine for tracking (formants follow the pitch there).
 
 ## Installation (Windows 10/11 x64)
 
-Download `ZYGOTE-TUNE-v0.2.0-windows-x64-VST3.zip` from the
+Download `ZYGOTE-TUNE-v0.3.0-windows-x64-VST3.zip` from the
 [Releases](https://github.com/ZygoteCode/ZYGOTE-TUNE/releases) page and copy the whole
 `ZYGOTE TUNE.vst3` folder to `C:\Program Files\Common Files\VST3\` (administrator rights needed),
 then rescan plug-ins in your host. The Standalone build is in the `-Standalone.zip` archive. The
@@ -157,13 +157,12 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 
 ## Status and known limitations
 
-Version 0.2.0 is validated on synthetic signals and public datasets
+Version 0.3.0 is validated on synthetic signals and public datasets
 only: listening tests, automated DAW tests and pluginval runs are still to be done. The engine is
-designed for monophonic vocals; two-note intervals of a third or a sixth are detected and left
-uncorrected, fourths and fifths are not yet. In Live quality a delay between the stereo channels
+designed for monophonic vocals; two-note intervals (thirds, fourths, fifths, sixths) are detected and
+left uncorrected; denser chords and choirs are not a target. In Live quality a delay between the stereo channels
 scales with the pitch shift (inherent to its resampling). Formant Contrast and Freeze need the Auto
-or Spectral engine. Very hot, already clipped input can come out above 0 dBFS after large downward
-shifts. No ARA2, no macOS build.
+or Spectral engine. The safety limiter is sample-peak (not true-peak). No ARA2, no macOS build.
 
 ## Sister project
 

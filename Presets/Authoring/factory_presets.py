@@ -133,6 +133,8 @@ PARAMS = {
     "formantPreserve": (FLOAT, (0.0, 100.0), 100.0),
     "formantContrast": (FLOAT, (-100.0, 100.0), 0.0),
     "formantFreeze": (BOOL, None, False),
+    "limiter": (BOOL, None, True),
+    "limiterCeiling": (FLOAT, (-12.0, 0.0), -0.3),
     "midiMode": (CHOICE, MIDI_MODES, "Off"),
     "inputGain": (FLOAT, (-24.0, 24.0), 0.0),
     "outputGain": (FLOAT, (-24.0, 24.0), 0.0),
@@ -1859,7 +1861,8 @@ def distance(a: dict, b: dict) -> float:
         d += abs(a["vibVariation"] - b["vibVariation"]) / 30.0
     # Round-2 controls
     d += sum(w for pid, w in (("engine", 1.5), ("vibSync", 1.0), ("chordMode", 1.5)) if a[pid] != b[pid])
-    d += sum(1.0 for pid in ("holdNote", "midiVelocity", "formantFreeze") if a[pid] != b[pid])
+    d += sum(1.0 for pid in ("holdNote", "midiVelocity", "formantFreeze", "limiter") if a[pid] != b[pid])
+    d += abs(a["limiterCeiling"] - b["limiterCeiling"]) / 3.0
     d += abs(a["formantContrast"] - b["formantContrast"]) / 30.0
     d += 0.5 if a["midiChannel"] != b["midiChannel"] else 0.0
     d += abs(a["dynamicFlex"] - b["dynamicFlex"]) / 20.0 + abs(a["longNoteResponse"] - b["longNoteResponse"]) / 25.0

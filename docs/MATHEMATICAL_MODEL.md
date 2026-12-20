@@ -286,6 +286,12 @@ con una somma delle finestre per canale (ogni canale resta una partizione dell'u
 - Livello: energie esponenziali (τ = 200 ms, solo nei frame voiced) `E_d` del dry AC e `E_w` del wet AC,
   `g* = clamp(√((E_d+ε)/(E_w+ε)), 0.708, 1.413)`, `g` lisciato con τ = 50 ms e applicato al wet AC.
 
+### 9.1 Limitatore di sicurezza (v0.3.0)
+
+`p[n] = max_c |y_c[n]|`, `g*[n] = min(1, C/p[n])`, `g[n] = min(g*[n], 1 − a·(1 − g[n−1]))` con
+`a = e^{−1/(0.05 fs)}`: attacco istantaneo (nessun campione oltre C), rilascio di 50 ms, guadagno comune ai canali,
+nessun lookahead. Con `p < C` sempre, `g ≡ 1` e l'uscita è identica bit per bit. Applicato prima del bypass.
+
 ## 10. Robustezza dell'analisi — `PitchAnalyzer.cpp`
 
 - **Sopra l'intervallo**: se esiste un dip della CMNDF in `[τ_min/2, τ_min)` con `d' < 0.15`,
@@ -295,7 +301,8 @@ con una somma delle finestre per canale (ogni canale resta una partizione dell'u
   (dove lo spettro risolve mezza spaziatura armonica) il voicing è moltiplicato per `1 − smoothstep(IHR, 0.65, 0.9)`.
 - **Polifonia**: (a) fondamentale assente con armoniche h3–h8 sparse (< 60 % presenti: terze, seste) oppure
   (b) per `f ≥ 2.2·f_min` almeno due picchi (o uno a ≥ 0.8) a ≥ 0.5 dell'armonica più forte fuori dai lobi delle
-  armoniche di `f`: frame polifonico, voicing × 0.15, nessuna correzione. Quarte e quinte non sono riconosciute.
+  armoniche di `f`: frame polifonico, voicing × 0.15, nessuna correzione. (c) Quinte (2:3) e quarte (3:4), v0.3.0:
+  fondamentale assente, h5 e h7 assenti e almeno tre tra h2, h3, h4, h6, h8 presenti.
 - **Fonazione** (sez. 4.6): `HNR = 10 log10(p/(1−p))`, `H1−H2 = 40 log10(A(f)/A(2f))` (A = √|X|).
   Fry: `f < 85 Hz` e periodi irregolari (p < 0.8 o salto di periodo > 8 %) → mai corretto; breathy: HNR < 12 dB;
   testa/falsetto: H1−H2 > 8 dB; altrimenti modale.

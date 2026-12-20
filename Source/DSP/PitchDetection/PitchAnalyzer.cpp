@@ -184,9 +184,14 @@ bool PitchAnalyzer::chordPattern (double hz) const noexcept
     }
     if (aMax <= 1.0e-12 || a[0] >= 0.25 * aMax)
         return false;
+    const auto on = [&] (int h) { return h <= harmonics && a[(std::size_t) h - 1] >= 0.25 * aMax ? 1 : 0; };
+    // Fifths (2:3) and fourths (3:4): the holes fall on the 5th and 7th harmonics of the common
+    // subharmonic, which a voice fills; three of h2, h3, h4, h6, h8 carry the two notes.
+    if (harmonics >= 8 && on (5) == 0 && on (7) == 0 && on (2) + on (3) + on (4) + on (6) + on (8) >= 3)
+        return true;
     int present = 0;
     for (int h = 3; h <= harmonics; ++h)
-        present += a[(std::size_t) h - 1] >= 0.25 * aMax ? 1 : 0;
+        present += on (h);
     return (double) present / (harmonics - 2) < 0.6;
 }
 

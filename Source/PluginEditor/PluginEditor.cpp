@@ -148,6 +148,9 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     addKnob (ioKnobs, ioPage, pid::inputGain, "Input", col::textSecondary, "Input gain");
     addKnob (ioKnobs, ioPage, pid::outputGain, "Output", col::textSecondary, "Output gain");
     addKnob (ioKnobs, ioPage, pid::mix, "Mix", col::textSecondary, "Latency-aligned dry/wet mix");
+    addKnob (ioKnobs, ioPage, pid::limiterCeiling, "Ceiling", col::warning, "Ceiling of the safety limiter: no output sample exceeds it while LIMITER is on");
+    limiterToggle = std::make_unique<ui::Toggle> (s, pid::limiter, "LIMITER", "Safety limiter on the output: stereo-linked, instant attack, 50 ms release, no added latency. Inactive (bit-transparent) while the output stays below the ceiling; the analysis panel shows the gain reduction.");
+    ioPage.addAndMakeVisible (*limiterToggle);
     freezeToggle = std::make_unique<ui::Toggle> (s, pid::formantFreeze, "FREEZE", "Formant Freeze: holds the timbre (spectral envelope) of the next voiced moment while the pitch keeps moving. Spectral path only, like Contrast.");
     ioPage.addAndMakeVisible (*freezeToggle);
     engineBox = &addCombo (pid::engine, "Resynthesis engine. Auto: the voice engine (PSOLA) on clean singing and the phase-locked spectral engine on breathy, noisy, bleeding or polyphonic passages, crossfaded frame by frame. HNM: harmonic-plus-noise resynthesis that moves only the harmonics (breath and consonants stay untouched; ~10 ms more latency). Live quality always uses the low-latency engine. Changing it re-prepares the engine.", &ioPage);
@@ -279,7 +282,8 @@ void ZygoteTuneEditor::layoutCanvas()
     layoutPage (ioKnobs, kBaseWidth - 24 - 190); // room for the engine choice and FREEZE
     vibSync->setBounds (8 + (int) vibratoKnobs.size() * 130 + 20, 40, 120, 24);
     engineBox->setBounds (kBaseWidth - 24 - 176, 30, 168, 24);
-    freezeToggle->setBounds (kBaseWidth - 24 - 176, 72, 110, 24);
+    freezeToggle->setBounds (kBaseWidth - 24 - 176, 72, 82, 24);
+    limiterToggle->setBounds (kBaseWidth - 24 - 88, 72, 88, 24);
     chordMode->setBounds (16, 30, 110, 24);
     chordRoot->setBounds (140, 30, 70, 24);
     chordType->setBounds (224, 30, 130, 24);

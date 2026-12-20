@@ -112,3 +112,8 @@ Test d'ascolto, test in DAW e pluginval, confronto con prodotti commerciali.
   `QualityDefectTests` (senza la correzione: 2.58 dB invece di 3.00).
 - Formant Contrast: dispersione dell'inviluppo 7.4 → 14.7 dB a +100 %, ≈ 0 a −100 %; Formant Freeze: 0.6 dB
   dall'inviluppo congelato. 103 casi DSP, 8 casi del plug-in, 201 preset renderizzati.
+
+### 8.7 v0.3.0
+- Bicordi C4+G4 (quinta) e C4+F4 (quarta): 0 % dei frame voiced (lasciati intatti), come la terza C4+E4.
+- Limitatore: con ceiling −6 dB il picco d'uscita è esattamente −6.0 dBFS su una vocale già clippata (−0.25 dBFS
+  senza limitatore); sotto il ceiling l'uscita è identica bit per bit. 105 casi DSP, 8 casi del plug-in.

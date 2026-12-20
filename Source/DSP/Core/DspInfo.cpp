@@ -4,7 +4,7 @@ namespace zygote::tune
 {
 const char* dspVersion() noexcept
 {
-    return "0.2.0";
+    return "0.3.0";
 }
 
 const char* architectureName() noexcept

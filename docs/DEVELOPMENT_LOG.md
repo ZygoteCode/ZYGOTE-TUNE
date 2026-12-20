@@ -62,3 +62,9 @@ Registro cronologico delle decisioni tecniche, dei risultati misurati e dei prob
 - Formant Contrast e Formant Freeze nel motore spettrale (true envelope), con presa in carico automatica in Auto.
 - Correzione dell'immagine stereo nel PSOLA (ritardo tra i canali stimato e compensato per canale).
 - 74 parametri, 201 preset; benchmark di qualità stereo rieseguito.
+
+## 2026-12-20 — 0.3.0: limitatore di sicurezza, quarte e quinte
+
+- Limitatore di sicurezza in uscita (campioni, attacco istantaneo, rilascio 50 ms, senza latenza), attivo di
+  default con ceiling −0.3 dB; indicatore della riduzione nel pannello analisi. 76 parametri.
+- Quinte e quarte riconosciute come bicordi (buchi su h5 e h7 del subarmonico comune).

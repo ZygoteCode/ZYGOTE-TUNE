@@ -254,3 +254,59 @@ TEST_CASE ("The stereo image survives an inter-channel delay", "[quality][stereo
         CHECK (std::abs (bestLag - delay) <= 2);
     }
 }
+
+TEST_CASE ("Fourths and fifths are not taken for a single voice", "[quality][polyphony]")
+{
+    const std::vector<double> amps { 1.0, 0.6, 0.45, 0.3, 0.22, 0.15, 0.1, 0.08 };
+    for (double upper : { 392.0 /* G4: fifth */, 349.23 /* F4: fourth */ })
+    {
+        auto x = harmonicTone (kFs, 1.2, [] (double) { return 261.63; }, amps);
+        const auto y = harmonicTone (kFs, 1.2, [upper] (double) { return upper; }, amps);
+        for (std::size_t i = 0; i < x.size(); ++i)
+            x[i] = 0.5f * (x[i] + y[i]);
+        const auto st = analyse (x, 65.0, 1200.0);
+        INFO ("C4 + " << upper << " Hz: voiced " << st.voicedShare << ", mean confidence " << st.meanConfidence);
+        CHECK (st.voicedShare < 0.3);
+    }
+}
+
+TEST_CASE ("The safety limiter holds the ceiling and is transparent below it", "[quality][limiter]")
+{
+    auto render = [] (std::vector<float> x, bool limiter) {
+        auto z = std::make_unique<ZviaProcessor>();
+        z->prepare (kFs, 512, 1, { QualityMode::Standard, 65.0, 1200.0, ResynthesisEngine::Voice });
+        ZviaParameters p;
+        p.correction.strength = 0.0;
+        p.correction.transposeCents = -500.0;
+        p.correction.formantPreserve = 0.0;
+        p.limiter = limiter;
+        p.limiterCeilingDb = -6.0;
+        z->setParameters (p);
+        for (std::size_t pos = 0; pos < x.size(); pos += 512)
+        {
+            float* ch[1] { x.data() + pos };
+            z->process (ch, 1, (int) std::min<std::size_t> (512, x.size() - pos));
+        }
+        return x;
+    };
+    auto hot = vowel (kFs, 1.2, [] (double) { return 196.0; });
+    for (auto& v : hot)
+        v = std::clamp (v * 4.0f, -1.0f, 1.0f); // already clipped at full scale
+    const auto off = render (hot, false), on = render (hot, true);
+    float peakOff = 0.0f, peakOn = 0.0f;
+    for (std::size_t i = 0; i < off.size(); ++i)
+    {
+        peakOff = std::max (peakOff, std::abs (off[i]));
+        peakOn = std::max (peakOn, std::abs (on[i]));
+    }
+    const float ceiling = (float) std::pow (10.0, -6.0 / 20.0);
+    INFO ("peak without limiter " << 20.0 * std::log10 (peakOff) << " dBFS, with limiter " << 20.0 * std::log10 (peakOn) << " dBFS (ceiling -6)");
+    CHECK (peakOff > ceiling);                // the limiter has work to do
+    CHECK (peakOn <= ceiling + 1.0e-6f);      // and no sample passes the ceiling
+
+    auto quiet = vowel (kFs, 1.2, [] (double) { return 196.0; });
+    for (auto& v : quiet)
+        v *= 0.25f; // stays below -6 dBFS
+    const auto a = render (quiet, false), b = render (quiet, true);
+    CHECK (a == b); // bit-identical while the output stays below the ceiling
+}

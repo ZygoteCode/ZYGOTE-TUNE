@@ -4,6 +4,18 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- **Safety limiter** on the output (on by default, ceiling -12..0 dB, default -0.3 dB): stereo-linked
+  gain, instant attack so that no sample exceeds the ceiling, 50 ms release, no lookahead and therefore
+  no added latency; bit-transparent while the output stays below the ceiling. The analysis panel shows
+  the gain reduction. LIMITER toggle and Ceiling knob on the FORMANT & OUTPUT page; 76 parameters.
+
+### Fixed
+- Fourths and fifths are now recognised as two-note intervals and left uncorrected (the holes on the
+  5th and 7th harmonics of their common subharmonic), like thirds and sixths.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

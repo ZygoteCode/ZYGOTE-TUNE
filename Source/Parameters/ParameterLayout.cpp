@@ -148,6 +148,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (std::make_unique<F> (pid (id::formantPreserve), "Formant Preserve", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
     layout.add (std::make_unique<F> (pid (id::formantContrast), "Formant Contrast", R (-100.0f, 100.0f, 0.1f), 0.0f, percent()));
     layout.add (std::make_unique<B> (pid (id::formantFreeze), "Formant Freeze", false));
+    layout.add (std::make_unique<B> (pid (id::limiter), "Safety Limiter", true));
+    layout.add (std::make_unique<F> (pid (id::limiterCeiling), "Limiter Ceiling", R (-12.0f, 0.0f, 0.1f), -0.3f, unit ("dB", 1)));
     layout.add (std::make_unique<C> (pid (id::midiMode), "MIDI Mode", juce::StringArray { "Off", "Target", "Target (Octave)", "Scale" }, 0));
 
     layout.add (std::make_unique<F> (pid (id::inputGain), "Input Gain", R (-24.0f, 24.0f, 0.01f), 0.0f, unit ("dB", 2)));
@@ -286,7 +288,8 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
       chordMode (get (s, id::chordMode)), chordRoot (get (s, id::chordRoot)), chordType (get (s, id::chordType)),
       chordGravity (get (s, id::chordGravity)), midiVelocity (get (s, id::midiVelocity)), midiChannelValue (get (s, id::midiChannel)),
       customMinHz (get (s, id::customMinHz)), customMaxHz (get (s, id::customMaxHz)), engineChoice (get (s, id::engine)),
-      formantContrast (get (s, id::formantContrast)), formantFreeze (get (s, id::formantFreeze))
+      formantContrast (get (s, id::formantContrast)), formantFreeze (get (s, id::formantFreeze)),
+      limiterOn (get (s, id::limiter)), limiterCeiling (get (s, id::limiterCeiling))
 {
     for (int n = 0; n < 12; ++n)
         notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
@@ -381,6 +384,8 @@ tune::ZviaParameters ParameterReader::read (double bpm) const noexcept
     p.bypass = bypass->load() > 0.5f;
     p.formantContrast = std::clamp (formantContrast->load() * 0.01, -1.0, 1.0);
     p.formantFreeze = formantFreeze->load() > 0.5f;
+    p.limiter = limiterOn->load() > 0.5f;
+    p.limiterCeilingDb = limiterCeiling->load();
     return p;
 }
 

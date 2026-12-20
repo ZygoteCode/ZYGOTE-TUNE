@@ -114,7 +114,8 @@ void AnalysisPanel::paint (juce::Graphics& g)
     line ("drift / stability", frame.voiced ? juce::String (frame.driftCentsPerSecond, 1) + " ct/s  " + juce::String (frame.stabilityCents, 1) + " ct" : "",
           colours::textPrimary);
     line ("correction", frame.voiced ? juce::String (frame.shiftCents, 1) + " ct" : "", colours::outputPitch);
-    line ("latency", juce::String (latencyMs, 1) + " ms (" + qualityName + ")", colours::textPrimary);
+    line ("latency", juce::String (latencyMs, 1) + " ms (" + qualityName + ")" + (status.limiterDb < -0.05 ? "  LIM " + juce::String (status.limiterDb, 1) + " dB" : ""),
+          status.limiterDb < -0.05 ? colours::warning : colours::textPrimary);
 
     // Key detection
     c.removeFromTop (6.0f);

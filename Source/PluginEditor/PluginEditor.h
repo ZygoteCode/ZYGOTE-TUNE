@@ -78,7 +78,7 @@ private:
     std::vector<std::unique_ptr<ui::Knob>> mainKnobs, expressionKnobs, humanizeKnobs, vibratoKnobs, midiKnobs, ioKnobs;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
     juce::Component expressionPage, humanizePage, vibratoPage, midiPage, ioPage;
-    std::unique_ptr<ui::Toggle> holdToggle, velocityToggle, freezeToggle;
+    std::unique_ptr<ui::Toggle> holdToggle, velocityToggle, freezeToggle, limiterToggle;
     ui::FormantView formantView;
     ui::VoicePanel voicePanel;
 

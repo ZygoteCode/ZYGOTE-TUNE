@@ -47,6 +47,8 @@
     "formantPreserve": 100.0,
     "formantContrast": 50.0,
     "formantFreeze": false,
+    "limiter": true,
+    "limiterCeiling": -0.3,
     "midiMode": "Off",
     "inputGain": 0.0,
     "outputGain": 0.0,

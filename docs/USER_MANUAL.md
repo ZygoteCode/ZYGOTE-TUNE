@@ -84,6 +84,12 @@ ridimensionabile (interfaccia vettoriale scalata), tooltip su ogni controllo.
 - Funzionano con i motori Auto e Spectral (in Auto il motore spettrale subentra con una dissolvenza di 50 ms);
   nessun effetto con Voice, HNM o in qualità Live.
 
+## Limitatore di sicurezza (scheda FORMANT & OUTPUT, v0.3.0)
+- **LIMITER** (attivo di default) e **Ceiling** (−12…0 dB, default −0.3 dB): nessun campione d'uscita supera il
+  ceiling (guadagno comune ai canali, attacco istantaneo, rilascio 50 ms, nessuna latenza aggiunta). Finché
+  l'uscita resta sotto il ceiling è perfettamente trasparente. La riduzione compare nel pannello analisi
+  (riga latency, "LIM"). È un limitatore sui campioni, non sui picchi reali (true peak).
+
 ## Schede HUMANIZE e MIDI & CHORDS
 - **HUMANIZE**: quote della manopola Humanize — Naturalness (note lunghe più morbide e libere fino a 12 cent),
   Expressiveness (mantiene gli scoop d'attacco), Pitch Variation (micro-variazione naturale solo dove manca),
@@ -123,8 +129,8 @@ mai corretto), melisma e HOLD, asimmetria del vibrato, deriva e stabilità della
 di ricerca e bicordi (terze, seste) vengono lasciati intatti.
 
 ## Limiti noti (0.1.0)
-- Materiale monofonico: quarte e quinte giuste non vengono riconosciute come bicordi; voci molto vicine come
-  livello si correggono meno (confidenza ridotta).
+- Materiale monofonico: i bicordi (terze, quarte, quinte, seste) vengono riconosciuti e lasciati intatti;
+  accordi più densi e cori non sono un obiettivo.
 - Motore Live: i formanti seguono il pitch sugli spostamenti grandi; usa Standard o superiore per
   la preservazione dei formanti e per le funzioni che richiedono lookahead.
 - Immagine stereo: in qualità Live un ritardo tra i canali scala con lo shift (ricampionamento); nei motori

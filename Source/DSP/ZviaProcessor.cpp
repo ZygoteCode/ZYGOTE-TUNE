@@ -132,6 +132,7 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     aLevel = onePoleCoefficient (0.2, fs);
     aLevelGain = onePoleCoefficient (0.05, fs);
     aEnvelopeForce = onePoleCoefficient (0.05, fs);
+    aLimiterRelease = onePoleCoefficient (0.05, fs);
 
     formants.prepare (fs);
     aGain = onePoleCoefficient (kGainTauS, fs);
@@ -161,6 +162,7 @@ void ZviaProcessor::reset() noexcept
     levelDry = levelWet = 0.0;
     levelGain = 1.0;
     envelopeForce = 0.0;
+    limiterGain = limiterMinGain = 1.0;
     engineTrack.reset ({ config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
     if (useSpectral)
         spectral.reset();
@@ -332,16 +334,38 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         const double gainTarget = std::clamp (std::sqrt ((levelDry + 1.0e-12) / (levelWet + 1.0e-12)), 0.708, 1.413);
         levelGain = gainTarget + aLevelGain * (levelGain - gainTarget);
 
-        double dryMono = 0.0, tunedMono = 0.0;
+        double dryMono = 0.0, tunedMono = 0.0, dryOut[PsolaShifter::kMaxChannels] {}, yOut[PsolaShifter::kMaxChannels] {};
+        double peak = 0.0;
         for (int c = 0; c < C; ++c)
         {
             const double dry = dryAc[c] + dcOut[c];
             const double tuned = dry + wet * (wetOut[c] * levelGain + dcOut[c] - dry);
             dryMono += dry;
             tunedMono += tuned;
-            double y = gOut * (dry + mixNow * (tuned - dry));
+            dryOut[c] = dry;
+            yOut[c] = gOut * (dry + mixNow * (tuned - dry));
+            peak = std::max (peak, std::abs (yOut[c]));
+        }
+        // Safety limiter: stereo-linked gain, instant attack (no sample above the ceiling), 50 ms
+        // release, no lookahead (no latency); exactly transparent while the output stays below it.
+        if (params.limiter)
+        {
+            const double ceiling = dbToAmplitude (std::clamp (params.limiterCeilingDb, -24.0, 0.0));
+            const double target = peak > ceiling ? ceiling / peak : 1.0;
+            limiterGain = std::min (target, 1.0 - aLimiterRelease * (1.0 - limiterGain));
+            if (limiterGain > 1.0 - 1.0e-12)
+                limiterGain = 1.0;
+            limiterMinGain = std::min (limiterMinGain, limiterGain);
+        }
+        else
+        {
+            limiterGain = 1.0;
+        }
+        for (int c = 0; c < C; ++c)
+        {
+            double y = limiterGain < 1.0 ? yOut[c] * limiterGain : yOut[c];
             if (bypassMix > 0.0)
-                y += bypassMix * (dry / std::max (gIn, 1.0e-9) - y);
+                y += bypassMix * (dryOut[c] / std::max (gIn, 1.0e-9) - y);
             io[c][n] = (float) y;
             sumOut += y * y;
         }
@@ -364,6 +388,8 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             s.latencySamples = latency;
             s.inputLevelDb = powerToDb (sumIn / std::max (1, levelCount * C));
             s.outputLevelDb = powerToDb (sumOut / std::max (1, levelCount * C));
+            s.limiterDb = 20.0 * std::log10 (std::max (limiterMinGain, 1.0e-6));
+            limiterMinGain = 1.0;
             status.write (s);
             calibrationStatus.write (calibration.get());
             sumIn = sumOut = 0.0;

@@ -55,6 +55,8 @@ struct ZviaParameters
     bool bypass = false;
     double formantContrast = 0.0;  // -1..1, spectral-envelope contrast (spectral path only)
     bool formantFreeze = false;    // hold the spectral envelope (spectral path only)
+    bool limiter = true;           // output safety limiter (stereo-linked, no added latency)
+    double limiterCeilingDb = -0.3;
 };
 
 /** Layout-dependent configuration (changes require prepare(), off the audio thread). */
@@ -72,6 +74,7 @@ struct ZviaStatus
     KeyDetector::Result key {};
     int latencySamples = 0;
     double inputLevelDb = -120.0, outputLevelDb = -120.0;
+    double limiterDb = 0.0;        // largest gain reduction of the safety limiter in the last 100 ms
 };
 
 /** ZYGOTE Vocal Intelligence Architecture — top-level processor.
@@ -155,6 +158,7 @@ private:
     int dcPos = 0;
     double levelDry = 0.0, levelWet = 0.0, levelGain = 1.0, aLevel = 0.0, aLevelGain = 0.0;
     double envelopeForce = 0.0, aEnvelopeForce = 0.0; // Auto: the spectral engine takes over for envelope processing
+    double limiterGain = 1.0, aLimiterRelease = 0.0, limiterMinGain = 1.0;
 
     double gIn = 1.0, gOut = 1.0, mixNow = 1.0, bypassMix = 0.0;
     double gInTarget = 1.0, gOutTarget = 1.0, aGain = 0.0, bypassStep = 0.0;
