@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/HarmonicContext/KeyDetector.h"
 #include "DSP/Studio/StudioPlan.h"
 
 #include <cstdint>
@@ -112,6 +113,20 @@ public:
     [[nodiscard]] double capturedSeconds() const noexcept { return (double) cells.size() * kGridSeconds; }
     [[nodiscard]] std::uint64_t revision() const noexcept { return rev; }
     [[nodiscard]] int editedCount() const noexcept;
+
+    /** A stretch of the timeline with one confidently detected key. */
+    struct KeySegment
+    {
+        double start = 0.0, end = 0.0;
+        int root = 0;
+        bool minor = false;
+        double probability = 0.0;
+    };
+
+    /** Key-change timeline from the captured notes: the key ensemble evaluated on windows of
+        windowSeconds every hopSeconds (each note weighted by its overlap with the window, its
+        stable middle only), confident windows merged into segments of one key. */
+    [[nodiscard]] std::vector<KeySegment> keyTimeline (double windowSeconds = 8.0, double hopSeconds = 1.0, double referenceOffset = 0.0) const;
 
     /** Fills the audio-thread plan with the edited notes and the curves. */
     void buildPlan (StudioPlan& plan, bool enabled) const noexcept;

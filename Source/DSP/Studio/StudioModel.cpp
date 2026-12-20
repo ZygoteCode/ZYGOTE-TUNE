@@ -555,6 +555,43 @@ void StudioModel::clearAll()
     touch();
 }
 
+std::vector<StudioModel::KeySegment> StudioModel::keyTimeline (double windowSeconds, double hopSeconds, double referenceOffset) const
+{
+    std::vector<KeySegment> out;
+    if (noteList.empty())
+        return out;
+    const double end = noteList.back().end;
+    const double half = 0.5 * windowSeconds;
+    KeyDetector detector;
+    for (double c = noteList.front().start; c <= end; c += hopSeconds)
+    {
+        detector.reset();
+        for (const auto& n : noteList)
+        {
+            const double a = std::max (n.start, c - half), b = std::min (n.end, c + half);
+            if (b - a < 0.05)
+                continue;
+            const int note = (int) std::lround ((n.originalCents - referenceOffset) / 100.0);
+            detector.addEvidence (((note % 12) + 12) % 12, b - a, 1.0, true);
+        }
+        const auto r = detector.evaluate();
+        if (! r.confident)
+            continue;
+        const double s0 = c - 0.5 * hopSeconds, s1 = c + 0.5 * hopSeconds;
+        const auto& k = r.top[0];
+        if (! out.empty() && out.back().root == k.root && out.back().minor == k.minor && s0 - out.back().end < 1.5 * hopSeconds)
+        {
+            out.back().end = s1;
+            out.back().probability = std::max (out.back().probability, k.probability);
+        }
+        else
+        {
+            out.push_back ({ std::max (0.0, s0), s1, k.root, k.minor, k.probability });
+        }
+    }
+    return out;
+}
+
 // Plan and serialisation --------------------------------------------------------------------------
 
 void StudioModel::buildPlan (StudioPlan& plan, bool enabled) const noexcept

@@ -311,3 +311,27 @@ TEST_CASE ("The engine captures on the host timeline and applies studio edits", 
     REQUIRE (inside > 100);
     CHECK (insideEdited > inside * 9 / 10);
 }
+
+TEST_CASE ("The key-change timeline follows a modulation", "[studio][key]")
+{
+    // 12 s of C major scale-wise melody, then 12 s of E major.
+    StudioModel m;
+    std::vector<CaptureFrame> cap;
+    const int cMajor[] = { 60, 62, 64, 65, 67, 69, 71, 72, 67, 64, 60, 65 };
+    const int eMajor[] = { 64, 66, 68, 69, 71, 73, 75, 76, 71, 68, 64, 69 };
+    double t = 0.0;
+    for (int rep = 0; rep < 4; ++rep)
+        for (int k = 0; k < 12; ++k, t += 0.5)
+            for (int j = 0; j < 180; ++j)
+                cap.push_back ({ t + j * 0.0025, (float) (100.0 * (rep < 2 ? cMajor[k] : eMajor[k])), 0.9f, -20.0f, j < 170 });
+    m.addCapture (cap.data(), (int) cap.size());
+    m.segmentPending ({});
+    const auto keys = m.keyTimeline();
+    REQUIRE (keys.size() >= 2);
+    CHECK (keys.front().root == 0);
+    CHECK_FALSE (keys.front().minor);
+    CHECK (keys.back().root == 4);
+    CHECK_FALSE (keys.back().minor);
+    CHECK (keys.front().end < 16.0);
+    CHECK (keys.back().start > 8.0);
+}

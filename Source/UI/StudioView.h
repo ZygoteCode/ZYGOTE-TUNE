@@ -99,6 +99,8 @@ private:
     juce::Point<float> bandStart;
     std::vector<tune::StudioCurvePoint> stroke;
 
+    std::vector<tune::StudioModel::KeySegment> keys;
+    std::uint64_t keysRevision = 0;
     std::uint64_t paintedRevision = 0;
     double paintedPlayhead = -1.0;
 };

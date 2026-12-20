@@ -161,6 +161,11 @@ void StudioView::refresh()
     }
     if (host.model->revision() != paintedRevision && autoPitch)
         fitPitch();
+    if (host.model->revision() != keysRevision && ! (armed && playing)) // not while notes are still arriving
+    {
+        keysRevision = host.model->revision();
+        keys = host.model->keyTimeline (8.0, 1.0, host.snap ? host.snap().referenceOffset : 0.0);
+    }
     if (host.model->revision() != paintedRevision || std::abs (playhead - paintedPlayhead) > 1.0e-4)
     {
         paintedRevision = host.model->revision();
@@ -223,6 +228,20 @@ void StudioView::paint (juce::Graphics& g)
             g.fillRect (band);
             g.setColour (colours::accent.withAlpha (0.7f));
             g.drawRect (band, 1.0f);
+        }
+        // key-change timeline (detected keys of the captured notes)
+        g.setFont (font (10.0f, true));
+        for (const auto& k : keys)
+        {
+            const float x0 = std::max (area.getX(), xOf (k.start)), x1 = std::min (area.getRight(), xOf (k.end));
+            if (x1 <= x0)
+                continue;
+            const juce::Rectangle<float> strip (x0, area.getY(), x1 - x0, 13.0f);
+            g.setColour (colours::confidence.withAlpha (0.18f));
+            g.fillRect (strip.reduced (1.0f, 0.0f));
+            g.setColour (colours::confidence);
+            g.drawText (juce::String (tune::kNoteNames[(std::size_t) k.root]) + (k.minor ? " minor" : " major"), strip.reduced (4.0f, 0.0f).toNearestInt(),
+                        juce::Justification::centredLeft);
         }
         const double playhead = host.hostSeconds ? host.hostSeconds() : 0.0;
         const float px = xOf (playhead);
