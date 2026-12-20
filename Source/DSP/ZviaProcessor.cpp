@@ -133,6 +133,22 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     aLevelGain = onePoleCoefficient (0.05, fs);
     aEnvelopeForce = onePoleCoefficient (0.05, fs);
     aLimiterRelease = onePoleCoefficient (0.05, fs);
+    // 4x true-peak interpolators: windowed sinc (Blackman over +-8.5 samples), unity DC gain per phase.
+    for (int p = 0; p < 3; ++p)
+    {
+        const double frac = 0.25 * (p + 1);
+        double sum = 0.0;
+        for (int k = 0; k < kTruePeakTaps; ++k)
+        {
+            const double x = frac - (double) (k - (kTruePeakTaps / 2 - 1));
+            const double sinc = std::abs (x) < 1.0e-12 ? 1.0 : std::sin (kPi * x) / (kPi * x);
+            const double w = 0.42 + 0.5 * std::cos (kPi * x / 8.5) + 0.08 * std::cos (2.0 * kPi * x / 8.5);
+            truePeakPhase[(std::size_t) p][(std::size_t) k] = sinc * w;
+            sum += sinc * w;
+        }
+        for (auto& c : truePeakPhase[(std::size_t) p])
+            c /= sum;
+    }
 
     formants.prepare (fs);
     aGain = onePoleCoefficient (kGainTauS, fs);
@@ -163,6 +179,13 @@ void ZviaProcessor::reset() noexcept
     levelGain = 1.0;
     envelopeForce = 0.0;
     limiterGain = limiterMinGain = 1.0;
+    for (auto& r : processedRing)
+        r.fill (0.0);
+    for (auto& r : bypassRing)
+        r.fill (0.0);
+    gainRequired.fill (1.0);
+    gainHeld.fill (1.0);
+    outPos = 0;
     engineTrack.reset ({ config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
     if (useSpectral)
         spectral.reset();
@@ -344,28 +367,60 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             tunedMono += tuned;
             dryOut[c] = dry;
             yOut[c] = gOut * (dry + mixNow * (tuned - dry));
-            peak = std::max (peak, std::abs (yOut[c]));
         }
-        // Safety limiter: stereo-linked gain, instant attack (no sample above the ceiling), 50 ms
-        // release, no lookahead (no latency); exactly transparent while the output stays below it.
+        // Output stage (docs/MATHEMATICAL_MODEL.md 9.1): every path is delayed by kOutputDelay. The
+        // true peak of sample j = w - 8 (its value and the 4x-interpolated values towards j + 1) sets
+        // the required gain; a kLimiterLookahead minimum hold followed by a box mean of the same
+        // length gives a smooth attack ramp that reaches the requirement exactly at the peak; 50 ms
+        // release. Bit-transparent while no true peak exceeds the ceiling.
+        const int w = outPos;
+        outPos = (outPos + 1) & (kOutRing - 1);
+        for (int c = 0; c < C; ++c)
+        {
+            processedRing[(std::size_t) c][(std::size_t) w] = yOut[c];
+            bypassRing[(std::size_t) c][(std::size_t) w] = dryOut[c] / std::max (gIn, 1.0e-9);
+        }
+        const int j = (w - kTruePeakTaps / 2) & (kOutRing - 1);
         if (params.limiter)
         {
+            for (int c = 0; c < C; ++c)
+            {
+                const auto& ring = processedRing[(std::size_t) c];
+                peak = std::max (peak, std::abs (ring[(std::size_t) j]));
+                for (int p = 0; p < 3; ++p)
+                {
+                    double v = 0.0;
+                    for (int k = 0; k < kTruePeakTaps; ++k)
+                        v += truePeakPhase[(std::size_t) p][(std::size_t) k] * ring[(std::size_t) ((w - (kTruePeakTaps - 1) + k) & (kOutRing - 1))];
+                    peak = std::max (peak, std::abs (v));
+                }
+            }
             const double ceiling = dbToAmplitude (std::clamp (params.limiterCeilingDb, -24.0, 0.0));
-            const double target = peak > ceiling ? ceiling / peak : 1.0;
-            limiterGain = std::min (target, 1.0 - aLimiterRelease * (1.0 - limiterGain));
-            if (limiterGain > 1.0 - 1.0e-12)
-                limiterGain = 1.0;
-            limiterMinGain = std::min (limiterMinGain, limiterGain);
+            gainRequired[(std::size_t) j] = peak > ceiling ? ceiling / peak : 1.0;
         }
         else
         {
-            limiterGain = 1.0;
+            gainRequired[(std::size_t) j] = 1.0;
         }
+        double held = 1.0;
+        for (int i = 0; i < kLimiterLookahead; ++i)
+            held = std::min (held, gainRequired[(std::size_t) ((j - i) & (kOutRing - 1))]);
+        gainHeld[(std::size_t) j] = held;
+        double sumHeld = 0.0;
+        for (int i = 0; i < kLimiterLookahead; ++i)
+            sumHeld += gainHeld[(std::size_t) ((j - i) & (kOutRing - 1))];
+        const double attack = sumHeld / kLimiterLookahead;
+        limiterGain = attack <= limiterGain ? attack : limiterGain + (1.0 - aLimiterRelease) * (attack - limiterGain);
+        if (limiterGain > 1.0 - 1.0e-12)
+            limiterGain = 1.0;
+        limiterMinGain = std::min (limiterMinGain, limiterGain);
+        const int o = (w - kOutputDelay) & (kOutRing - 1);
         for (int c = 0; c < C; ++c)
         {
-            double y = limiterGain < 1.0 ? yOut[c] * limiterGain : yOut[c];
+            const double proc = processedRing[(std::size_t) c][(std::size_t) o];
+            double y = limiterGain < 1.0 ? proc * limiterGain : proc;
             if (bypassMix > 0.0)
-                y += bypassMix * (dryOut[c] / std::max (gIn, 1.0e-9) - y);
+                y += bypassMix * (bypassRing[(std::size_t) c][(std::size_t) o] - y);
             io[c][n] = (float) y;
             sumOut += y * y;
         }
@@ -385,7 +440,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             statusCounter = 0;
             ZviaStatus s;
             s.key = planner.getKeyEstimate();
-            s.latencySamples = latency;
+            s.latencySamples = latency + kOutputDelay;
             s.inputLevelDb = powerToDb (sumIn / std::max (1, levelCount * C));
             s.outputLevelDb = powerToDb (sumOut / std::max (1, levelCount * C));
             s.limiterDb = 20.0 * std::log10 (std::max (limiterMinGain, 1.0e-6));

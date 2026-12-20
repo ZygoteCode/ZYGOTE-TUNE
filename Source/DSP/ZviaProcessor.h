@@ -98,7 +98,15 @@ public:
 
     void process (float* const* channels, int numChannels, int numSamples) noexcept;
 
-    [[nodiscard]] int getLatencySamples() const noexcept { return latency; }
+    /** Latency reported to the host: the engine latency plus the fixed output stage (true-peak
+        lookahead), identical whatever the limiter setting. */
+    [[nodiscard]] int getLatencySamples() const noexcept { return latency + kOutputDelay; }
+
+    /** Output stage: 4x-oversampled true-peak detection (16 taps per phase) and a lookahead
+        limiter with a kLimiterLookahead-sample attack ramp; delays every path by kOutputDelay. */
+    static constexpr int kTruePeakTaps = 16;
+    static constexpr int kLimiterLookahead = 24;
+    static constexpr int kOutputDelay = kLimiterLookahead - 1 + kTruePeakTaps / 2;
     [[nodiscard]] const ZviaConfiguration& getConfiguration() const noexcept { return config; }
     [[nodiscard]] double getSampleRate() const noexcept { return fs; }
 
@@ -159,6 +167,11 @@ private:
     double levelDry = 0.0, levelWet = 0.0, levelGain = 1.0, aLevel = 0.0, aLevelGain = 0.0;
     double envelopeForce = 0.0, aEnvelopeForce = 0.0; // Auto: the spectral engine takes over for envelope processing
     double limiterGain = 1.0, aLimiterRelease = 0.0, limiterMinGain = 1.0;
+    static constexpr int kOutRing = 64; // >= kOutputDelay + kTruePeakTaps, power of two
+    std::array<std::array<double, kTruePeakTaps>, 3> truePeakPhase {};
+    std::array<std::array<double, kOutRing>, PsolaShifter::kMaxChannels> processedRing {}, bypassRing {};
+    std::array<double, kOutRing> gainRequired {}, gainHeld {};
+    int outPos = 0;
 
     double gIn = 1.0, gOut = 1.0, mixNow = 1.0, bypassMix = 0.0;
     double gInTarget = 1.0, gOutTarget = 1.0, aGain = 0.0, bypassStep = 0.0;

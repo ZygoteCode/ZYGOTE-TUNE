@@ -310,3 +310,54 @@ TEST_CASE ("The safety limiter holds the ceiling and is transparent below it", "
     const auto a = render (quiet, false), b = render (quiet, true);
     CHECK (a == b); // bit-identical while the output stays below the ceiling
 }
+
+namespace
+{
+/** True peak (dBFS) by 8x band-limited interpolation (FFT zero padding) of a steady segment. */
+double truePeakDb (const std::vector<float>& x, std::size_t start, int n)
+{
+    Fft fwd, inv;
+    fwd.prepare (n);
+    inv.prepare (8 * n);
+    std::vector<std::complex<double>> a ((std::size_t) n), b ((std::size_t) (8 * n));
+    for (int i = 0; i < n; ++i)
+        a[(std::size_t) i] = { (double) x[start + (std::size_t) i], 0.0 };
+    fwd.forward (a.data());
+    for (int k = 0; k < n / 2; ++k)
+    {
+        b[(std::size_t) k] = a[(std::size_t) k];
+        if (k > 0)
+            b[(std::size_t) (8 * n - k)] = a[(std::size_t) (n - k)];
+    }
+    inv.inverse (b.data());
+    double peak = 0.0;
+    for (int i = 8 * 64; i < 8 * (n - 64); ++i) // skip the circular edges
+        peak = std::max (peak, std::abs (b[(std::size_t) i].real()) * 8.0); // inverse is 1/N-normalised
+    return 20.0 * std::log10 (std::max (peak, 1.0e-12));
+}
+} // namespace
+
+TEST_CASE ("The safety limiter catches true (inter-sample) peaks", "[quality][limiter][truepeak]")
+{
+    // fs/4 sine at phase pi/4: every sample is at 0.707 (-3 dBFS) but the waveform peaks at 0 dBFS.
+    std::vector<float> x ((std::size_t) (0.6 * kFs));
+    for (std::size_t i = 0; i < x.size(); ++i)
+        x[i] = (float) std::sin (0.5 * kPi * (double) i + 0.25 * kPi);
+    auto z = std::make_unique<ZviaProcessor>();
+    z->prepare (kFs, 512, 1, { QualityMode::Standard, 65.0, 1200.0, ResynthesisEngine::Voice });
+    ZviaParameters p;
+    p.correction.strength = 0.0;
+    p.limiterCeilingDb = -1.0;
+    z->setParameters (p);
+    auto y = x;
+    for (std::size_t pos = 0; pos < y.size(); pos += 512)
+    {
+        float* ch[1] { y.data() + pos };
+        z->process (ch, 1, (int) std::min<std::size_t> (512, y.size() - pos));
+    }
+    const double in = truePeakDb (x, 8192, 8192), out = truePeakDb (y, 16384, 8192);
+    INFO ("true peak in " << in << " dBFS, out " << out << " dBFS (ceiling -1)");
+    CHECK (in > -0.1);
+    CHECK (out <= -1.0 + 0.05);
+    CHECK (out > -1.6); // not over-limited
+}
