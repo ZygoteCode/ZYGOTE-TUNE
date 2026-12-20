@@ -11,6 +11,31 @@ Tutti i numeri vengono dalle esecuzioni dello script; le tabelle complete, rigen
 segnali con verità nota; non dicono quanto un artefatto sia udibile su una voce reale né sostituiscono
 ABX/MUSHRA. Nessun confronto con prodotti commerciali è stato eseguito.
 
+## Aggiornamento dopo le correzioni (commit `f987cf8`)
+
+Lo stesso script è stato rieseguito sul build che corregge i difetti 1–5, 7 e 8 descritti più sotto
+(renderer ricompilato, motore Standard ora in modalità **Auto ibrida** PSOLA + vocoder di fase). Le sezioni
+seguenti di questo documento descrivono lo stato *precedente* e restano come motivazione delle modifiche;
+le tabelle aggiornate sono in `Research/Reports/generated/QUALITY_TABLES.md`. Ogni correzione ha un test di
+regressione in `Tests/Unit/QualityDefectTests.cpp`.
+
+| Difetto | Prima | Dopo |
+|---|---|---|
+| 1. Giunzioni Live disallineate sotto ~180 Hz | rumore inter-armonico −42…−53 dB (vocali 82–147 Hz) | −88…−115 dB a 110 Hz (−89…−128 dB su tutte le vocali, input −158 dB) |
+| 2. Note sopra l'intervallo (1300 Hz, Wide) | tracciate un'ottava sotto: subarmonica +4.6 dB, livello −13.4 dB | frame segnalati *out of range* (0 % voiced), nota lasciata intatta, nessun artefatto |
+| 3. Note sotto l'intervallo (55 Hz, Wide) | 25 % dei frame voiced a 627–651 Hz, inter-armonico −17.5/−24.5 dB | 0 % voiced, uscita identica all'ingresso; con il profilo Bass la nota è corretta normalmente |
+| 4. Offset DC + pitch verso il basso | ronzio a 147 Hz a −39.6 dBFS, DC 0.05 → 0.0433 | DC 0.0500 → 0.0500; artefatto AC −67…−128 dB sotto il livello del DC |
+| 5. Livello dipendente dallo shift | −1.7…−2.5 dB a +500 cent, +1.25 dB a −500 cent (preserve 0 %) | entro ±0.04 dB in tutti i casi (adattamento d'energia wet/dry, ±3 dB) |
+| 7. Bicordi presi per una voce | corretti verso un F0 inesistente (confidenza 0.57) | riconosciuti come polifonici (fondamentale mancante o seconda serie armonica) e lasciati intatti |
+| 8. DC puro classificato voiced | 97–99 % dei frame | 0 % (passa-alto 30 Hz sul percorso d'analisi) |
+| CPU (stereo, I/O incluso) | Live 6.9 %, Standard 8.2 % di un core | Live 4.5 %, Standard 8.3 % (ora con due motori in parallelo) |
+
+Restano aperti: il difetto 6 (immagine stereo con ritardo tra i canali, segni calcolati sul segnale mid); la
+crescita dei picchi su ingressi già clippati a fondo scala (RMS invariato, ma il fattore di cresta cambia: fino
+a +2.3 dBFS a −500 cent nel motore Standard), per cui servirebbe un limitatore di sicurezza opzionale; il
+difetto 9 (immagini del ricampionatore Live sopra 18 kHz, −95…−107 dB, inudibili). I quarti e le quinte giuste
+(rapporti 3:4 e 2:3) non sono ancora riconosciuti come bicordi.
+
 ## Sintesi
 
 - **Trasparenza dove non c'è correzione**: silenzio digitale → zeri esatti; rumore bianco a −80 dBFS → uscita
