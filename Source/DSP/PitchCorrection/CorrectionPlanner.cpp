@@ -1374,8 +1374,11 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     const double ns = clamp01 (settings.naturalSustain) * sustainFactor;
     if (! edited)
         gv += ns * (1.0 - gv) * (wild ? 1.0 : clamp01 (gv)); // Natural Sustain never brings back what was switched off
-    if (! wild && settings.vibratoEnabled && settings.vibratoDepthCents > 0.0 && gv > 0.0 && vibratoShare > 0.0) // deepened, not doubled
-        gv += vibratoShare * smoothstep (vibratoShare, 0.2, 0.6) * std::clamp (settings.vibratoDepthCents / std::max (swing, 10.0) - gv, 0.0, 2.0);
+    // Asked for a deeper vibrato than the one that is sung: that one is deepened, not doubled. Unless it has been
+    // turned down: then the added one takes its place.
+    const double own = wild || ! settings.vibratoEnabled ? 0.0 : vibratoShare * smoothstep (gv, 0.4, 0.9);
+    if (own > 0.0 && settings.vibratoDepthCents > 0.0)
+        gv += own * smoothstep (vibratoShare, 0.2, 0.6) * std::clamp (settings.vibratoDepthCents / std::max (swing, 10.0) - gv, 0.0, 2.0);
     gm += ns * (1.0 - gm);
 
     // The held path: the note without any vibrato. The retune response shapes the start of the note; what
@@ -1438,7 +1441,7 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     if (! wild)
     {
         if (settings.vibratoEnabled && ! curve && ! bypassed && (settings.vibratoDepthCents > 0.0 || vibLevel > 0.01))
-            synth = addedVibrato (ageMs, remainingMs, vibratoShare * clamp01 (gv));
+            synth = addedVibrato (ageMs, remainingMs, own);
     }
     else if (settings.vibratoEnabled && settings.vibratoDepthCents > 0.0 && ! curve && ! bypassed)
     {

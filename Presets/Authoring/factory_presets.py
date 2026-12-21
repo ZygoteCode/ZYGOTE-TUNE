@@ -105,7 +105,7 @@ PARAMS = {
     "referenceHz": (FLOAT, (415.0, 466.0), 440.0),
     "transpose": (INT, (-24, 24), 0),
     "fineTune": (FLOAT, (-100.0, 100.0), 0.0),
-    "retune": (FLOAT, (-200.0, 1000.0), 20.0),
+    "retune": (FLOAT, (-200.0, 1000.0), 15.0),
     "retuneCurve": (CHOICE, CURVES, "Smooth"),
     "strength": (FLOAT, (0.0, 100.0), 100.0),
     "flex": (FLOAT, (0.0, 100.0), 0.0),
@@ -115,19 +115,19 @@ PARAMS = {
     "transitionTime": (FLOAT, (0.0, 500.0), 80.0),
     "stabilizer": (FLOAT, (0.0, 100.0), 50.0),
     "vibrato": (FLOAT, (-100.0, 200.0), 100.0),
-    "micro": (FLOAT, (-100.0, 200.0), 100.0),
+    "micro": (FLOAT, (-100.0, 200.0), 80.0),
     "sustainThreshold": (FLOAT, (100.0, 2000.0), 400.0),
-    "shortNoteResponse": (FLOAT, (0.0, 100.0), 0.0),
+    "shortNoteResponse": (FLOAT, (0.0, 100.0), 50.0),
     "naturalSustain": (FLOAT, (0.0, 100.0), 0.0),
-    "pitchSustain": (FLOAT, (0.0, 100.0), 0.0),
+    "pitchSustain": (FLOAT, (0.0, 100.0), 30.0),
     "humanize": (FLOAT, (0.0, 100.0), 0.0),
-    "releasePreservation": (FLOAT, (0.0, 100.0), 50.0),
+    "releasePreservation": (FLOAT, (0.0, 100.0), 0.0),
     "vibDepth": (FLOAT, (0.0, 200.0), 0.0),
     "vibRate": (FLOAT, (1.0, 10.0), 5.5),
     "vibShape": (CHOICE, SHAPES, "Sine"),
     "vibDelay": (FLOAT, (0.0, 2000.0), 250.0),
     "vibAttack": (FLOAT, (0.0, 2000.0), 350.0),
-    "vibVariation": (FLOAT, (0.0, 100.0), 0.0),
+    "vibVariation": (FLOAT, (0.0, 100.0), 60.0),
     "formantShift": (FLOAT, (-1200.0, 1200.0), 0.0),
     "formantPreserve": (FLOAT, (0.0, 100.0), 100.0),
     "formantContrast": (FLOAT, (-100.0, 100.0), 0.0),
@@ -159,6 +159,13 @@ PARAMS = {
     "midiChannel": (INT, (0, 16), 0),
     "customMinHz": (FLOAT, (40.0, 1000.0), 80.0),
     "customMaxHz": (FLOAT, (100.0, 2500.0), 1000.0),
+    "vibratoOn": (BOOL, None, True),
+    "outOfControl": (BOOL, None, False),
+    "rescue": (BOOL, None, False),
+    "rescueAmount": (FLOAT, (0.0, 100.0), 60.0),
+    "rescueHold": (FLOAT, (0.0, 100.0), 60.0),
+    "rescueLearn": (FLOAT, (0.0, 100.0), 100.0),
+    "rescueGuide": (BOOL, None, False),
     **{f"note{n}": (BOOL, None, True) for n in range(12)},
 }
 NOTE_IDS = [f"note{n}" for n in range(12)]
@@ -166,36 +173,37 @@ NOT_STORED = {"customMinHz", "customMaxHz"}  # params::isExcludedFromPresets: th
 COMMON = {pid: spec[2] for pid, spec in PARAMS.items()}
 
 # Mirror of params::applyModeDefaults (ParameterLayout.cpp). Indices are mapped to choice names.
-#                   retune curve strength flex stab trans tTime vib micro short natS pitS hum rel vDep vShp formant
+#                   retune curve strength flex stab trans tTime vib micro short natS pitS hum rel vDep vShp vVar
 _MODE_TABLE = {
-    "Natural":         (60, 1,  80, 15, 60, 0, 80, 100, 100,  30,  60,   0, 30, 70,  0, 0,   0),
-    "Studio":          (25, 1, 100,  5, 50, 0, 80, 100,  80,  40,  40,  30, 10, 50,  0, 0,   0),
-    "Live":            (20, 0, 100,  5, 40, 0, 60, 100,  90,  30,  30,   0,  0, 40,  0, 0,   0),
-    "Modern":          (10, 1, 100,  0, 60, 1,  0,  60,  50,  60,  50,  50,  0, 30,  0, 0,   0),
+    "Natural":         (50, 1,  85, 10, 50, 0, 80, 100, 100,  30,  40,   0, 20, 50,  0, 0,  60),
+    "Studio":          (15, 1, 100,  0, 50, 0, 80, 100,  80,  50,   0,  30,  0,  0,  0, 0,  60),
+    "Live":            (15, 0, 100,  0, 50, 0, 60, 100,  80,  50,   0,   0,  0,  0,  0, 0,  60),
+    "Modern":          ( 8, 1, 100,  0, 60, 1,  0,  60,  50,  60,   0,  50,  0,  0,  0, 0,  60),
     "Classic":         ( 5, 0, 100,  0, 50, 1,  0,  30,  30,   0,   0,   0,  0,  0,  0, 0,   0),
     "Hard Tune":       ( 0, 0, 100,  0, 70, 1,  0,   0,   0, 100,   0, 100,  0,  0,  0, 0,   0),
     "Robot":           ( 0, 0, 100,  0, 90, 1,  0,   0,   0, 100,   0, 100,  0,  0,  0, 0,   0),
-    "Electronic":      ( 0, 0, 100,  0, 80, 3, 60,   0,   0, 100,   0, 100,  0,  0, 35, 2, 200),
-    "Natural Vibrato": (30, 1, 100,  5, 60, 0, 80, 100, 100,  30, 100,  50, 20, 60,  0, 0,   0),
+    "Electronic":      ( 0, 0, 100,  0, 80, 3, 60,   0,   0, 100,   0, 100,  0,  0, 35, 2,   0),
+    "Natural Vibrato": (20, 1, 100,  0, 50, 0, 80, 100, 100,  40, 100,  50, 10, 30,  0, 0,  60),
     "Manual":          (20, 0, 100,  0,  0, 0, 80, 100, 100,   0,   0,   0,  0,  0,  0, 0,   0),
 }
 _MODE_QUALITY = {"Live": "Live", "Natural": "High", "Studio": "High", "Natural Vibrato": "High"}  # others: Standard
+_MODE_FORMANT = {"Electronic": 200.0}  # a mode never moves Formant; the presets of this one share a brighter colour
 
 
 def _mode_values(row):
     (retune, curve, strength, flex, stab, trans, t_time, vib, micro, short, nat_s, pit_s, hum, rel,
-     v_depth, v_shape, formant) = row
+     v_depth, v_shape, v_variation) = row
     return {
         "retune": float(retune), "retuneCurve": CURVES[curve], "strength": float(strength), "flex": float(flex),
         "stabilizer": float(stab), "transition": TRANSITIONS[trans], "transitionTime": float(t_time),
         "vibrato": float(vib), "micro": float(micro), "shortNoteResponse": float(short),
         "naturalSustain": float(nat_s), "pitchSustain": float(pit_s), "humanize": float(hum),
         "releasePreservation": float(rel), "vibDepth": float(v_depth), "vibShape": SHAPES[v_shape],
-        "formantShift": float(formant), "formantPreserve": 100.0,
+        "vibVariation": float(v_variation), "formantPreserve": 100.0,
     }
 
 
-MODES = {name: {**_mode_values(row), "quality": _MODE_QUALITY.get(name, "Standard")}
+MODES = {name: {**_mode_values(row), "quality": _MODE_QUALITY.get(name, "Standard"), "formantShift": _MODE_FORMANT.get(name, 0.0)}
          for name, row in _MODE_TABLE.items()}
 
 # Engine facts used by the validation (ZviaProcessor::lookaheadFrames x 2.5 ms hop; LiveShifter).
@@ -215,10 +223,12 @@ K_ANY = "Any key (chromatic)"
 K_ANY_SCALE = "Any key (chromatic); set Key and Scale for in-key correction"
 K_ANY_SNAP = "Any key (chromatic); set Key and Scale for in-key snapping"
 K_ANY_RUNS = "Any key (chromatic); set Key and Scale for in-key runs"
+K_RESCUE = "Set Key and Scale to the song by hand: an off-key voice does not reveal them"
+K_GUIDE = "None: the melody comes from the Guide input (side-chain); Key and Scale help if they are known"
 K_BEAT = "Any key (chromatic); setting Key and Scale to the beat keeps syllables in key"
 K_SPEECH = "None: speech is not tuned to notes"
 K_MIDI = "Needs MIDI notes on the track"
-K_AUTO = "Works best after Auto Key has detected the key (press APPLY KEY)"
+K_AUTO = "Works best once the key is set (FIND KEY does it by itself)"
 
 
 def only_notes(*names: str) -> dict:
@@ -251,7 +261,8 @@ VOICE = "Voice Types & Ranges"
 SPOKEN = "Spoken Voice"
 CRE = "Creative & Experimental"
 TECH = "Technical"
-CATEGORIES = [NAT, POP, RAP, RNB, ROCK, ELEC, LONG, SHORT, FORM, VOICE, SPOKEN, CRE, TECH]
+RESC = "Rescue & Off-Key Singers"
+CATEGORIES = [NAT, POP, RAP, RNB, ROCK, ELEC, LONG, SHORT, FORM, VOICE, SPOKEN, CRE, TECH, RESC]
 
 # ---------------------------------------------------------------- Natural Vocal Correction -------
 add("Transparent Correction", NAT, "Natural",
@@ -329,7 +340,7 @@ add("Natural Vibrato", NAT, "Natural Vibrato",
     "The Natural Vibrato mode: note centres are corrected while vibrato is kept and fully restored on long notes.",
     "Singers whose vibrato is part of their identity and must survive tuning.",
     "Each note's centre lands on pitch while vibrato rate and depth stay as sung.",
-    "Vibrato is recognised between about 4 and 8.5 Hz and from about 15 cents depth; slower wobbles are treated as drift and corrected.",
+    "Vibrato is recognised between about 4 and 8 Hz and from about 10 cents depth; slower wobbles are treated as drift and corrected.",
     K_ANY_SCALE)
 add("Preserved Portamento", NAT, "Natural",
     dict(stabilizer=80, shortNoteResponse=0, releasePreservation=80),
@@ -611,7 +622,7 @@ add("Live Rap Tracking", RAP, "Live",
 
 # ---------------------------------------------------------------- R&B & Soul ---------------------
 add("Smooth R&B", RNB, "Studio",
-    dict(retune=22, stabilizer=40, shortNoteResponse=50, naturalSustain=60, humanize=20, releasePreservation=70),
+    dict(retune=28, stabilizer=35, shortNoteResponse=50, naturalSustain=60, humanize=20, releasePreservation=60),
     "Silky R&B tuning that follows runs and keeps vibrato on held notes.",
     "R&B leads with melismas, slides and smooth sustained notes.",
     "Polished, in-tune runs and warm, natural long notes.",
@@ -657,7 +668,7 @@ add("Slow Vibrato", RNB, "Natural Vibrato",
     "Replaces most of the singer's vibrato with a slow, wide, lazy vibrato on held notes.",
     "R&B and neo-soul long notes that should sway slowly.",
     "A relaxed 4.6 Hz vibrato blooms after 400 ms on sustained notes; short notes stay straight.",
-    "The synthetic vibrato moves pitch only; voices with a strong natural vibrato keep a faint second movement.",
+    "The added vibrato moves pitch only; voices with a strong natural vibrato keep a faint second movement.",
     K_ANY)
 add("Natural Runs", RNB, "Natural",
     dict(flex=20, stabilizer=25, shortNoteResponse=0),
@@ -933,7 +944,7 @@ add("Vibrato Reduction", LONG, "Studio",
     "Removes about two thirds of the natural vibrato for a straighter tone.",
     "Vocals whose vibrato clashes with a modern, straight-toned style or with stacked parts.",
     "Much flatter sustained notes, with the note shapes otherwise intact.",
-    "Vibrato is recognised from about 15 cents depth; shallower wobble is handled by the normal correction instead.",
+    "Vibrato is recognised from about 10 cents depth; shallower wobble counts as the fine fluctuation of the voice.",
     K_ANY)
 add("Vibrato Enhancement", LONG, "Natural Vibrato",
     dict(vibrato=160, naturalSustain=0),
@@ -986,10 +997,10 @@ add("Natural Note Endings", LONG, "Studio",
     K_ANY_SCALE)
 add("Subtle Vibrato Add", LONG, "Studio",
     dict(naturalSustain=0, vibDepth=18, vibRate=6.0, vibDelay=450, vibAttack=400, vibVariation=30),
-    "Adds a faint 18-cent vibrato late in long notes, on top of the singer's own.",
+    "Adds a faint 18-cent vibrato late in long notes that are sung straight.",
     "Straight-toned pop singers whose long notes feel too static.",
     "A hint of movement towards the end of held notes without changing the performance.",
-    "The added vibrato moves pitch only; on a singer with strong vibrato it simply adds to it.",
+    "The added vibrato moves pitch only; where the singer already has a deeper vibrato nothing changes.",
     K_ANY)
 
 # ---------------------------------------------------------------- Short Notes & Fast Phrases -----
@@ -998,7 +1009,7 @@ add("Fast Melisma", SHORT, "Studio",
     "Tunes melismatic passages note by note without smearing them.",
     "Melismas on a single syllable in pop, R&B and gospel.",
     "Wherever the voice dwells inside the melisma, the note is pulled to pitch quickly; the line keeps its flow.",
-    "Notes shorter than about 80 ms get a doubled tolerance and are corrected less.",
+    "Notes shorter than about 40 ms stay close to how they were sung.",
     "Any key (chromatic); set Key and Scale for in-key landings")
 add("Rapid Runs", SHORT, "Modern",
     dict(quality="High", retune=3, transition="Quantize", stabilizer=15, shortNoteResponse=100, vibrato=80, micro=70),
@@ -1159,7 +1170,7 @@ add("Mid Register", VOICE, "Studio",
     "High falsetto and very low notes fall outside the range; switch Voice for those passages.",
     K_ANY_SCALE)
 add("High Register", VOICE, "Studio",
-    dict(voice="Soprano", stabilizer=60, pitchSustain=50),
+    dict(voice="Soprano", retune=20, confidenceGate=40, stabilizer=60, pitchSustain=50),
     "Studio tuning with the pitch search set to 180-1300 Hz for high passages.",
     "High lines and belts from any singer, roughly F#3 to E6.",
     "No octave drops on high notes and steadier long notes.",
@@ -1418,8 +1429,8 @@ add("Power Fifth Layer", CRE, "Studio",
     "A fixed interval, not diatonic harmony. The original half of the blend stays uncorrected, so tune the lead first if needed.",
     "Any key: the fifth is always seven semitones below")
 add("Mirror Vibrato", CRE, "Natural Vibrato",
-    dict(vibrato=-100, naturalSustain=0),
-    "Inverts the natural vibrato around each note's centre: same depth, opposite phase.",
+    dict(vibrato=-100, naturalSustain=0, outOfControl=True),
+    "Inverts the natural vibrato around each note's centre: same depth, opposite phase. Runs on Out Of Control.",
     "Experimental sound design on vocals with a clear vibrato.",
     "An uncanny vibrato whose pitch movement no longer matches the voice's own loudness and timbre pulsing.",
     "Subtle on light vibrato and inaudible on straight tones; the effect depends entirely on the singer's own vibrato.",
@@ -1500,7 +1511,7 @@ add("Maximum Pitch Stability", TECH, "Studio",
     "Maximum note stabilizer and sustain lock: no flutter between notes and rock-steady centres.",
     "Vocals that warble or trill between adjacent notes; wide vibrato tracked in chromatic mode.",
     "One clear target per note, held firmly, with the fine wobble removed.",
-    "The 60 ms persistence and 40-cent hysteresis delay genuine fast note changes; not for runs.",
+    "A new note needs twice the usual evidence, so genuine fast note changes come late; not for runs.",
     "Set Key and Scale to the song: fewer allowed notes means even more stability (chromatic works)")
 add("Manual Starting Point", TECH, "Manual", dict(),
     "The Manual mode: plain, predictable correction with every adaptive feature switched off.",
@@ -1524,10 +1535,10 @@ add("MIDI Controlled", TECH, "Studio",
     K_MIDI)
 add("Auto Key Starting Point", TECH, "Studio",
     dict(flex=6, confidenceGate=40, stabilizer=65, pitchSustain=40),
-    "Balanced studio correction meant for use with Auto Key: let it listen, then press APPLY KEY.",
+    "Balanced studio correction meant for a song whose key is unknown: press FIND KEY and let it listen.",
     "Any vocal whose key is unknown, analysed while the song plays.",
-    "Chromatic correction at first, in-key correction once the detected key is applied.",
-    "Auto Key needs at least 16 stable notes and a clear winner before APPLY KEY is enabled, and relative major and minor can still be confused.",
+    "Chromatic correction at first, in-key correction once the key has been found.",
+    "FIND KEY needs about 16 stable notes and a clear winner, and relative major and minor can still be confused.",
     K_AUTO)
 add("MIDI Exact Notes", TECH, "Hard Tune",
     dict(midiMode="Target (Octave)", stabilizer=30),
@@ -1559,11 +1570,11 @@ add("Reference A432", TECH, "Natural",
     "Any key (chromatic); the accompaniment must be tuned to A = 432 Hz")
 add("Analysis Only", TECH, "Manual",
     dict(strength=0, mix=0),
-    "No audible processing: pitch analysis and Auto Key run while the dry signal passes through.",
+    "No audible processing: pitch analysis and key detection run while the dry signal passes through.",
     "Detecting a song's key or watching the pitch display before choosing a preset.",
     "Unchanged audio, the live pitch display and key detection.",
     "Still adds the Standard latency (about 65 ms), compensated by the host; switch Quality to Live for minimal delay.",
-    "None: use it to find the key, then press APPLY KEY")
+    "None: use it to find the key (FIND KEY)")
 add("Key and Scale Correction", TECH, "Studio",
     dict(quality="Standard", scale="Major", retune=15, stabilizer=55),
     "Firm correction to the notes of a key and scale instead of all twelve semitones.",
@@ -1593,13 +1604,13 @@ add("Scoop Remover", NAT, "Studio",
     "Corrects the scoop at the start of every note while long notes keep a natural, gently corrected body.",
     "Singers who habitually slide up into notes when the slide is not wanted.",
     "Onsets land on the note; the lookahead takes the target from the stable part of the note, so the scoop never chooses the note.",
-    "Intentional expressive scoops are removed too; raise Expressiveness (HUMANIZE tab) to keep them.",
+    "Intentional expressive scoops are removed too; raise Scoops (NATURALNESS page) to keep them.",
     K_ANY_SCALE)
 add("Melisma Precision", SHORT, "Studio",
     dict(retune=8, shortNoteResponse=80, durationSensitivity=20, stabilizer=30, stabPersistence=30),
     "Fast runs are corrected note by note while sustained notes keep a slower, more natural response.",
     "Gospel and R&B runs, riffs and fast melismas.",
-    "Each note of a run is centred quickly; the melisma detector halves the note stabilizer inside runs.",
+    "Each note of a run is centred quickly; the melisma detector eases the note stabilizer inside runs.",
     "Very fast runs below the analysis resolution (shorter notes than about 40 ms) stay as sung.",
     K_ANY_RUNS)
 add("Drift Lock", LONG, "Studio",
@@ -1677,7 +1688,7 @@ add("Vowel Freeze", CRE, "Studio",
     "Holds the timbre of the first sustained vowel while the melody keeps moving.",
     "Sound design, vocal chops and pads where one vowel colour should stay across the phrase.",
     "Every note keeps the captured vowel; consonants take on its colour too.",
-    "Works with the Auto and Spectral engines only; switch Freeze off and on to capture a new vowel.",
+    "Works with every engine and quality; switch Freeze off and on to capture a new vowel.",
     K_ANY)
 add("Spectral Safe", TECH, "Studio",
     dict(engine="Spectral (PV)", confidenceGate=45, strength=85),
@@ -1690,6 +1701,103 @@ add("Spectral Safe", TECH, "Studio",
 
 # ------------------------------------------------------------------------------------------------
 # Composition and validation
+
+# ------------------------------------------------------------------- Rescue & Off-Key Singers -------
+add("Always a Little Flat", RESC, "Studio",
+    dict(rescue=True, rescueAmount=20, rescueHold=40, scale="Major"),
+    "For good singers whose whole take sits flat or sharp: Rescue learns by how much and moves everything back.",
+    "Takes sung without hearing the track well, or against a different tuning.",
+    "After a handful of notes every note goes to the one that was meant, not to its lower neighbour.",
+    "The first few notes are judged before the singer is known: play the take once, then render.",
+    K_RESCUE)
+add("Off-Key Singer", RESC, "Studio",
+    dict(rescue=True, rescueAmount=60, rescueHold=60, vibrato=70, micro=60, pitchSustain=60, scale="Major"),
+    "Reads every syllable through the singer's habits and the key, and corrects to the note that was meant.",
+    "Untrained singers who miss notes by more than a quarter tone.",
+    "A melody that makes sense: one steady note per syllable, in key.",
+    "Not mind reading: with errors near a semitone some notes stay a neighbour off. A guide melody settles them (Follow My Guide).",
+    K_RESCUE)
+add("Far Off Key", RESC, "Modern",
+    dict(rescue=True, rescueAmount=100, rescueHold=85, retune=5, vibrato=0, micro=30, pitchSustain=90, scale="Major"),
+    "Rescue at its strongest: the key decides more than the pitch, and every syllable is held on one note.",
+    "Voices with no sense of pitch at all, when there is no guide to follow.",
+    "Steady notes that belong to the song, however much the voice wanders.",
+    "Many notes will be consonant rather than the original ones: for the real melody use a guide. Sounds tuned.",
+    K_RESCUE)
+add("Follow My Guide", RESC, "Studio",
+    dict(rescue=True, rescueGuide=True, rescueAmount=60, rescueHold=60, vibrato=80),
+    "The melody is taken from the Guide input: whatever is sung comes out as the guide's notes, in the singer's octave.",
+    "Anybody, even completely off key, with the melody sung or played once on another track.",
+    "The right note about 97 % of the time in our tests, even for singers who were right 32 % of the time.",
+    "Needs a monophonic guide on the plug-in's side-chain input, no more than about 80 ms early or late. Timing is not corrected.",
+    K_GUIDE)
+add("Guided Hard Tune", RESC, "Hard Tune",
+    dict(rescue=True, rescueGuide=True, rescueHold=80),
+    "Hard tune that follows a guide: the famous effect on the melody you play, whatever is sung.",
+    "Hooks and ad-libs shouted or spoken over a melody played on a synth.",
+    "Instant, flat notes that are exactly those of the guide.",
+    "Needs a monophonic guide on the plug-in's side-chain input. Shifts of many semitones colour the voice.",
+    K_GUIDE)
+add("Karaoke Rescue", RESC, "Live",
+    dict(rescue=True, rescueAmount=70, rescueHold=70, vibrato=60, micro=60, pitchSustain=60, scale="Major"),
+    "Rescue at about 3 ms of latency, for singing through it.",
+    "Parties, streams and singers who need to hear themselves in tune while they sing.",
+    "Off-key singing comes back in key, immediately.",
+    LIVE + " The first notes of a singer are judged before the habits are known.",
+    K_RESCUE)
+add("Children Singing", RESC, "Natural",
+    dict(rescue=True, rescueAmount=50, rescueHold=50, voice="Soprano", retune=30, strength=95, flex=0, scale="Major"),
+    "A gentle Rescue in the range of children's voices.",
+    "Nursery rhymes, school recordings and birthday songs.",
+    "The tune is recognisable and the voice still sounds like a child singing.",
+    "The search range starts at 180 Hz (F#3): use Wide (Any Voice) when an adult sings along.",
+    K_RESCUE)
+
+# ------------------------------------------------------------------- 0.5.0: vibrato, decision, chaos
+add("No Vibrato At All", LONG, "Studio",
+    dict(vibratoOn=False, pitchSustain=60),
+    "The vibrato switch off: straight, steady notes, however wide or high the singer's vibrato is.",
+    "Stacks, choirs and modern leads where any vibrato is in the way.",
+    "Held notes stay flat on pitch; only a few cents of the natural movement remain.",
+    "The voice still pulses in loudness and colour where it had a vibrato.",
+    K_ANY_SCALE)
+add("Straight High Notes", LONG, "Studio",
+    dict(vibratoOn=False, voice="Soprano", retune=10, stabilizer=60, pitchSustain=80, micro=60),
+    "High notes held dead straight, with the search range set for high voices.",
+    "Belted and head-voice notes that wobble or break up when they are tuned.",
+    "One clean note from start to end, without the target jumping inside a wide vibrato.",
+    "The search range is 180-1300 Hz: use No Vibrato At All for lower voices.",
+    K_ANY_SCALE)
+add("Trained Singer Vibrato", LONG, "Studio",
+    dict(vibDepth=50, vibRate=5.8, vibDelay=300, vibAttack=600, vibVariation=60, vibRelease=120),
+    "Adds a 50-cent vibrato that opens up slowly and is as irregular as a trained singer's.",
+    "Singers without a vibrato, or with a shy one, on ballads and long phrases.",
+    "Held notes come alive after 300 ms; where the singer already has a vibrato that one is deepened instead.",
+    "The added vibrato moves pitch only: the loudness and timbre pulsing of a real vibrato is not recreated.",
+    K_ANY_SCALE)
+add("Straight to the Note", POP, "Studio",
+    dict(retune=8, stabilizer=60, pitchSustain=70, micro=60),
+    "Decisive correction: slurs, scoops and drifts all end up on the note, with the voice still sounding sung.",
+    "Modern leads where the singer slides around and every note has to be right.",
+    "You hear the difference at once when you switch it on: every note is where it belongs.",
+    "Set Key and Scale: a note sung half-way between two semitones can only be guessed otherwise.",
+    K_ANY_SCALE)
+add("Out Of Control", CRE, "Hard Tune",
+    dict(outOfControl=True, stabilizer=0, vibrato=200, micro=100, naturalSustain=100, transition="Natural", retune=4),
+    "The untamed note logic of the first versions: targets jump inside every vibrato and slurs slip through.",
+    "Glitch vocals, sound design and happy accidents.",
+    "A voice that breaks into fluttering steps wherever it moves.",
+    "Not a correction: notes will be wrong on purpose. Steady singing changes little.",
+    K_ANY)
+add("Flipped and Doubled", CRE, "Natural Vibrato",
+    dict(outOfControl=True, vibrato=-100, vibDepth=60, vibRate=7.5, vibDelay=0, vibAttack=50, vibShape="Triangle", vibVariation=80, stabilizer=10, retune=0),
+    "The singer's vibrato upside down with a fast artificial one on top of it.",
+    "Experimental vocals, horror and transitions.",
+    "A shivering voice whose movements fight each other.",
+    "Runs on Out Of Control; the effect depends on the vibrato of the singer.",
+    K_ANY)
+
+
 # ------------------------------------------------------------------------------------------------
 class PresetError(ValueError):
     pass
@@ -1861,6 +1969,9 @@ def distance(a: dict, b: dict) -> float:
     # Round-2 controls
     d += sum(w for pid, w in (("engine", 1.5), ("vibSync", 1.0), ("chordMode", 1.5)) if a[pid] != b[pid])
     d += sum(1.0 for pid in ("holdNote", "midiVelocity", "formantFreeze", "limiter") if a[pid] != b[pid])
+    d += sum(w for pid, w in (("vibratoOn", 1.5), ("outOfControl", 2.0), ("rescue", 2.0)) if a[pid] != b[pid])
+    if a["rescue"] and b["rescue"]:
+        d += (1.5 if a["rescueGuide"] != b["rescueGuide"] else 0.0) + sum(abs(a[pid] - b[pid]) / 25.0 for pid in ("rescueAmount", "rescueHold", "rescueLearn"))
     d += abs(a["limiterCeiling"] - b["limiterCeiling"]) / 3.0
     d += abs(a["formantContrast"] - b["formantContrast"]) / 30.0
     d += 0.5 if a["midiChannel"] != b["midiChannel"] else 0.0
