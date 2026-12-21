@@ -129,6 +129,36 @@ TEST_CASE ("A wide vibrato on a high note never changes the note", "[notes]")
             }
 }
 
+TEST_CASE ("A note held half-way between two semitones does not flutter", "[notes]")
+{
+    std::mt19937 rng (5);
+    std::normal_distribution<double> jitter (0.0, 2.0);
+    for (int lookahead : { 0, 8, 40 })
+        for (double stabilizer : { 0.5, 1.0 })
+        {
+            CAPTURE (lookahead, stabilizer);
+            auto s = studio();
+            s.stabilizer = stabilizer;
+            auto p = planner (s, lookahead);
+            CHECK (changes (sing (*p, 4.0, [&] (double t) { return Sung { 5750.0 + 15.0 * std::sin (kTwoPi * 0.7 * t) + jitter (rng), true }; }), 0.1, 3.9) == 0);
+        }
+}
+
+TEST_CASE ("Half the vibrato is half the vibrato", "[vibrato]")
+{
+    for (int lookahead : { 0, 8, 40 })
+        for (double amount : { 0.25, 0.5, 0.75, 1.0, 1.5 })
+            for (double rate : { 4.7, 5.25, 6.3 }) // between the rates of the observers
+            {
+                CAPTURE (lookahead, amount, rate);
+                auto s = studio();
+                s.vibratoAmount = amount;
+                s.microAmount = 0.0;
+                auto p = planner (s, lookahead);
+                CHECK (std::abs (swing (sing (*p, 3.0, wideVibrato (6000.0, 60.0, rate)), 1.0, 2.9) - 60.0 * amount) < 7.0);
+            }
+}
+
 TEST_CASE ("Notes that change are followed at once", "[notes]")
 {
     // Semitone, tone, fifth: the target is on the new note within 60 ms of the step without lookahead, on time with it.

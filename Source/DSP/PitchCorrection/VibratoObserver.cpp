@@ -15,12 +15,12 @@ namespace
 
 void VibratoObserver::prepare (double hopSeconds) noexcept
 {
-    const double hop = std::clamp (hopSeconds, 0.0005, 0.02);
+    hop = std::clamp (hopSeconds, 0.0005, 0.02);
     centrePole = std::exp (-hop / kCentreSeconds);
     errorPole = std::exp (-hop / kErrorSeconds);
     glidePole = std::exp (-hop / kGlideSeconds);
     lastingPole = std::exp (-hop / kLastingSeconds);
-    const double rho = std::exp (-hop / kPhasorSeconds);
+    const double rho = phasorPole = std::exp (-hop / kPhasorSeconds);
     for (int j = 0; j < kRates; ++j)
     {
         auto& r = rates[(std::size_t) j];
@@ -35,6 +35,18 @@ void VibratoObserver::prepare (double hopSeconds) noexcept
         r.gain = D / ((z - 1.0) * (z - std::conj (z)));
     }
     reset();
+}
+
+std::complex<double> VibratoObserver::response (double observerHz, double hz) const noexcept
+{
+    // The update gives phasor = gain N/D z conj (turn) / (z - turn) at z = e^{jw}; the factor (z - turn) of N cancels.
+    const auto unit = [this] (double f) { return std::complex<double> (std::cos (kTwoPi * f * hop), std::sin (kTwoPi * f * hop)); };
+    const auto shape = [this] (std::complex<double> z, std::complex<double> turn) {
+        return (z - 1.0) * (z - std::conj (turn)) / ((z - centrePole) * (z * z - 2.0 * phasorPole * turn.real() * z + phasorPole * phasorPole));
+    };
+    const auto turn = unit (observerHz), z = unit (hz);
+    const auto r = shape (z, turn) / shape (turn, turn) * z * std::conj (turn);
+    return std::abs (r) > 0.5 && std::abs (r) < 2.0 ? r : std::complex<double> (1.0, 0.0);
 }
 
 const VibratoObserver::State& VibratoObserver::push (double cents) noexcept

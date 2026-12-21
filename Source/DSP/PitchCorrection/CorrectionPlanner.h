@@ -213,22 +213,21 @@ struct CorrectionFrame
 
     Works on analysis frames (hop ~2.5 ms). With lookahead L frames it decides frame t - L using
     frames up to t. Per decided frame:
-      1. centre p_c = mean pitch over one vibrato period (centred as far as the lookahead allows,
-         restricted to the same voiced run), deviation split into vibrato v and micro m;
-      2. target T = nearest allowed note (scale/key, MIDI, chord gravity) to p_c with
-         direction-aware hysteresis and persistence, held at low confidence or with Hold Note; at
-         a note onset the target comes from the first stable part inside the lookahead, so a
-         scoop does not choose the note;
-      3. goal g = s * flex(T_traj - p_c) * gate * transition and release factors, with a dynamic
-         tolerance (confidence, passing notes, short notes, long-note wander);
-      4. centre correction Delta = h_R * g (R > 0 causal 90 % response, R = 0 identity, R < 0 target
+      1. note N being sung (NoteTracker, or MelodyDecoder in Rescue) and pitch split, relative to it, into
+         intonation error o, vibrato v (VibratoObserver) and jitter m;
+      2. target T = N (Hold Note, MIDI and Studio edits override it);
+      3. a quick glide that leads to another note is followed as one clean path; slurs are corrected;
+      4. goal g = s * flex(T_traj - p_c) * gate * release factor, with a dynamic tolerance (confidence,
+         passing notes, short notes, long-note wander);
+      5. centre correction Delta = h_R * g (R > 0 causal 90 % response, R = 0 identity, R < 0 target
          trajectory box-averaged over the next |R|);
-      5. output p_out = p_c + Delta + g_v v' + g_m m + vibrato_synth + humanisation + transpose
-         (v' = natural vibrato, optionally resynthesised at a scaled rate); the Classic strategy
-         pulls the instantaneous pitch instead (speed and vibrato coupled).
-    Melismas (>= 3 note changes within 600 ms) are corrected note by note; glides between notes
-    keep the singer's portamento in the Natural style. Deterministic (seeded variation), no
-    allocation. */
+      6. output p_out = p_c + Delta + g_v v' + g_m m + vibrato to add + humanisation + transpose
+         (v' = natural vibrato, optionally resynthesised at a scaled rate); with the vibrato turned down
+         the note is held still whether or not its movement was recognised as a vibrato. The Classic
+         strategy pulls the instantaneous pitch instead (speed and vibrato coupled).
+    Out Of Control keeps the rules of 0.4.1 (moving average, hysteresis, zero crossings), bit for bit.
+    Melismas (>= 3 note changes within 600 ms) are corrected note by note. Deterministic (seeded
+    variation), no allocation. */
 class CorrectionPlanner
 {
 public:

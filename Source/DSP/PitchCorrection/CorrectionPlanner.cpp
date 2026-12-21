@@ -403,7 +403,8 @@ void CorrectionPlanner::track() noexcept
         s.evidence = s.in.cents - offset - seen.hint * seen.vibrato;
         if (settings.rescue)
             s.evidence = decoder.straighten (s.evidence);
-        tracker.pushVoiced (s.evidence, rest * std::clamp (s.in.confidence / 0.6, 0.25, 1.0), cost, allowedNotes(),
+        tracker.pushVoiced (s.evidence, rest * std::clamp (s.in.confidence / 0.6, 0.25, 1.0), cost,
+                            clamp01 (settings.stabilizer) * std::max (0.0, settings.stabilizerHysteresisMax), allowedNotes(),
                             chord != 0 ? attraction.data() : nullptr);
     }
     else
@@ -452,7 +453,7 @@ void CorrectionPlanner::trackGuide() noexcept
         guideWasVoiced = true;
         const auto& seen = guideObserver.push (guideCents);
         guideTracker.pushVoiced (guideCents - referenceOffset (settings.referenceHz) - seen.hint * seen.vibrato,
-                                 std::clamp (guideConfidence / 0.6, 0.25, 1.0), 40.0, allowedNotes());
+                                 std::clamp (guideConfidence / 0.6, 0.25, 1.0), 40.0, 0.0, allowedNotes());
         slot (newest).guide = guideTracker.noteAt (0);
     }
     // The path may have changed its mind about the frames not yet decided.
@@ -583,24 +584,45 @@ CorrectionPlanner::Separation CorrectionPlanner::separate (long long i) const no
     // The vibrato around frame i: every observation from i on, turned back to it, averaged. Without
     // lookahead this is the observation itself; with it, a vibrato is known from its first swing.
     Separation r;
-    const long long last = std::min (newest, i + 36);
-    double weight = 0.0, share = 0.0, rate = 0.0, most = 0.0;
-    for (long long k = i; k <= last && voicedAt (k); ++k)
+    // How fast it really turns: the observers sit half a hertz apart, their phasors turn with the voice.
+    std::complex<double> turning;
+    long long last = i;
+    for (long long k = i - 24; k <= std::min (newest, i + 36); ++k)
     {
-        const auto& s = slot (k);
-        if (std::abs (s.note - slot (i).note) > 1.0)
+        const bool here = voicedAt (k) && std::abs (slot (k).note - slot (i).note) <= 1.0;
+        if (k > i && ! here)
             break;
-        most = std::max (most, s.share);
-        const double w = kTwoPi * s.vibratoRate * hop * (double) (k - i);
-        r.phasor += s.share * s.phasor * std::complex<double> (std::cos (w), -std::sin (w));
+        if (k >= i && here)
+            last = k;
+        if (here && voicedAt (k - 1) && slot (k).vibratoRate == slot (k - 1).vibratoRate)
+            turning += slot (k).share * slot (k).phasor * std::conj (slot (k - 1).phasor);
+    }
+    double weight = 0.0, share = 0.0, rate = 0.0, most = 0.0;
+    for (long long k = i; k <= last; ++k)
+    {
+        most = std::max (most, slot (k).share);
         weight += 1.0;
-        share += s.share;
-        rate += s.share * s.vibratoRate;
+        share += slot (k).share;
+        rate += slot (k).share * slot (k).vibratoRate;
     }
     if (share <= 1.0e-6)
         return r;
+    const double grid = rate / share, measured = std::abs (turning) > 1.0e-9 ? std::arg (turning) / (kTwoPi * hop) : grid;
+    r.rate = std::clamp (measured, grid - 0.75, grid + 0.75);
+    std::complex<double> response (1.0, 0.0);
+    double of = 0.0;
+    for (long long k = i; k <= last; ++k)
+    {
+        const auto& s = slot (k);
+        if (last - i >= 8 && s.vibratoRate != of) // an observer half-way between two rates sees the swing a little late
+        {
+            of = s.vibratoRate;
+            response = observer.response (of, r.rate);
+        }
+        const double w = kTwoPi * r.rate * hop * (double) (k - i);
+        r.phasor += s.share * s.phasor / response * std::complex<double> (std::cos (w), -std::sin (w));
+    }
     r.phasor /= share;
-    r.rate = rate / share;
     // The mean favours what lasts, the largest one what has just begun.
     r.share = 0.5 * (share / weight + most);
     r.extent = 2.0 * std::abs (r.phasor);
@@ -1433,8 +1455,9 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
             vibResActive = false;
         }
         prevV = v;
-        // Expression changes are measurements of the pitch track: they fade with the confidence.
-        expression = gate * ((gv * vEff - v) + (gm - 1.0) * micro);
+        // Expression changes are measurements of the pitch track: they fade with the confidence. Below 100 % the
+        // held path takes the vibrato away (alive), so here it is whole.
+        expression = gate * (((alive < 1.0 ? 1.0 : gv) * vEff - v) + (gm - 1.0) * micro);
     }
 
     double synth = 0.0;

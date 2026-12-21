@@ -240,7 +240,9 @@ bool PsolaShifter::synthesise (const ShiftTrack& shift, long long outputTime) no
     };
     const double left = idx > oldest ? gap (mark (idx - 1), m) : m.period;
     const double right = gap (m, mark (idx + 1));
-    const auto tr = shift.at (s);
+    // The correction belongs to the period it is applied to, the one from this mark to the next: read there, not
+    // at the output time of the grain (up to half a period away: several cents inside a vibrato).
+    const auto tr = shift.at (m.pos + 0.5 * right);
     const bool voiced = m.voiced;
     const double r = voiced ? centsToRatio (std::clamp (tr[0], -2400.0, 2400.0)) : 1.0;
     const double beta = voiced ? std::clamp (tr[1], 0.5, 2.0) : 1.0;

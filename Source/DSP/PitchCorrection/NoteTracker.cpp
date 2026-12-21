@@ -11,6 +11,13 @@ namespace
     constexpr double kTone = 0.45, kWider = 0.33; // cost of two and of three or more semitones against one
 
     double reach (int semitones) noexcept { return semitones <= 1 ? 1.0 : semitones == 2 ? kTone : kWider; }
+
+    constexpr double kLevelSeconds = 0.3, kHeldSeconds = 0.1; // memory of the pitch a note is sung at; when it counts as held
+    double stayed (double moved) noexcept // 1: the voice is where it was, 0: it has gone somewhere else
+    {
+        const double x = std::clamp ((moved - 14.0) / 17.0, 0.0, 1.0);
+        return 1.0 - x * x * (3.0 - 2.0 * x);
+    }
 }
 
 void NoteTracker::prepare (double hopSeconds, int lagFrames) noexcept
@@ -23,6 +30,8 @@ void NoteTracker::prepare (double hopSeconds, int lagFrames) noexcept
 void NoteTracker::reset() noexcept
 {
     cost.fill (0.0);
+    level = 0.0;
+    held = 0;
     path.fill (-1);
     head = stored = gap = 0;
     best = -1;
@@ -35,10 +44,14 @@ void NoteTracker::restart() noexcept
         cost[(std::size_t) n] = n == best ? 0.0 : 2.0;
 }
 
-void NoteTracker::pushVoiced (double cents, double weight, double switchCost, const NoteSet& allowed, const double* attraction) noexcept
+void NoteTracker::pushVoiced (double cents, double weight, double switchCost, double hysteresis, const NoteSet& allowed, const double* attraction) noexcept
 {
     if (best < 0)
         cost.fill (0.0);
+    if (best < 0 || gap > 0)
+        held = 0; // a new syllable: nothing is being held
+    const int holding = best;
+    const double grip = held * hop > kHeldSeconds ? hysteresis * stayed (std::abs (cents - level)) : 0.0;
     head = (head + 1) % (kMaxLag + 1);
     stored = std::min (stored + 1, kMaxLag + 1);
     auto& back = from[(std::size_t) head];
@@ -96,6 +109,8 @@ void NoteTracker::pushVoiced (double cents, double weight, double switchCost, co
         double d = std::abs (cents - 100.0 * n);
         if (attraction != nullptr)
             d = std::max (0.0, d - attraction[n]);
+        if (n == holding)
+            d = std::max (0.0, d - grip);
         d = std::min (d, kFar);
         c += w * d * d;
         if (c < nextLow)
@@ -105,6 +120,9 @@ void NoteTracker::pushVoiced (double cents, double weight, double switchCost, co
         }
     }
     known = allowed;
+    if (best != holding)
+        held = 0;
+    level = held++ == 0 ? cents : level + std::min (1.0, hop / kLevelSeconds) * (cents - level);
     if (nextLow < 1.0e29)
         for (auto& c : cost)
             c = std::min (c - nextLow, kNever);

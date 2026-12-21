@@ -35,6 +35,10 @@ public:
     const State& push (double cents) noexcept;
     [[nodiscard]] const State& get() const noexcept { return state; }
 
+    /** Phasor that the observer tuned to observerHz settles on for a vibrato of phasor 1 at hz: 1 at its own
+        rate, turned and scaled a little next to it. Dividing by it gives the vibrato back exactly. */
+    [[nodiscard]] std::complex<double> response (double observerHz, double hz) const noexcept;
+
 private:
     static constexpr int kRates = 9;
     struct Rate
@@ -49,7 +53,7 @@ private:
     double plain = 0.0, plainSlope = 0.0, plainError = 0.0; // the same for a glide without vibrato
     double still = 0.0, stillError = 0.0;                // ... and for a held note
     double lasting = 0.0;                                // slow lower envelope of the extent
-    double lastingPole = 0.0, glidePole = 0.0;
+    double lastingPole = 0.0, glidePole = 0.0, phasorPole = 0.0, hop = 0.0025;
     std::array<double, 12> recent {};                    // the last 30 ms: a vibrato is never still that long
     int frames = 0, best = 3;
     State state;
