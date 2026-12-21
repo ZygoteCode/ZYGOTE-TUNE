@@ -246,6 +246,23 @@ TEST_CASE ("An added vibrato opens up, reaches its depth, varies like a sung one
     CHECK (swing (own, 2.0, 3.9) > 48.0);
     CHECK (swing (own, 2.0, 3.9) < 75.0);
     CHECK (std::abs (swing (own, 2.0, 2.9) - swing (own, 2.9, 3.8)) < 8.0);
+
+    // Turned down on purpose, the singer's vibrato is replaced: the output swings at the rate asked for.
+    s.vibratoAmount = 0.0;
+    s.vibratoRateHz = 4.2;
+    s.vibratoVariation = 0.0;
+    auto r = planner (s, 40);
+    const auto replaced = sing (*r, 4.0, wideVibrato (6000.0, 60.0, 6.4));
+    int crossings = 0;
+    double last = 0.0;
+    for (const auto& f : replaced)
+        if (timeOf (f) > 1.0 && timeOf (f) < 3.5 && std::abs (f.outputCents - 6000.0) > 15.0) // away from the centre: jitter does not count
+        {
+            const double side = f.outputCents > 6000.0 ? 1.0 : -1.0;
+            crossings += last != 0.0 && side != last;
+            last = side;
+        }
+    CHECK (std::abs (crossings / (2.0 * 2.5) - 4.2) < 0.5);
 }
 
 TEST_CASE ("A slurred, wandering note is brought to its pitch", "[notes]")

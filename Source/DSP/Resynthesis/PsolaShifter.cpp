@@ -233,13 +233,21 @@ bool PsolaShifter::synthesise (const ShiftTrack& shift, long long outputTime) no
     // Asymmetric raised-cosine grain spanning the neighbouring marks: with r = beta = 1 and
     // synthesis marks on the analysis marks, consecutive halves form an exact partition of unity,
     // so the engine is transparent when no correction is applied.
-    const double left = idx > oldest ? std::clamp (m.pos - mark (idx - 1).pos, 0.25 * m.period, 2.0 * m.period) : m.period;
-    const double right = std::clamp (mark (idx + 1).pos - m.pos, 0.25 * m.period, 2.0 * m.period);
+    // The distance between two marks is limited by the longer of their periods: the same number for the two
+    // halves that share it, also where a consonant (5 ms) meets a low voice.
+    const auto gap = [this] (const Mark& a, const Mark& b) {
+        return std::clamp (b.pos - a.pos, 0.25 * std::min (a.period, b.period), 2.0 * std::max (a.period, b.period));
+    };
+    const double left = idx > oldest ? gap (mark (idx - 1), m) : m.period;
+    const double right = gap (m, mark (idx + 1));
     const auto tr = shift.at (s);
     const bool voiced = m.voiced;
     const double r = voiced ? centsToRatio (std::clamp (tr[0], -2400.0, 2400.0)) : 1.0;
     const double beta = voiced ? std::clamp (tr[1], 0.5, 2.0) : 1.0;
-    const double leftOut = left / beta, rightOut = right / beta; // grain halves at the output
+    // Without voice the grains go back onto the analysis marks: the next note starts in phase with the input,
+    // and with the dry consonant it is crossfaded from.
+    const double advance = voiced ? right / r : std::clamp (mark (idx + 1).pos - s, 0.5 * right, 2.0 * right);
+    const double leftOut = left / beta, rightOut = voiced ? right / beta : advance; // grain halves at the output
 
     double dMin = 0.0, dMax = 0.0;
     for (int c = 0; c < channels; ++c)
@@ -269,7 +277,7 @@ bool PsolaShifter::synthesise (const ShiftTrack& shift, long long outputTime) no
             windowSums[(std::size_t) c][o] += w;
         }
     }
-    nextSynth = s + right / r;
+    nextSynth = s + advance;
     return true;
 }
 

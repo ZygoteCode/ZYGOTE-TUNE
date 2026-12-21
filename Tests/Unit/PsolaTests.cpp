@@ -1,5 +1,6 @@
 #include "DSP/PitchDetection/PitchAnalyzer.h"
 #include "DSP/Resynthesis/PsolaShifter.h"
+#include "DSP/ZviaProcessor.h"
 #include "Support/AllocationCounter.h"
 #include "Support/TestSignals.h"
 
@@ -7,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <vector>
 
 using namespace zygote::tune;
@@ -176,4 +178,48 @@ TEST_CASE ("PSOLA never allocates while processing", "[psola][realtime]")
         allocations = counter.allocations();
     }
     CHECK (allocations == 0);
+}
+
+TEST_CASE ("Without a correction Standard and High return the input exactly, also across consonants and low voices", "[psola][transparency]")
+{
+    // Syllables: a low vowel, a noisy consonant, silence. Up to 0.4.1 the chain of grains slipped off the voice where a
+    // consonant met a low note and stayed there: same sound, but out of phase with the dry signal.
+    const double fs = 48000.0;
+    std::vector<float> x ((std::size_t) (3.0 * fs));
+    std::uint64_t rng = 0x9E3779B97F4A7C15ull;
+    double phase = 0.0;
+    for (std::size_t i = 0; i < x.size(); ++i)
+    {
+        const double t = (double) i / fs, in = std::fmod (t, 0.42);
+        const double f0 = 82.0 + 60.0 * std::fmod (std::floor (t / 0.42) * 0.37, 1.0) + 2.0 * std::sin (kTwoPi * 5.3 * t);
+        phase += f0 / fs;
+        rng = rng * 6364136223846793005ull + 1442695040888963407ull;
+        const double noise = ((double) (rng >> 11) / 9007199254740992.0) * 2.0 - 1.0;
+        double v = 0.0;
+        for (int h = 1; h <= 30; ++h)
+            v += std::sin (kTwoPi * h * phase + 0.7 * h) / h;
+        const double vowel = smoothstep (in, 0.02, 0.05) * (1.0 - smoothstep (in, 0.25, 0.28)), hiss = smoothstep (in, 0.28, 0.30) * (1.0 - smoothstep (in, 0.36, 0.38));
+        x[i] = (float) (0.09 * vowel * v + 0.03 * hiss * noise + 1.0e-4 * noise);
+    }
+    for (auto engine : { ResynthesisEngine::Auto, ResynthesisEngine::Voice, ResynthesisEngine::Hnm })
+        for (auto quality : { QualityMode::Standard, QualityMode::High })
+        {
+            CAPTURE ((int) engine, (int) quality);
+            auto z = std::make_unique<ZviaProcessor>();
+            ZviaParameters p;
+            p.correction.strength = 0.0;
+            z->setParameters (p);
+            z->prepare (fs, 512, 1, { quality, 65.0, 1200.0, engine });
+            auto y = x;
+            for (std::size_t pos = 0; pos < y.size(); pos += 512)
+            {
+                float* ch[1] { y.data() + pos };
+                z->process (ch, 1, (int) std::min<std::size_t> (512, y.size() - pos));
+            }
+            const std::size_t latency = (std::size_t) z->getLatencySamples();
+            double worst = 0.0;
+            for (std::size_t i = latency; i < y.size(); ++i)
+                worst = std::max (worst, std::abs ((double) y[i] - (double) x[i - latency]));
+            CHECK (worst < 1.0e-6);
+        }
 }

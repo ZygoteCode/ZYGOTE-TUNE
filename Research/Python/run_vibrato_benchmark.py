@@ -8,7 +8,7 @@ stretches are chosen on the input alone: single notes of 0.3 s or more with a 3.
         [--cases off,keep] [--mode studio] renderer.exe ["renderer.exe::extra renderer arguments" ...]
 
 Columns, for low (< 440 Hz) and high notes: extent of the vibrato left in the output against the input (cents, half
-peak to peak), how far the centre of the stretch is from the nearest semitone, glitches per second (output pitch jumps
+peak to peak; mean, and median, which one octave slip of the analyser does not move), how far the centre of the stretch is from the nearest semitone, glitches per second (output pitch jumps
 of 40 cents or more within 5 ms that the input does not have) and target note changes per second inside one sung note.
 """
 from __future__ import annotations
@@ -36,6 +36,7 @@ MODES = {
     "studio": "retune=25 curve=1 strength=1 flex=5 stabilizer=0.5 transition=0 micro=0.8 shortResp=0.4 natSustain=0.4 pitchSustain=0.3 humanize=0.1 release=0.5",
     "live": "retune=20 curve=0 strength=1 flex=5 stabilizer=0.4 transition=0 micro=0.9 shortResp=0.3 natSustain=0.3 release=0.4",
     "modern": "retune=10 curve=1 strength=1 stabilizer=0.6 transition=1 micro=0.5 shortResp=0.6 natSustain=0.5 pitchSustain=0.5 release=0.3",
+    "studio050": "retune=15 curve=1 strength=1 flex=0 stabilizer=0.5 transition=0 micro=0.8 shortResp=0.5 pitchSustain=0.3 release=0",  # since 0.5.0
     "hard": "retune=0 curve=0 strength=1 stabilizer=0.7 transition=1 micro=0 shortResp=1 pitchSustain=1 release=0",
 }
 CASES = {"off": "vibrato=0", "minus": "vibrato=-1", "keep": "vibrato=1"}
@@ -149,7 +150,7 @@ def main():
                     k = r[m]
                     if len(k):
                         s = k[:, 1].sum()
-                        text += (f" | {lab} ({len(k)} notes): extent {np.average(k[:, 2], weights=k[:, 1]):5.1f} -> {np.average(k[:, 3], weights=k[:, 1]):5.1f} ct"
+                        text += (f" | {lab} ({len(k)} notes): extent {np.average(k[:, 2], weights=k[:, 1]):5.1f} -> {np.average(k[:, 3], weights=k[:, 1]):5.1f} ct (median {np.median(k[:, 3]):5.1f})"
                                  f"  95 % within {np.average(k[:, 7], weights=k[:, 1]):5.1f}  centre off {np.median(k[:, 4]):4.1f}  glitches {k[:, 5].sum() / s:5.2f}/s  target flips {k[:, 6].sum() / s:4.2f}/s")
                 print(f"  {q:8s} vibrato {case:5s} {name:12s}{text}")
 

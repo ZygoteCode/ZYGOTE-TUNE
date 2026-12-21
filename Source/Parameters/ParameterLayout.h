@@ -126,7 +126,7 @@ inline constexpr std::array<std::pair<const char*, double>, 9> kVibratoSync {{
     { "1/8", 2.0 }, { "1/8T", 3.0 }, { "1/16", 4.0 }, { "1/16T", 6.0 },
 }};
 
-/** Correction strategy implied by each mode (docs/MATHEMATICAL_MODEL.md section 5.10). */
+/** Correction strategy implied by each mode (docs/MATHEMATICAL_MODEL.md section 11). */
 tune::Strategy strategyFor (Mode mode) noexcept;
 
 /** Recommended settings of a mode, written as host-visible parameter changes (message thread). A mode is a way

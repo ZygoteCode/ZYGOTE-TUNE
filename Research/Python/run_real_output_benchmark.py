@@ -10,8 +10,9 @@ must agree with the reference annotation; VocalSet has none (--dataset vocalset)
 
 Cases: hard (retune 0, vibrato 0, micro 0), natural (plug-in defaults), up / down (transpose +-300 cents, no
 correction), neutral (no correction, no transpose: must return the input).
-Columns: deviation from the nearest semitone (hard: every frame; natural: mean of each steady stretch), share of
-frames off by more than 25 cents, voiced frames of the input that come out unvoiced, change of periodicity
+Columns: deviation from the nearest semitone (hard: every frame; natural: mean of each steady stretch, and every steady
+frame: a slow slide over two notes is one stretch, and its mean lies between them however well each half is tuned), share
+of frames off by more than 25 cents, voiced frames of the input that come out unvoiced, change of periodicity
 (roughness), formant displacement in cents (harmonic peak envelopes of input and output matched frame by frame,
 400 Hz - 4 kHz) and distance between the two envelopes, level change, and for neutral the residual re the input.
 """
@@ -157,6 +158,7 @@ def one(job):
                             m.append(abs((np.mean(co[i:j]) + 50.0) % 100.0 - 50.0))
                         i = max(j, i + 1)
                     r["notes"] = np.array(m)
+                    r["steady"] = np.abs((co + 50.0) % 100.0 - 50.0)[steady & vo]
                 else:
                     s = 300.0 if case == "up" else -300.0
                     r["steady"] = np.abs(co - cin - s)[steady & vo]
@@ -209,8 +211,9 @@ def main():
                 print(f"  {case:8s} {name:10s} steady: median {np.median(s):5.2f} p90 {np.percentile(s, 90):5.1f} >25 ct {np.mean(s > 25):.4f}"
                       f" | all voiced: median {np.median(g):5.2f} p90 {np.percentile(g, 90):5.1f} >25 ct {np.mean(g > 25):.4f} | {tail}")
             elif case == "natural":
-                m = cat("notes")
-                print(f"  {case:8s} {name:10s} note centres ({len(m)}): median {np.median(m):5.2f} p90 {np.percentile(m, 90):5.1f} | {tail}")
+                m, s = cat("notes"), cat("steady")
+                print(f"  {case:8s} {name:10s} note centres ({len(m)}): median {np.median(m):5.2f} p90 {np.percentile(m, 90):5.1f}"
+                      f" | steady frames: median {np.median(s):5.2f} p90 {np.percentile(s, 90):5.1f} >25 ct {np.mean(s > 25):.4f} | {tail}")
             else:
                 s = cat("steady")
                 print(f"  {case:8s} {name:10s} shift error: median {np.median(s):5.2f} p90 {np.percentile(s, 90):5.1f} | {tail}")
