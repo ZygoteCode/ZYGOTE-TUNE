@@ -2,6 +2,10 @@
 //
 //   zygote_tune_render <in.wav> <out.wav> [options]      process with the ZVIA engine
 //   zygote_tune_render --analyze <in.wav> <frames.csv>   pitch analysis only (MEPC frames)
+//   zygote_tune_render --plan <dir> <out dir> [--lookahead frames] [--set key=value]
+//                                        correction planner alone on every track in <dir> (*.trk, float32 rows of the
+//                                        kTrackColumns below): float32 rows time, voiced, input, centre, target, shift,
+//                                        vibrato, phase
 //
 // Options:
 //   --quality live|standard|high|ultra   --min <Hz> --max <Hz>
@@ -17,7 +21,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
+#include <memory>
 #include <sstream>
 #include <string>
 
@@ -39,6 +45,9 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     else if (key == "stabilizer") c.stabilizer = v;
     else if (key == "vibrato") c.vibratoAmount = v;
     else if (key == "micro") c.microAmount = v;
+    else if (key == "vibOn") c.vibratoEnabled = v != 0.0;
+    else if (key == "wild") c.outOfControl = v != 0.0;
+    else if (key.size() == 4 && key.compare (0, 3, "lab") == 0 && key[3] >= '0' && key[3] <= '9') c.lab[(std::size_t) (key[3] - '0')] = v; // LAB
     else if (key == "sustainThr") c.sustainThresholdMs = v;
     else if (key == "shortResp") c.shortNoteResponse = v;
     else if (key == "natSustain") c.naturalSustain = v;
@@ -67,7 +76,67 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     return true;
 }
 
-int analyse (const std::string& inPath, const std::string& csvPath, double minHz, double maxHz, int lag, int checks, double debugFrom, double debugTo)
+// Columns of a .trk file (made from the CSV of --analyze): what the planner needs of a PitchFrame.
+constexpr int kTrackColumns = 9; // time_s, voiced, f0_hz, cents, confidence, voicing, periodicity, level_db, voice_state
+
+/** The correction planner alone, on analyses written by --analyze: seconds for hours of singing. */
+int planFolder (const std::string& inDir, const std::string& outDir, int lookahead, const ZviaParameters& params)
+{
+    namespace fs = std::filesystem;
+    fs::create_directories (outDir);
+    int files = 0;
+    for (const auto& entry : fs::directory_iterator (inDir))
+    {
+        if (entry.path().extension() != ".trk")
+            continue;
+        std::ifstream in (entry.path(), std::ios::binary | std::ios::ate);
+        std::vector<float> data ((std::size_t) in.tellg() / sizeof (float));
+        in.seekg (0);
+        in.read (reinterpret_cast<char*> (data.data()), (std::streamsize) (data.size() * sizeof (float)));
+        const auto owned = std::make_unique<CorrectionPlanner>();
+        auto& planner = *owned;
+        planner.prepare (48000.0, 0.0025, lookahead);
+        planner.setSettings (params.correction);
+        std::vector<float> rows;
+        rows.reserve (data.size());
+        CorrectionFrame f;
+        auto store = [&rows] (const CorrectionFrame& c) {
+            for (double x : { (double) c.time / 48000.0, c.voiced ? 1.0 : 0.0, c.inputCents, c.centreCents, c.targetCents, c.shiftCents, c.vibratoDepthCents, (double) c.phase })
+                rows.push_back ((float) x);
+        };
+        PitchFrame p;
+        for (std::size_t i = 0; i + kTrackColumns <= data.size(); i += kTrackColumns)
+        {
+            const float* v = data.data() + i;
+            p = PitchFrame {};
+            p.centreSample = (long long) std::llround ((double) v[0] * 48000.0);
+            p.voiced = v[1] > 0.5f;
+            p.f0Hz = v[2];
+            p.cents = v[3];
+            p.confidence = v[4];
+            p.voicing = v[5];
+            p.periodicity = v[6];
+            p.levelDb = v[7];
+            p.voiceState = (VoiceState) (int) v[8];
+            if (planner.push (p, f))
+                store (f);
+        }
+        for (int i = 0; i < lookahead; ++i) // the frames still inside the lookahead
+        {
+            p.voiced = false;
+            p.centreSample += 120;
+            if (planner.push (p, f))
+                store (f);
+        }
+        std::ofstream out (fs::path (outDir) / entry.path().stem().concat (".f32"), std::ios::binary);
+        out.write (reinterpret_cast<const char*> (rows.data()), (std::streamsize) (rows.size() * sizeof (float)));
+        ++files;
+    }
+    std::printf ("planned %d files\n", files);
+    return 0;
+}
+
+int analyse (const std::string& inPath, const std::string& csvPath, double minHz, double maxHz, int lag, int checks, double debugFrom, double debugTo, bool liveTrack)
 {
     zygote::tools::AudioData in;
     std::string err;
@@ -76,17 +145,20 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
         std::fprintf (stderr, "%s\n", err.c_str());
         return 1;
     }
-    PitchAnalyzer a;
+    const auto owned = std::make_unique<PitchAnalyzer>();
+    auto& a = *owned;
     PitchAnalyzerSettings s;
     s.minHz = minHz;
     s.maxHz = maxHz;
     s.lookaheadFrames = lag;
     s.checks = checks;
+    s.live.enabled = liveTrack; // the pitch the Live planner sees
+    s.live.targetSeconds = 0.0025;
     a.prepare (in.sampleRate, s);
     std::ofstream csv (csvPath);
     // the columns after `candidates` are research diagnostics (rule inputs and flags)
     csv << "time_s,voiced,f0_hz,cents,confidence,voicing,periodicity,harmonicity,level_db,yin_hz,nccf_hz,spectral_hz,candidates,"
-           "ihr,notes,polyphonic,out_of_range,ensemble,poly_main_hz,ihr_low,half_peak,zcr,level_to_voice_db,off_register,octave_corrected,octave_held,octave_corr,odd_even\n";
+           "ihr,notes,polyphonic,out_of_range,ensemble,poly_main_hz,ihr_low,half_peak,zcr,level_to_voice_db,off_register,octave_corrected,octave_held,octave_corr,odd_even,voice_state\n";
     PitchFrame f;
     const int n = in.numSamples();
     for (int i = 0; i < n; ++i)
@@ -98,6 +170,11 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
         while (a.popFrame (f))
         {
             const double t = (double) f.centreSample / in.sampleRate;
+            if (liveTrack && f.voiced && f.nowHz > 0.0) // as in ZviaProcessor
+            {
+                f.cents += smoothstep (f.nowQuality, 0.5, 0.8) * (hzToCents (f.nowHz) - f.cents);
+                f.f0Hz = centsToHz (f.cents);
+            }
             if (debugFrom < debugTo && t >= debugFrom && t <= debugTo)
             {
                 const auto& p = a.getPolyphony();
@@ -110,7 +187,7 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
                 << f.yinHz << ',' << f.nccfHz << ',' << f.spectralHz << ',' << f.candidates << ',' << f.interHarmonic << ','
                 << f.notes << ',' << (f.polyphonic ? 1 : 0) << ',' << (f.outOfRange ? 1 : 0) << ',' << (f.ensemble ? 1 : 0) << ','
                 << a.getPolyphony().mainHz << ',' << f.ihrLow << ',' << f.halfPeak << ',' << f.zcr << ',' << f.levelToVoiceDb << ',' << f.offRegister << ','
-                << (f.octaveCorrected ? 1 : 0) << ',' << (f.octaveHeld ? 1 : 0) << ',' << f.octaveCorr << ',' << f.oddEven << '\n';
+                << (f.octaveCorrected ? 1 : 0) << ',' << (f.octaveHeld ? 1 : 0) << ',' << f.octaveCorr << ',' << f.oddEven << ',' << (int) f.voiceState << '\n';
         }
     }
     std::printf ("analysed %d samples, delay %d samples\n", n, a.getAnalysisDelaySamples());
@@ -129,6 +206,24 @@ int main (int argc, char** argv)
     double minHz = 70.0, maxHz = 1100.0;
     int lag = 0, checks = PitchAnalyzerSettings {}.checks;
     double debugFrom = 0.0, debugTo = 0.0;
+    bool liveTrack = false;
+    if (std::string (argv[1]) == "--plan" && argc >= 4)
+    {
+        ZviaParameters p;
+        int lookahead = 8;
+        for (int i = 4; i + 1 < argc; i += 2)
+        {
+            const std::string k = argv[i], val = argv[i + 1];
+            const auto eq = val.find ('=');
+            if (k == "--lookahead") lookahead = std::atoi (val.c_str());
+            else if (k != "--set" || eq == std::string::npos || ! applySetting (p, val.substr (0, eq), std::atof (val.substr (eq + 1).c_str())))
+            {
+                std::fprintf (stderr, "unknown option %s %s\n", k.c_str(), val.c_str());
+                return 2;
+            }
+        }
+        return planFolder (argv[2], argv[3], lookahead, p);
+    }
     if (std::string (argv[1]) == "--analyze")
     {
         for (int i = 4; i + 1 < argc; i += 2)
@@ -139,10 +234,11 @@ int main (int argc, char** argv)
             else if (k == "--lag") lag = std::atoi (argv[i + 1]);
             else if (k == "--checks") checks = std::atoi (argv[i + 1]);
 
+            else if (k == "--track") liveTrack = std::string (argv[i + 1]) == "live"; // research: the pitch of the Live tracker
             else if (k == "--debug-from") debugFrom = std::atof (argv[i + 1]);
             else if (k == "--debug-to") debugTo = std::atof (argv[i + 1]);
         }
-        return analyse (argv[2], argv[3], minHz, maxHz, lag, checks, debugFrom, debugTo);
+        return analyse (argv[2], argv[3], minHz, maxHz, lag, checks, debugFrom, debugTo, liveTrack);
     }
 
     ZviaParameters params;
@@ -216,7 +312,8 @@ int main (int argc, char** argv)
         return 1;
     }
     const int channels = std::min (2, in.numChannels());
-    ZviaProcessor zvia;
+    const auto engine = std::make_unique<ZviaProcessor>(); // too large for the stack
+    auto& zvia = *engine;
     zvia.setParameters (params);
     zvia.prepare (in.sampleRate, 512, channels, config);
     zvia.setHeldNotes (held);

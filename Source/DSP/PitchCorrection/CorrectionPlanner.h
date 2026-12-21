@@ -2,11 +2,14 @@
 
 #include "DSP/Core/MathUtils.h"
 #include "DSP/HarmonicContext/KeyDetector.h"
+#include "DSP/PitchCorrection/NoteTracker.h"
+#include "DSP/PitchCorrection/VibratoObserver.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
 #include "DSP/Studio/StudioPlan.h"
 
 #include <array>
 #include <bitset>
+#include <complex>
 #include <cstdint>
 
 namespace zygote::tune
@@ -92,6 +95,11 @@ struct CorrectionSettings
 {
     Strategy strategy = Strategy::Decoupled;
 
+    // Out Of Control: the note logic of 0.4.1 and earlier, with its wandering targets and inverted vibratos,
+    // as an effect. Off: notes are tracked as notes (NoteTracker), smears are corrected, vibrato is separated.
+    bool outOfControl = false;
+    std::array<double, 10> lab {}; // LAB: tuning only, removed before release
+
     // Musical context
     int keyRoot = 0;                      // 0 = C
     std::uint16_t scaleMask = 0xFFF;      // relative pitch-class set (bit i = root + i)
@@ -119,7 +127,8 @@ struct CorrectionSettings
     double stabilizerPersistenceMax = 60.0; // ms at stabilizer 100 %
     bool holdNote = false;                // freeze the current target
 
-    // Expression (signed gains: 1 keeps, 0 removes, -1 inverts, 2 doubles)
+    // Expression (gains: 1 keeps, 0 removes, 2 doubles; below 0 inverts, only Out Of Control)
+    bool vibratoEnabled = true;           // false: no vibrato at all, neither the singer's nor an added one
     double vibratoAmount = 1.0;           // natural vibrato
     double microAmount = 1.0;             // fine fluctuation and residual wobble
     double vibratoRateScale = 1.0;        // 0.5..2: natural vibrato resynthesised at a scaled rate
@@ -243,7 +252,20 @@ private:
         PitchFrame in {};
         NoteOverride edit {};
         double centre = 0.0, slow = 0.0, goal = 0.0;
+        double note = 0.0;    // note being sung (cents) as the tracker knows it
+        int noteNumber = -1;  // the same as a note number (-1: none yet)
+        std::complex<double> phasor; // vibrato seen at this frame (VibratoObserver)
+        double vibratoRate = 0.0, share = 0.0;
+        double evidence = 0.0; // pitch without the known vibrato, on the note grid
         bool valid = false;
+    };
+
+    /** The vibrato around a frame. */
+    struct Separation
+    {
+        std::complex<double> phasor; // vibrato at the frame: 2 Re (phasor)
+        double share = 0.0;          // 0..1: how much of the movement is a regular vibrato
+        double rate = 0.0, extent = 0.0;
     };
 
     [[nodiscard]] Slot& slot (long long i) noexcept { return ring[(std::size_t) (i & (kCapacity - 1))]; }
@@ -258,6 +280,12 @@ private:
     [[nodiscard]] double stableOnsetPitch (long long i) const noexcept;
     [[nodiscard]] bool isStableDegree (double targetCents) const noexcept;
     void detectVibrato (long long i) noexcept;
+    void track() noexcept;                                                // newest frame -> note path
+    [[nodiscard]] Separation separate (long long i) const noexcept;
+    /** Cents from the note with the jitter and a share of the vibrato removed; speed in cents per second. */
+    [[nodiscard]] double fastCentre (long long i, const Separation& vibrato, double share, double& speed) const noexcept;
+    [[nodiscard]] double bridgedOffset (long long i, double own, double speed, bool& gliding) const noexcept;
+    [[nodiscard]] NoteTracker::NoteSet allowedNotes() const noexcept;
     void decide (long long i, CorrectionFrame& out) noexcept;
     void registerSwitch (long long i) noexcept;
     [[nodiscard]] double nextNoise() noexcept;
@@ -270,6 +298,16 @@ private:
 
     std::array<Slot, kCapacity> ring {};
     long long newest = -1;
+
+    // Note tracking and separation (everything but Out Of Control)
+    NoteTracker tracker;
+    VibratoObserver observer;                 // centre and vibrato at the newest frame
+    double vibratoShare = 0.0;                // smoothed Separation::share
+    double slowOffset = 0.0;                  // offset of the note body, smoothed over ~80 ms, carried across a glide
+    long long trackedRunStart = 0;            // start of the voiced run at the newest frame
+    double flat = 0.0, flat2 = 0.0;           // retune response of the vibrato-free path
+    bool wasGliding = false;                  // the previous decided frame was between two notes
+    double lastNote = 0.0;                    // its note
 
     // Decision state (frame being decided)
     bool wasVoiced = false;

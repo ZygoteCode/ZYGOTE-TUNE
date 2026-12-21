@@ -13,6 +13,8 @@ add_library(zygote_tune_dsp STATIC
     Resynthesis/HnmShifter.cpp
     HarmonicContext/KeyDetector.cpp
     PitchCorrection/CorrectionPlanner.cpp
+    PitchCorrection/NoteTracker.cpp
+    PitchCorrection/VibratoObserver.cpp
     Formants/FormantAnalyzer.cpp
     Formants/EnvelopeFilter.cpp
     Studio/StudioModel.cpp

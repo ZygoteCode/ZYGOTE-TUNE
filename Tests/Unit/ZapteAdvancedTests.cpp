@@ -140,11 +140,16 @@ TEST_CASE ("Melismas are corrected note by note while glides keep the singer's p
     CHECK (onNote >= (int) (0.9 * checked));
     CHECK (std::any_of (v.begin(), v.end(), [] (const CorrectionFrame& f) { return f.melisma; }));
 
-    // A slow 300 ms glide between two long notes keeps its shape in the Natural style.
+    // A 300 ms glide between two long notes keeps its shape in the Natural style when the lookahead shows
+    // where it leads, and lands in tune.
     auto glide = [] (double t) { return t < 0.6 ? 5730.0 : (t < 0.9 ? 5730.0 + 400.0 * (t - 0.6) / 0.3 : 6130.0); };
-    const auto g = run (s, 8, 1.6, glide);
-    const double mid = valueAt (g, 0.75, &CorrectionFrame::outputCents);
-    CHECK (std::abs (mid - 5930.0) < 40.0); // the output follows the singer's glide mid-way
+    const auto g = run (s, 40, 1.6, glide);
+    double worst = 0.0;
+    for (double t = 0.66; t < 0.85; t += 0.01)
+        worst = std::max (worst, std::abs (valueAt (g, t, &CorrectionFrame::outputCents) - (glide (t) - 30.0)));
+    INFO ("largest distance from the singer's glide, moved in tune: " << worst);
+    CHECK (worst < 45.0);
+    CHECK (std::abs (valueAt (g, 1.1, &CorrectionFrame::outputCents) - 6100.0) < 3.0);
 }
 
 TEST_CASE ("With lookahead the onset target comes from the stable part, so scoops are corrected", "[zapte][onset]")
