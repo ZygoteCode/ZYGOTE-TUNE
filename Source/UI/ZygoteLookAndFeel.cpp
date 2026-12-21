@@ -151,6 +151,30 @@ void ZygoteLookAndFeel::drawToggleButton (juce::Graphics& g, juce::ToggleButton&
     }
 }
 
+void ZygoteLookAndFeel::drawTabButton (juce::TabBarButton& b, juce::Graphics& g, bool over, bool)
+{
+    auto r = b.getActiveArea().toFloat();
+    const bool on = b.isFrontTab();
+    if (on || over)
+    {
+        g.setColour (on ? colours::panel : colours::panel.withAlpha (0.6f));
+        g.fillRoundedRectangle (r.withTrimmedTop (2.0f).withTrimmedRight (2.0f).expanded (0.0f, 4.0f), 5.0f);
+    }
+    g.setColour (on ? colours::textPrimary : colours::textSecondary);
+    g.setFont (font (13.0f, true));
+    g.drawFittedText (b.getButtonText(), r.toNearestInt(), juce::Justification::centred, 1);
+    if (on)
+    {
+        g.setColour (colours::accent);
+        g.fillRect (r.withTrimmedRight (2.0f).removeFromTop (4.0f).withTrimmedTop (2.0f).reduced (6.0f, 0.0f));
+    }
+}
+
+int ZygoteLookAndFeel::getTabButtonBestWidth (juce::TabBarButton& b, int)
+{
+    return juce::roundToInt (juce::GlyphArrangement::getStringWidth (font (13.0f, true), b.getButtonText())) + 30;
+}
+
 juce::Font ZygoteLookAndFeel::getLabelFont (juce::Label& l)
 {
     return font (juce::jlimit (10.0f, 16.0f, (float) l.getHeight() * 0.75f));

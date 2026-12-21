@@ -6,6 +6,7 @@
 
 #include <array>
 #include <functional>
+#include <vector>
 
 namespace zygote::ui
 {
@@ -24,7 +25,8 @@ public:
 };
 
 /** Rotary control bound to a parameter: name label, value read-out, tooltip, keyboard focus,
-    double-click to reset to the parameter's default. */
+    double-click to reset to the parameter's default. With a caption, one line under the read-out says
+    in plain words what it does (Simple view). */
 class Knob final : public juce::Component
 {
 public:
@@ -32,11 +34,12 @@ public:
           juce::Colour accent, const juce::String& tooltip);
 
     void resized() override;
+    void setCaption (const juce::String& text);
 
     FineSlider slider;
 
 private:
-    juce::Label label;
+    juce::Label label, caption;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
 };
 
@@ -55,7 +58,8 @@ private:
 };
 
 /** Segmented selector for the operating mode. Click: switch mode and load its recommended
-    settings. Ctrl/Cmd-click: switch the DSP strategy only. */
+    settings. Ctrl/Cmd-click: switch the DSP strategy only. When the buttons are tall enough every
+    mode says in a few words how it sounds. */
 class ModeSelector final : public juce::Component
 {
 public:
@@ -63,15 +67,44 @@ public:
                   std::function<void (int)> onLoadRecommended);
     void resized() override;
 
+    /** Shows only these modes (the Simple view); an empty list shows all. */
+    void setShown (std::vector<int> modes);
+
 private:
+    /** The mode's name and, if there is room, a caption. */
+    class ModeButton final : public juce::TextButton
+    {
+    public:
+        ModeButton (const juce::String& name, const juce::String& captionText) : juce::TextButton (name), caption (captionText) {}
+        void paintButton (juce::Graphics&, bool over, bool down) override;
+
+    private:
+        juce::String caption;
+    };
+
     void select (int index, bool loadRecommended);
     void refresh (int index);
 
     juce::AudioProcessorValueTreeState& state;
     juce::RangedAudioParameter* parameter = nullptr;
     std::unique_ptr<juce::ParameterAttachment> attachment;
-    juce::OwnedArray<juce::TextButton> buttons;
+    juce::OwnedArray<ModeButton> buttons;
+    std::vector<int> shown;
     std::function<void (int)> loadRecommended;
+};
+
+/** SIMPLE | ADVANCED. */
+class ViewSwitch final : public juce::Component
+{
+public:
+    ViewSwitch();
+    void resized() override;
+    void setAdvanced (bool advanced);
+
+    std::function<void (bool)> onChange;
+
+private:
+    juce::TextButton simple { "SIMPLE" }, advanced { "ADVANCED" };
 };
 
 } // namespace zygote::ui

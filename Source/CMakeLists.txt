@@ -23,6 +23,7 @@ target_sources(zygote_tune_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/Presets/PresetManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/ZygoteLookAndFeel.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/Controls.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/UI/Cards.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/PresetBar.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/PitchDisplay.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/UI/NoteKeyboard.cpp"

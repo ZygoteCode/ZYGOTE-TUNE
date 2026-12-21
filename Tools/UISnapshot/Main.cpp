@@ -2,7 +2,8 @@
 // synthetic sung melody (detuned notes, vibrato on long notes, consonant gaps), so the interface
 // can be reviewed without a host.
 //
-//   zygote_tune_ui_snapshot <out.png> [width height [mode-index [advanced-tab]]]
+//   zygote_tune_ui_snapshot <out.png> [width height [mode-index [view [parameter=value ...]]]]
+//   view: -1 Simple, 0.. a page of the Advanced view, 99 the note editor
 
 #include "PluginEditor/PluginEditor.h"
 #include "PluginProcessor/PluginProcessor.h"
@@ -13,22 +14,26 @@ int main (int argc, char** argv)
 {
     if (argc < 2)
     {
-        std::printf ("usage: zygote_tune_ui_snapshot <out.png> [width height [mode]]\n");
+        std::printf ("usage: zygote_tune_ui_snapshot <out.png> [width height [mode [view [parameter=value ...]]]]\n");
         return 2;
     }
     const juce::File out (juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]));
     const int width = argc >= 4 ? std::atoi (argv[2]) : zygote::ZygoteTuneEditor::kBaseWidth;
     const int height = argc >= 4 ? std::atoi (argv[3]) : zygote::ZygoteTuneEditor::kBaseHeight;
     const int mode = argc >= 5 ? std::atoi (argv[4]) : 1;
-    const int tab = argc >= 6 ? std::atoi (argv[5]) : 0;
+    const int tab = argc >= 6 ? std::atoi (argv[5]) : -1;
 
     juce::ScopedJuceInitialiser_GUI juceInit;
     zygote::ZygoteTuneProcessor processor;
     zygote::params::applyModeDefaults (processor.getState(), (zygote::params::Mode) mode);
     if (auto* p = processor.getState().getParameter (zygote::params::id::mode))
         p->setValueNotifyingHost (p->convertTo0to1 ((float) mode));
-    if (auto* p = processor.getState().getParameter (zygote::params::id::flex))
-        p->setValueNotifyingHost (p->convertTo0to1 (8.0f));
+    for (int i = 6; i < argc; ++i)
+    {
+        const juce::String a (argv[i]);
+        if (auto* p = processor.getState().getParameter (a.upToFirstOccurrenceOf ("=", false, false)))
+            p->setValueNotifyingHost (p->convertTo0to1 (a.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
+    }
     const double fs = 48000.0;
     const int block = 480;
     processor.setPlayConfigDetails (2, 2, fs, block);
@@ -40,7 +45,9 @@ int main (int argc, char** argv)
         return 1;
     editor->setSize (width, height);
     const bool studio = tab == 99; // Pitch Editing Studio demo
-    if (! studio)
+    if (tab < 0)
+        editor->setAdvanced (false);
+    else if (! studio)
         editor->showAdvancedTab (tab);
 
     // A host transport that plays from 0 s, so the Studio can capture on the timeline.

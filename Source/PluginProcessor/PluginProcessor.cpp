@@ -58,9 +58,34 @@ void ZygoteTuneProcessor::reconfigure (const tune::ZviaConfiguration& c)
     suspendProcessing (false);
 }
 
+void ZygoteTuneProcessor::setKeySearch (bool on)
+{
+    keySearch = on;
+    if (! on)
+        return;
+    // The plug-in has been listening all along: a key it is sure of is set at once. Asked again with that key
+    // already set, it starts from nothing.
+    tune::ZviaStatus s;
+    zvia.readStatus (s);
+    const auto current = reader.read().correction;
+    const bool isNew = current.keyRoot != s.key.top[0].root || current.scaleMask != tune::kScales[s.key.top[0].minor ? 2 : 1].mask;
+    if (! s.key.confident || ! isNew)
+        zvia.resetKeyDetection();
+}
+
+void ZygoteTuneProcessor::pollKeySearch()
+{
+    if (keySearch && applyDetectedKey())
+    {
+        keySearch = false;
+        keyFoundAt = juce::Time::getMillisecondCounterHiRes();
+    }
+}
+
 void ZygoteTuneProcessor::timerCallback()
 {
     pollStudio();
+    pollKeySearch();
     if (! preparedOnce)
         return;
     const auto c = reader.configuration();

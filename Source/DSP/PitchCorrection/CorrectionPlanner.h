@@ -206,6 +206,7 @@ struct CorrectionFrame
     // Rescue: what has been learned about the singer (cents sharp, intervals sung / meant, typical note error)
     double singerOffsetCents = 0.0, singerIntervals = 1.0, singerErrorCents = 0.0;
     int guideNote = -1; // note of the guide in the singer's octave (-1: none)
+    bool wild = false;  // Out Of Control decided this frame
 };
 
 /** ZYGOTE Adaptive Pitch Trajectory Engine (docs/MATHEMATICAL_MODEL.md section 5).

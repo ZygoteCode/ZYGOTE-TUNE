@@ -27,9 +27,26 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const char* parameterId, 
         slider.setDoubleClickReturnValue (true, p->convertFrom0to1 (p->getDefaultValue()));
 }
 
+void Knob::setCaption (const juce::String& text)
+{
+    if (! caption.isVisible())
+    {
+        caption.setJustificationType (juce::Justification::centredTop);
+        caption.setColour (juce::Label::textColourId, colours::textMuted);
+        caption.setInterceptsMouseClicks (false, false);
+        caption.setMinimumHorizontalScale (0.9f);
+        addAndMakeVisible (caption);
+    }
+    caption.setText (text, juce::dontSendNotification);
+    caption.setVisible (text.isNotEmpty());
+    resized();
+}
+
 void Knob::resized()
 {
     auto r = getLocalBounds();
+    if (caption.isVisible())
+        caption.setBounds (r.removeFromBottom (18));
     label.setBounds (r.removeFromTop (juce::jlimit (14, 20, r.getHeight() / 7)));
     slider.setBounds (r);
 }
@@ -47,6 +64,31 @@ Toggle::Toggle (juce::AudioProcessorValueTreeState& state, const char* parameter
 }
 
 //==================================================================================================
+namespace
+{
+    constexpr const char* kCaptions[] { "gentle, nobody notices", "in tune, still you", "for recording, ~3 ms", "tight pop vocal", "fast and flat",
+                                        "the famous effect", "no expression left", "stepped, synthetic", "keeps every vibrato", "only your settings" };
+}
+
+void ModeSelector::ModeButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    if (getHeight() < 42)
+    {
+        juce::TextButton::paintButton (g, over, down);
+        return;
+    }
+    auto& lf = getLookAndFeel();
+    lf.drawButtonBackground (g, *this, findColour (buttonColourId), over, down);
+    const auto label = findColour (getToggleState() ? textColourOnId : textColourOffId);
+    auto r = getLocalBounds().reduced (6, 5);
+    g.setColour (getToggleState() ? label : colours::textPrimary);
+    g.setFont (font (15.5f, true));
+    g.drawFittedText (getButtonText(), r.removeFromTop (r.getHeight() * 11 / 20), juce::Justification::centred, 1);
+    g.setColour (getToggleState() ? label.withAlpha (0.85f) : colours::textSecondary);
+    g.setFont (font (12.5f));
+    g.drawFittedText (caption, r, juce::Justification::centred, 1);
+}
+
 ModeSelector::ModeSelector (juce::AudioProcessorValueTreeState& s, const char* parameterId,
                             std::function<void (int)> onLoadRecommended)
     : state (s), loadRecommended (std::move (onLoadRecommended))
@@ -58,7 +100,7 @@ ModeSelector::ModeSelector (juce::AudioProcessorValueTreeState& s, const char* p
     const auto names = dynamic_cast<juce::AudioParameterChoice*> (parameter)->choices;
     for (int i = 0; i < names.size(); ++i)
     {
-        auto* b = buttons.add (new juce::TextButton (names[i].toUpperCase()));
+        auto* b = buttons.add (new ModeButton (names[i].toUpperCase(), i < (int) std::size (kCaptions) ? kCaptions[i] : ""));
         b->setClickingTogglesState (false);
         b->setTooltip ("Click: switch to " + names[i] + " and load its recommended settings.\n"
                        "Ctrl+click: switch the processing strategy only, keeping your settings.");
@@ -88,14 +130,61 @@ void ModeSelector::refresh (int index)
         buttons[i]->setToggleState (i == index, juce::dontSendNotification);
 }
 
+void ModeSelector::setShown (std::vector<int> modes)
+{
+    shown = std::move (modes);
+    resized();
+}
+
 void ModeSelector::resized()
 {
+    std::vector<int> order = shown;
+    if (order.empty())
+        for (int i = 0; i < buttons.size(); ++i)
+            order.push_back (i);
+    for (auto* b : buttons)
+        b->setVisible (false);
     auto r = getLocalBounds();
-    const int n = buttons.size();
+    const int n = (int) order.size();
     const int gap = 6;
     const int w = (r.getWidth() - gap * (n - 1)) / juce::jmax (1, n);
     for (int i = 0; i < n; ++i)
-        buttons[i]->setBounds (r.getX() + i * (w + gap), r.getY(), i == n - 1 ? r.getRight() - (r.getX() + i * (w + gap)) : w, r.getHeight());
+    {
+        auto* b = buttons[order[(std::size_t) i]];
+        b->setVisible (true);
+        b->setBounds (r.getX() + i * (w + gap), r.getY(), i == n - 1 ? r.getRight() - (r.getX() + i * (w + gap)) : w, r.getHeight());
+    }
+}
+
+//==================================================================================================
+ViewSwitch::ViewSwitch()
+{
+    simple.setTooltip ("Simple view: what you need for a take, in plain words");
+    advanced.setTooltip ("Advanced view: every parameter, the analysis and the note editor");
+    simple.onClick = [this] { if (onChange) onChange (false); };
+    advanced.onClick = [this] { if (onChange) onChange (true); };
+    for (auto* b : { &simple, &advanced })
+    {
+        b->setWantsKeyboardFocus (true);
+        addAndMakeVisible (b);
+    }
+    simple.setConnectedEdges (juce::Button::ConnectedOnRight);
+    advanced.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    setTitle ("View");
+    setAdvanced (false);
+}
+
+void ViewSwitch::setAdvanced (bool on)
+{
+    simple.setToggleState (! on, juce::dontSendNotification);
+    advanced.setToggleState (on, juce::dontSendNotification);
+}
+
+void ViewSwitch::resized()
+{
+    auto r = getLocalBounds();
+    simple.setBounds (r.removeFromLeft (r.getWidth() * 9 / 20));
+    advanced.setBounds (r);
 }
 
 } // namespace zygote::ui

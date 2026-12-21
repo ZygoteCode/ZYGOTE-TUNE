@@ -1501,7 +1501,8 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     out.stabilityCents = stability;
     out.melisma = melisma;
     out.engineWeight = engineW;
-    if (settings.rescue)
+    out.wild = wild;
+    if (settings.rescue && ! wild)
     {
         out.singerOffsetCents = decoder.getOffset();
         out.singerIntervals = decoder.getSqueeze();

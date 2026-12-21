@@ -29,12 +29,6 @@ namespace
 
 AnalysisPanel::AnalysisPanel()
 {
-    applyKey.setTooltip ("Set Key and Scale to the detected key (only when the detection is confident)");
-    resetKey.setTooltip ("Forget the key evidence collected so far and start listening again");
-    applyKey.onClick = [this] { if (onApplyKey) onApplyKey(); };
-    resetKey.onClick = [this] { if (onResetKey) onResetKey(); };
-    addAndMakeVisible (applyKey);
-    addAndMakeVisible (resetKey);
     setTitle ("Analysis");
 }
 
@@ -43,16 +37,7 @@ void AnalysisPanel::setStatus (const tune::ZviaStatus& s, double sampleRate, con
     status = s;
     latencyMs = 1000.0 * s.latencySamples / std::max (1.0, sampleRate);
     qualityName = quality;
-    applyKey.setEnabled (s.key.confident);
     repaint();
-}
-
-void AnalysisPanel::resized()
-{
-    auto r = getLocalBounds().reduced (12);
-    auto row = r.removeFromBottom (26);
-    applyKey.setBounds (row.removeFromLeft (row.getWidth() / 2).reduced (2, 0));
-    resetKey.setBounds (row.reduced (2, 0));
 }
 
 void AnalysisPanel::paint (juce::Graphics& g)
@@ -60,7 +45,6 @@ void AnalysisPanel::paint (juce::Graphics& g)
     auto r = getLocalBounds().toFloat();
     drawPanel (g, r);
     auto c = r.reduced (12.0f);
-    c.removeFromBottom (30.0f);
 
     // Note and deviation
     auto top = c.removeFromTop (62.0f);
@@ -126,7 +110,7 @@ void AnalysisPanel::paint (juce::Graphics& g)
     const auto& k = status.key;
     g.setFont (font (13.0f, true));
     g.setColour (colours::textSecondary);
-    g.drawText ("AUTO KEY", c.removeFromTop (18.0f), juce::Justification::centredLeft);
+    g.drawText ("KEY HEARD", c.removeFromTop (18.0f), juce::Justification::centredLeft);
     if (k.notes == 0)
     {
         g.setFont (font (13.0f));
@@ -143,7 +127,7 @@ void AnalysisPanel::paint (juce::Graphics& g)
     }
     g.setFont (font (12.0f));
     g.setColour (k.confident ? colours::targetNote : colours::textMuted);
-    g.drawText (k.confident ? "confident (" + juce::String (k.notes) + " notes)"
+    g.drawText (k.confident ? "sure (" + juce::String (k.notes) + " notes): FIND KEY sets it"
                             : "ambiguous - keep listening or set the key (" + juce::String (k.notes) + " notes)",
                 c.removeFromTop (18.0f), juce::Justification::centredLeft);
 }

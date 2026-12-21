@@ -62,6 +62,13 @@ public:
 
     /** Applies the detected key (if confident) to the key/scale parameters. Message thread. */
     bool applyDetectedKey();
+    /** Sets key and scale once, as soon as the detection is sure (message thread). */
+    void setKeySearch (bool on);
+    [[nodiscard]] bool isSearchingKey() const noexcept { return keySearch; }
+    /** Looks whether the key has been found (the 10 Hz timer; public for tools and tests). */
+    void pollKeySearch();
+    /** Seconds since a search set the key (large: never). */
+    [[nodiscard]] double secondsSinceKeyFound() const noexcept { return (juce::Time::getMillisecondCounterHiRes() - keyFoundAt) * 1.0e-3; }
 
     // Pitch Editing Studio (message thread) ------------------------------------------------------
     tune::StudioModel& getStudio() noexcept { return studio; }
@@ -98,6 +105,8 @@ private:
     double currentRate = 48000.0;
     int currentBlock = 512;
     bool preparedOnce = false;
+    bool keySearch = false;
+    double keyFoundAt = -1.0e9;
 
     tune::StudioModel studio;
     std::unique_ptr<tune::SnapshotBuffer<tune::StudioPlan>> studioPlans;

@@ -236,3 +236,188 @@ TEST_CASE ("Pitch Editing Studio edits survive a state round trip and drive the 
     b->setStateInformation (plain.getData(), (int) plain.getSize());
     CHECK (b->getStudio().notes().empty());
 }
+
+namespace
+{
+/** Every component below c, c included. */
+void collect (juce::Component& c, std::vector<juce::Component*>& into)
+{
+    into.push_back (&c);
+    for (auto* child : c.getChildren())
+        collect (*child, into);
+}
+
+juce::Slider* findSlider (juce::Component& root, const juce::String& title)
+{
+    std::vector<juce::Component*> all;
+    collect (root, all);
+    for (auto* c : all)
+        if (auto* s = dynamic_cast<juce::Slider*> (c); s != nullptr && s->getTitle() == title && s->isShowing())
+            return s;
+    for (auto* c : all) // without a desktop window nothing "shows"
+        if (auto* s = dynamic_cast<juce::Slider*> (c); s != nullptr && s->getTitle() == title)
+            return s;
+    return nullptr;
+}
+
+/** A real drag with the mouse, upwards by `pixels`. */
+void drag (juce::Slider& s, float pixels)
+{
+    const auto at = [&s] (float dy, bool dragged) {
+        const auto now = juce::Time::getCurrentTime();
+        const juce::Point<float> down ((float) s.getWidth() * 0.5f, (float) s.getHeight() * 0.4f);
+        using M = juce::MouseInputSource;
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), down.translated (0.0f, -dy), juce::ModifierKeys::leftButtonModifier, M::defaultPressure,
+                                 M::defaultOrientation, M::defaultRotation, M::defaultTiltX, M::defaultTiltY, &s, &s, now, down, now, 1, dragged);
+    };
+    s.mouseDown (at (0.0f, false));
+    for (int k = 1; k <= 10; ++k)
+        s.mouseDrag (at (pixels * (float) k / 10.0f, true));
+    s.mouseUp (at (pixels, true));
+}
+
+float valueOf (ZygoteTuneProcessor& p, const char* id) { return p.getState().getRawParameterValue (id)->load(); }
+
+void setValue (ZygoteTuneProcessor& p, const char* id, float v)
+{
+    auto* q = p.getState().getParameter (id);
+    q->setValueNotifyingHost (q->convertTo0to1 (v));
+}
+
+/** Adds a voice-like tone at f0 to some channels. */
+void addTone (juce::AudioBuffer<float>& b, int firstChannel, int channels, double f0, double& phase, float gain)
+{
+    for (int i = 0; i < b.getNumSamples(); ++i)
+    {
+        phase += f0 / 48000.0;
+        double v = 0.0;
+        for (int h = 1; h <= 8; ++h)
+            v += std::sin (juce::MathConstants<double>::twoPi * h * phase) / h;
+        for (int c = 0; c < channels; ++c)
+            b.addSample (firstChannel + c, i, gain * (float) v);
+    }
+}
+} // namespace
+
+TEST_CASE ("The knobs move their parameters in both views, and a mode leaves Formant alone", "[plugin][editor]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    auto p = std::make_unique<ZygoteTuneProcessor>();
+    p->setPlayConfigDetails (2, 2, 48000.0, 512);
+    p->prepareToPlay (48000.0, 512);
+    std::unique_ptr<juce::AudioProcessorEditor> editor (p->createEditorAndMakeActive());
+    auto* e = dynamic_cast<ZygoteTuneEditor*> (editor.get());
+    REQUIRE (e != nullptr);
+    for (bool advanced : { false, true, false })
+    {
+        CAPTURE (advanced);
+        e->setAdvanced (advanced);
+        CHECK (e->isAdvanced() == advanced);
+        e->refreshFromProcessor();
+        for (auto [title, id] : { std::pair<const char*, const char*> { "Formant", params::id::formantShift }, std::pair<const char*, const char*> { "Retune", params::id::retune },
+                                  std::pair<const char*, const char*> { "Humanize", params::id::humanize } })
+        {
+            CAPTURE (title);
+            auto* s = findSlider (*editor, title);
+            REQUIRE (s != nullptr);
+            REQUIRE (s->getWidth() > 60);
+            s->setValue (0.0, juce::sendNotificationSync);
+            drag (*s, 50.0f);
+            const float up = valueOf (*p, id);
+            CHECK (up > 0.0f);
+            drag (*s, -90.0f);
+            CHECK (valueOf (*p, id) < up);
+        }
+    }
+    for (int t = 0; t < e->getNumAdvancedTabs(); ++t)
+    {
+        e->showAdvancedTab (t);
+        e->refreshFromProcessor();
+        const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 0.25f);
+        CHECK (image.isValid());
+    }
+
+    setValue (*p, params::id::formantShift, 300.0f);
+    setValue (*p, params::id::vibratoOn, 0.0f);
+    for (int m = 0; m < (int) params::Mode::Count; ++m)
+        params::applyModeDefaults (p->getState(), (params::Mode) m);
+    CHECK (std::abs (valueOf (*p, params::id::formantShift) - 300.0f) < 0.2f);
+    CHECK (valueOf (*p, params::id::vibratoOn) < 0.5f);
+    editor.reset();
+}
+
+TEST_CASE ("The Guide input drives Rescue and is never heard", "[plugin][guide]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    std::vector<juce::AudioBuffer<float>> outs;
+    std::vector<int> notes;
+    for (int run = 0; run < 3; ++run) // no guide connected; connected but Rescue off; both
+    {
+        auto p = std::make_unique<ZygoteTuneProcessor>();
+        auto layout = p->getBusesLayout();
+        REQUIRE (layout.inputBuses.size() == 2);
+        CHECK (layout.inputBuses[1].isDisabled()); // off until the host connects it
+        if (run > 0)
+        {
+            layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+            REQUIRE (p->setBusesLayout (layout));
+        }
+        setValue (*p, params::id::rescue, run == 2 ? 1.0f : 0.0f);
+        setValue (*p, params::id::rescueGuide, 1.0f);
+        p->prepareToPlay (48000.0, 512);
+        const int channels = run > 0 ? 4 : 2;
+        juce::AudioBuffer<float> b (channels, 512), all (2, 512 * 220);
+        juce::MidiBuffer midi;
+        double phase = 0.0, guidePhase = 0.0;
+        tune::CorrectionFrame f, last;
+        for (int k = 0; k < 220; ++k)
+        {
+            b.clear();
+            addTone (b, 0, 2, 277.18 * std::exp2 (0.4 / 12.0), phase, 0.08f); // C#4 + 40 cents
+            if (run > 0)
+                addTone (b, 2, 2, 659.26, guidePhase, 0.08f); // the guide plays E5
+            p->processBlock (b, midi);
+            for (int c = 0; c < 2; ++c)
+                all.copyFrom (c, 512 * k, b, c, 0, 512);
+            while (p->getEngine().popFrame (f))
+                if (f.voiced)
+                    last = f;
+        }
+        CHECK (p->isGuideConnected() == (run > 0));
+        notes.push_back ((int) std::lround (last.targetCents / 100.0));
+        outs.push_back (std::move (all));
+    }
+    CHECK (notes == std::vector<int> { 61, 61, 64 });
+    double same = 0.0;
+    for (int i = 0; i < outs[0].getNumSamples(); ++i)
+        same = std::max (same, (double) std::abs (outs[0].getSample (0, i) - outs[1].getSample (0, i)));
+    CHECK (same == 0.0);
+}
+
+TEST_CASE ("FIND KEY listens and sets the key once", "[plugin][key]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    auto p = std::make_unique<ZygoteTuneProcessor>();
+    p->setPlayConfigDetails (2, 2, 48000.0, 480);
+    p->prepareToPlay (48000.0, 480);
+    p->setKeySearch (true);
+    CHECK (p->isSearchingKey());
+    // G major: a tune around G4 with its triad, F sharp included.
+    const int tune[] { 67, 71, 74, 71, 67, 69, 71, 72, 74, 76, 74, 72, 71, 69, 67, 66, 67, 71, 69, 67, 74, 71, 67, 67, 66, 69, 67 };
+    juce::AudioBuffer<float> b (2, 480);
+    juce::MidiBuffer midi;
+    double phase = 0.0;
+    for (int n : tune)
+        for (int k = 0; k < 36; ++k)
+        {
+            b.clear();
+            if (k < 32)
+                addTone (b, 0, 2, 440.0 * std::exp2 ((n - 69) / 12.0), phase, 0.08f);
+            p->processBlock (b, midi);
+            p->pollKeySearch();
+        }
+    CHECK_FALSE (p->isSearchingKey());
+    CHECK (std::lround (valueOf (*p, params::id::key)) == 7);
+    CHECK (std::lround (valueOf (*p, params::id::scale)) == 1);
+    CHECK (p->secondsSinceKeyFound() < 60.0);
+}
