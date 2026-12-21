@@ -83,7 +83,10 @@ ridimensionabile (interfaccia vettoriale scalata), tooltip su ogni controllo.
   Spegni e riaccendi per catturarne un'altra.
 - Dalla 0.4.0 funzionano con **tutti** i motori di qualità Standard/High/Ultra: il motore spettrale li applica
   nativamente, Voice (PSOLA) e HNM tramite un filtro d'inviluppo allineato all'audio (nessuna latenza in più).
-  In Auto il motore PSOLA resta attivo sulla voce pulita. Non disponibili in qualità Live.
+  In Auto il motore PSOLA resta attivo sulla voce pulita.
+- Dalla 0.5.0 funzionano anche in qualità **Live**, insieme a Formant e Preserve, senza latenza in più: i formanti
+  restano al loro posto anche trasponendo. Sotto i 40 cent di correzione il filtro resta spento (lo spostamento
+  dei formanti non si sentirebbe) e la correzione è una pura linea di ritardo.
 
 ## Limitatore di sicurezza (scheda FORMANT & OUTPUT, v0.3.0)
 - **LIMITER** (attivo di default) e **Ceiling** (−12…0 dB, default −0.3 dB): dalla 0.4.0 è un limitatore
@@ -139,11 +142,11 @@ Il pannello mostra anche la fonazione (modale, breathy, testa/falsetto, fry con 
 mai corretto), melisma e HOLD, asimmetria del vibrato, deriva e stabilità della nota. Note sopra l'intervallo
 di ricerca e bicordi (terze, seste) vengono lasciati intatti.
 
-## Limiti noti (0.1.0)
+## Limiti noti
 - Materiale monofonico: accordi riconosciuti e lasciati intatti, cori all'unisono corretti come ensemble; un coro
   stonato su un accordo è riconosciuto solo in parte.
-- Motore Live: i formanti seguono il pitch sugli spostamenti grandi; usa Standard o superiore per
-  la preservazione dei formanti e per le funzioni che richiedono lookahead.
+- Motore Live: la prima correzione di ogni attacco arriva con il ritardo d'analisi (circa un periodo della nota più
+  grave dell'intervallo); usa Standard o superiore per le funzioni che richiedono lookahead.
 - Immagine stereo: in qualità Live un ritardo tra i canali scala con lo shift (ricampionamento); nei motori
   Standard il ritardo e la differenza di livello sono conservati (corretto in 0.2.0).
 - Nessun test d'ascolto, nessun test in DAW automatizzato, niente ARA2 e build macOS.

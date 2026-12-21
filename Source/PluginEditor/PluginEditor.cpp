@@ -65,7 +65,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     studioButton.onClick = [this] { showStudio (studioButton.getToggleState()); };
     canvas.addAndMakeVisible (studioButton);
 
-    quality = &addCombo (pid::quality, "Processing quality and latency: Live (~3 ms, formants follow pitch), Standard, High (100 ms lookahead), Ultra (200 ms, for mixing). Changing it re-prepares the engine.");
+    quality = &addCombo (pid::quality, "Processing quality and latency: Live (~3 ms, for recording and monitoring), Standard, High (100 ms lookahead), Ultra (200 ms, for mixing). Changing it re-prepares the engine.");
     voice = &addCombo (pid::voice, "Pitch-search range. A narrower range lowers latency and avoids octave errors.");
     key = &addCombo (pid::key, "Key root");
     scale = &addCombo (pid::scale, "Scale (Custom = the notes enabled on the keyboard)");
@@ -141,7 +141,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     canvas.addAndMakeVisible (*holdToggle);
 
     addKnob (ioKnobs, ioPage, pid::formantPreserve, "Preserve", col::formant, "Formant preservation when the pitch moves: 100 % keeps the spectral envelope, 0 % lets it follow the pitch");
-    addKnob (ioKnobs, ioPage, pid::formantContrast, "Contrast", col::formant, "Formant Contrast: flattens (negative) or sharpens (positive) the formant peaks of the spectral envelope. Uses the spectral engine: in Auto it takes over while this is not 0 or Freeze is on; no effect with the Voice and HNM engines or in Live quality.");
+    addKnob (ioKnobs, ioPage, pid::formantContrast, "Contrast", col::formant, "Formant Contrast: flattens (negative) or sharpens (positive) the formant peaks around the spectral tilt of the voice. Works with every engine and in every quality, without added latency.");
     addKnob (ioKnobs, ioPage, pid::transpose, "Transpose", col::outputPitch, "Transposition in semitones");
     addKnob (ioKnobs, ioPage, pid::fineTune, "Fine", col::outputPitch, "Fine offset in cents");
     addKnob (ioKnobs, ioPage, pid::referenceHz, "Ref A4", col::targetNote, "Concert pitch reference");
@@ -151,7 +151,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     addKnob (ioKnobs, ioPage, pid::limiterCeiling, "Ceiling", col::warning, "Ceiling of the safety limiter: no output sample exceeds it while LIMITER is on");
     limiterToggle = std::make_unique<ui::Toggle> (s, pid::limiter, "LIMITER", "Safety limiter on the output: stereo-linked, instant attack, 50 ms release, no added latency. Inactive (bit-transparent) while the output stays below the ceiling; the analysis panel shows the gain reduction.");
     ioPage.addAndMakeVisible (*limiterToggle);
-    freezeToggle = std::make_unique<ui::Toggle> (s, pid::formantFreeze, "FREEZE", "Formant Freeze: holds the timbre (spectral envelope) of the next voiced moment while the pitch keeps moving. Spectral path only, like Contrast.");
+    freezeToggle = std::make_unique<ui::Toggle> (s, pid::formantFreeze, "FREEZE", "Formant Freeze: holds the timbre (spectral envelope) of the next voiced moment while the pitch keeps moving. Works with every engine and in every quality.");
     ioPage.addAndMakeVisible (*freezeToggle);
     engineBox = &addCombo (pid::engine, "Resynthesis engine. Auto: the voice engine (PSOLA) on clean singing and the phase-locked spectral engine on breathy, noisy, bleeding or polyphonic passages, crossfaded frame by frame. HNM: harmonic-plus-noise resynthesis that moves only the harmonics (breath and consonants stay untouched; ~10 ms more latency). Live quality always uses the low-latency engine. Changing it re-prepares the engine.", &ioPage);
 

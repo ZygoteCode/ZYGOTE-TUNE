@@ -22,7 +22,7 @@ namespace zygote::tune
     hence the latency reported to the host (docs/LATENCY.md). */
 enum class QualityMode : std::uint8_t
 {
-    Live = 0,   // low-latency engine for tracking (~3 ms): causal decisions, formants follow pitch
+    Live = 0,   // low-latency engine for tracking (~3 ms): causal decisions, pitch of the audio being played
     Standard,   // aligned analysis, 10 ms decoding lag, 20 ms correction lookahead
     High,       // 20 ms decoding lag, 100 ms lookahead: centred vibrato analysis, anticipation
     Ultra,      // 40 ms decoding lag, 200 ms lookahead: mixing / rendering
@@ -54,8 +54,8 @@ struct ZviaParameters
     double outputGainDb = 0.0;
     double mix = 1.0;              // 0..1, latency-aligned dry/wet
     bool bypass = false;
-    double formantContrast = 0.0;  // -1..1, spectral-envelope contrast (spectral path only)
-    bool formantFreeze = false;    // hold the spectral envelope (spectral path only)
+    double formantContrast = 0.0;  // -1..1, spectral-envelope contrast
+    bool formantFreeze = false;    // hold the spectral envelope
     bool limiter = true;           // output safety limiter (stereo-linked, no added latency)
     double limiterCeilingDb = -0.3;
 };

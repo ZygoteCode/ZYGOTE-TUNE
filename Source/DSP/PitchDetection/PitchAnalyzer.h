@@ -48,10 +48,13 @@ struct PitchFrame
     // rule inputs (diagnostics of the voicing context rules and the octave correction)
     double ihrLow = 0.0;         // inter-harmonic ratio of the first three harmonics only
     double halfPeak = 0.0;       // peaks half-way between the harmonics over their quarter-point valleys
+    double octaveCorr = 0.0;     // correlation at half the period of the decision (one octave above it)
+    double oddEven = 0.0;        // dB, odd harmonics of the decision over its even ones (the voice an octave above)
     double zcr = 0.0;            // zero crossings per sample of the analysis frame
     double levelToVoiceDb = 0.0; // level relative to the voice's running peak (4 dB/s decay)
     double offRegister = 0.0;    // octaves between the decision and the voice's running register
     bool octaveCorrected = false; // the decision was halved (an octave-up error)
+    bool octaveHeld = false;      // the decision was doubled (an octave-down error, a period doubling)
     double nowHz = 0.0;          // Live tracking: the pitch LiveTracking::targetSeconds before the newest sample (0 = none)
     double nowQuality = 0.0;     // 0..1, periodicity evidence of the short window behind nowHz
 };
@@ -83,8 +86,9 @@ struct PitchAnalyzerSettings
         multi-F0 confirmation (0.3.0). */
     // 16 (second harmonic series) is off: it fired on reverb tails of real singing. 256: voicing context
     // rules (voiced consonants and note edges kept, quiet and off-register noise dropped); 512: octave-up
-    // decisions corrected. Both on since 0.4.1.
-    int checks = 0x30F;
+    // decisions corrected. Both on since 0.4.1. 1024: the octave is held through period doublings
+    // (octave-down errors), on since 0.5.0.
+    int checks = 0x70F;
     LiveTracking live;           // never changes the decision itself, only fills PitchFrame::nowHz
 };
 
@@ -139,6 +143,7 @@ private:
         bool secondSeries = false; // a second strong harmonic series beside this F0
         double h1h2 = 0.0;      // dB, from the compressed spectrum of the candidate's own frame
         double ihrLow = 1.0, halfPeak = 0.0; // see PitchFrame
+        double octaveCorr = 0.0, oddEven = 0.0;
     };
 
     struct Frame
@@ -187,6 +192,20 @@ private:
     double registerLog2 = 0.0;    // running register of the voice (log2 Hz, 1 s), from confident frames
     int registerFrames = 0;       // confident frames so far (cumulative mean while the 1 s mean warms up)
     static constexpr int kRegisterMin = 20; // 50 ms of confident voice before the register is trusted
+    // Octave hold: the run of continuous decisions being emitted, and how it started.
+    enum class RunStart : std::uint8_t { Other, OctaveDrop, Onset };
+    [[nodiscard]] bool holdOctave (const Candidate& c, double off) noexcept;
+    static constexpr int kDropEntry = 13, kOnsetEntry = 4; // frames in which a hold may start
+    RunStart runStart = RunStart::Other;
+    double runHz = 0.0;           // the last decision, before the hold (0 = no voiced frame yet)
+    int runAge = 0;               // voiced frames since the run started
+    int unvoicedFrames = 0;       // frames since the last voiced one
+    bool runHeld = false;
+    // ... and whether the voice holds notes: share of its frames whose last 100 ms stay within a semitone.
+    static constexpr int kSteadyFrames = 40;
+    std::array<double, kSteadyFrames> steadyCents {};
+    int steadyCount = 0, steadyPos = 0, noteFrames = 0;
+    double noteShare = 0.0;
     bool lastHalved = false;
     double lastRawHz = 0.0;       // the uncorrected decision of the previous voiced frame
     struct Neighbour

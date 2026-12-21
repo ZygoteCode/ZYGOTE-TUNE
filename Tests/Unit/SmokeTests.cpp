@@ -10,7 +10,7 @@ using namespace zygote::tune;
 
 TEST_CASE ("DSP library reports its version and architecture", "[smoke]")
 {
-    REQUIRE (std::string (dspVersion()) == "0.4.1");
+    REQUIRE (std::string (dspVersion()) == "0.5.0");
     REQUIRE (std::string (architectureName()).find ("ZVIA") != std::string::npos);
 }
 

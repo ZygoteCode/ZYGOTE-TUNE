@@ -86,7 +86,7 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
     std::ofstream csv (csvPath);
     // the columns after `candidates` are research diagnostics (rule inputs and flags)
     csv << "time_s,voiced,f0_hz,cents,confidence,voicing,periodicity,harmonicity,level_db,yin_hz,nccf_hz,spectral_hz,candidates,"
-           "ihr,notes,polyphonic,out_of_range,ensemble,poly_main_hz,ihr_low,half_peak,zcr,level_to_voice_db,off_register,octave_corrected\n";
+           "ihr,notes,polyphonic,out_of_range,ensemble,poly_main_hz,ihr_low,half_peak,zcr,level_to_voice_db,off_register,octave_corrected,octave_held,octave_corr,odd_even\n";
     PitchFrame f;
     const int n = in.numSamples();
     for (int i = 0; i < n; ++i)
@@ -110,7 +110,7 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
                 << f.yinHz << ',' << f.nccfHz << ',' << f.spectralHz << ',' << f.candidates << ',' << f.interHarmonic << ','
                 << f.notes << ',' << (f.polyphonic ? 1 : 0) << ',' << (f.outOfRange ? 1 : 0) << ',' << (f.ensemble ? 1 : 0) << ','
                 << a.getPolyphony().mainHz << ',' << f.ihrLow << ',' << f.halfPeak << ',' << f.zcr << ',' << f.levelToVoiceDb << ',' << f.offRegister << ','
-                << (f.octaveCorrected ? 1 : 0) << '\n';
+                << (f.octaveCorrected ? 1 : 0) << ',' << (f.octaveHeld ? 1 : 0) << ',' << f.octaveCorr << ',' << f.oddEven << '\n';
         }
     }
     std::printf ("analysed %d samples, delay %d samples\n", n, a.getAnalysisDelaySamples());

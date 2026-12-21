@@ -1,7 +1,8 @@
 """Ablation of the analyser's robustness rules on real recordings (vocadito singing, PTDB-TUG speech).
 
 For every rule mask (PitchAnalyzerSettings::checks: 1 out-of-range, 2 inter-harmonic, 4 interval
-patterns, 8 multi-F0 polyphony, 256 voicing context rules, 512 octave correction; 783 = plug-in) the ZVIA lag-4 analysis (Standard quality, voice-profile range) is
+patterns, 8 multi-F0 polyphony, 256 voicing context rules, 512 octave-up correction,
+1024 octave hold; 1807 = plug-in) the ZVIA lag-4 analysis (Standard quality, voice-profile range) is
 re-run on every cached vocadito file with Research/Tools/zygote_tune_render.exe and scored against the
 reference with the benchmark's own evaluation (realbench.evaluate). Nothing is written to the caches.
 
@@ -76,7 +77,7 @@ def line(label, r, t):
 
 
 def main():
-    masks = [int(a) for a in sys.argv[1:]] or [0x30F]  # the plug-in's rules
+    masks = [int(a) for a in sys.argv[1:]] or [0x70F]  # the plug-in's rules
     files = sorted(p for p in OLD.glob("*.npz") if not p.name.endswith(".part.npz"))
     only = os.environ.get("ZT_ABLATE_FILES", "")
     if only:

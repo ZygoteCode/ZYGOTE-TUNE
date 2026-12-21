@@ -89,6 +89,12 @@ void PitchAnalyzer::reset() noexcept
     voicedPeakDb = -200.0;
     registerLog2 = 0.0;
     registerFrames = 0;
+    runStart = RunStart::Other;
+    runHz = 0.0;
+    runAge = unvoicedFrames = 0;
+    runHeld = false;
+    steadyCount = steadyPos = noteFrames = 0;
+    noteShare = 0.0;
     lastHalved = false;
     lastRawHz = 0.0;
     recent.fill (Neighbour {});
@@ -305,6 +311,19 @@ void PitchAnalyzer::addCandidate (Frame& f, double tau, bool fromDip) noexcept
             quarter += 0.5 * (magnitudeAt ((h - 0.25) * c.hz) + magnitudeAt ((h - 0.75) * c.hz));
         }
         c.halfPeak = quarter > 1.0e-12 ? half / quarter : 0.0;
+        // Strength of a period doubling: the waveform still repeats after half the period, and the odd
+        // harmonics are weak, when the voice is one octave above this candidate.
+        for (int k = std::max (1, (int) std::floor (0.48 * tau)); k <= (int) std::ceil (0.52 * tau); ++k)
+            c.octaveCorr = std::max (c.octaveCorr, nccf[(std::size_t) k]);
+        double odd = 0.0, even = 0.0;
+        for (int h = 1; h <= 6 && h * c.hz <= fTop; ++h)
+        {
+            double peak = 0.0;
+            for (double d : { -1.0, 0.0, 1.0 })
+                peak = std::max (peak, magnitudeAt (h * c.hz + d * binHz));
+            (h % 2 == 1 ? odd : even) += peak * peak * peak * peak; // compressed magnitudes: power
+        }
+        c.oddEven = std::clamp (10.0 * std::log10 ((odd + 1.0e-20) / (even + 1.0e-20)), -60.0, 60.0);
     }
     c.chordLike = (settings.checks & 4) != 0 && chordPattern (c.hz);
     c.secondSeries = (settings.checks & 16) != 0 && secondVoice (c.hz); // off by default: not computed
@@ -720,6 +739,8 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
             voicing *= 0.15;
         out.polyphonic = interval || chord;
         out.halfPeak = c.halfPeak;
+        out.octaveCorr = c.octaveCorr;
+        out.oddEven = c.oddEven;
         out.levelToVoiceDb = toVoice;
         out.offRegister = off;
         recent[(std::size_t) recentPos] = { c.hz, voicing0, c.ihr };
@@ -759,13 +780,46 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
         lastHalved = false;
         lastRawHz = 0.0;
     }
+    if (voiced)
+    {
+        // The run of continuous decisions this frame belongs to; a gap of up to 100 ms keeps the relation.
+        const double jump = runHz > 0.0 && unvoicedFrames < 40 ? 1200.0 * std::log2 (decisionHz / runHz) : 1.0e9;
+        if (std::abs (jump) < 150.0)
+        {
+            ++runAge;
+        }
+        else
+        {
+            runStart = std::abs (jump + 1200.0) < 150.0 ? RunStart::OctaveDrop : unvoicedFrames >= 8 || runHz <= 0.0 ? RunStart::Onset : RunStart::Other;
+            runAge = 0;
+            runHeld = false;
+        }
+        steadyCount = std::abs (jump) < 150.0 && unvoicedFrames <= 4 ? std::min (steadyCount + 1, kSteadyFrames) : 1;
+        steadyCents[(std::size_t) steadyPos] = hzToCents (decisionHz);
+        steadyPos = (steadyPos + 1) % kSteadyFrames;
+        const auto range = std::minmax_element (steadyCents.begin(), steadyCents.end());
+        const double steady = steadyCount == kSteadyFrames && *range.second - *range.first < 100.0 ? 1.0 : 0.0;
+        noteFrames = std::min (noteFrames + 1, 1 << 20); // cumulative mean, then 2 s of voice
+        noteShare = steady + std::min (std::exp (-1.0 / 800.0), (noteFrames - 1.0) / noteFrames) * (noteShare - steady);
+        runHz = decisionHz;
+        unvoicedFrames = 0;
+        if ((settings.checks & 1024) != 0 && ! lastHalved && holdOctave (f.c[(std::size_t) chosen], out.offRegister))
+        {
+            decisionHz *= 2.0;
+            out.octaveHeld = true;
+        }
+    }
+    else
+    {
+        unvoicedFrames = std::min (unvoicedFrames + 1, 1 << 20);
+    }
     if (voiced && confidence0 > 0.9)
     {
         // Cumulative mean until it is as slow as the 1 s mean: a few confident frames of noise before
         // the voice starts must not hold the register an octave away from it.
         registerFrames = std::min (registerFrames + 1, 1 << 20);
         const double a = std::min (onePoleCoefficient (1.0, 1.0 / settings.hopSeconds), (registerFrames - 1.0) / registerFrames);
-        const double l = std::log2 (decisionHz);
+        const double l = std::log2 (runHz); // before the hold: it never changes the voicing rules
         registerLog2 = l + a * (registerLog2 - l);
     }
 
@@ -823,6 +877,38 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
     fifoWrite = (fifoWrite + 1) % kFifoSize;
     if (fifoWrite == fifoRead)
         fifoRead = (fifoRead + 1) % kFifoSize; // drop the oldest if the consumer fell behind
+}
+
+bool PitchAnalyzer::holdOctave (const Candidate& c, double off) noexcept
+{
+    // A voice that doubles its period (creak, a rough onset, the end of a note) reads one octave low for a
+    // few tens of ms. The long multi-F0 window still sees it where it was, the decision lies about an
+    // octave below the voice's register with energy between its harmonics, and the waveform still nearly
+    // repeats after half the period, with weak odd harmonics. A real drop fails one of these at once, or
+    // as soon as the long window has moved to the new note (~50 ms). How strong a doubling may be before
+    // the pitch really is the lower one depends on the voice: while it holds notes the note goes on, in
+    // speech a strong doubling is a creak one octave down (laryngograph reference of PTDB-TUG).
+    if (runStart == RunStart::Other)
+        return false;
+    const double main = poly.result().mainHz;
+    const bool above = main > 0.0 && std::abs (1200.0 * std::log2 (main / c.hz) - 1200.0) < 150.0 && 2.0 * c.hz < 1.06 * settings.maxHz;
+    const double single = c.octaveCorr - c.oddEven / 15.0; // evidence that the period is not really doubled
+    const bool notes = noteShare > 0.4;
+    if (runHeld)
+    {
+        runHeld = above && off > 0.3 && c.ihrLow > 0.15 && c.halfPeak < 2.0 && (notes || single > 0.7);
+    }
+    else
+    {
+        const bool drop = runStart == RunStart::OctaveDrop;
+        runHeld = above && single > (notes ? 0.6 : 1.0)
+                  && (drop ? off > 0.5 && c.ihrLow > 0.2 && c.halfPeak < 2.0 : off > 0.7 && off < 1.5 && c.ihrLow > 0.3 && c.halfPeak < 1.5);
+        if (! runHeld && runAge + 1 < (drop ? kDropEntry : kOnsetEntry))
+            return false; // the next frames may still show it
+    }
+    if (! runHeld)
+        runStart = RunStart::Other; // released, or never held: the run is what it reads
+    return runHeld;
 }
 
 void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept

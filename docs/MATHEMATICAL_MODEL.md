@@ -226,10 +226,13 @@ Standard 4/8, High 8/40, Ultra 16/80 frame.
 Lettore a velocità variabile su linea di ritardo: il ritardo evolve come `d ← d + (1 − r)`; se esce
 da `[d_min, d_min + P]` la testina salta di circa un periodo, scegliendo il salto in ±10 % di `P`
 che massimizza la correlazione tra le due posizioni di lettura, con crossfade a coseno rialzato di
-1 ms. Nei tratti non vocalizzati il ritardo è riportato verso la latenza dichiarata a ≤ 0.02
+1 ms. Il limite superiore vale solo mentre il ritardo cresce (`r < 1`): con `r = 1` la testina resta dov'è e una
+voce non corretta di qualunque altezza passa bit per bit (fino alla 0.4.1 saltava di un periodo sopra ~600 Hz).
+Nei tratti non vocalizzati il ritardo è riportato verso la latenza dichiarata a ≤ 0.02
 campioni per campione (≈ 0.7 cent, inudibile), così la latenza dichiarata è il ritardo medio reale.
-Latenza ≈ `d_min + P_tip/2` (2.1–4.7 ms a 48 kHz secondo l'intervallo vocale). In questo motore i
-formanti seguono il pitch (ricampionamento).
+Latenza ≈ `d_min + P_tip/2` (2.1–4.7 ms a 48 kHz secondo l'intervallo vocale). Il ricampionamento sposta i formanti
+con il pitch: li rimette a posto il filtro d'inviluppo della sezione 8.4 (v0.5.0). L'altezza da correggere è quella
+dell'audio che la testina sta per leggere (sezione 10.3, v0.5.0).
 
 ## 8. Risintesi ibrida — `ZviaProcessor.cpp`, `Resynthesis/SpectralShifter`, `Resynthesis/HnmShifter`
 
@@ -267,7 +270,7 @@ Sull'inviluppo bersaglio `T(j) = V(j/β)`:
   attivo `T(j) = V_f(j/β)`, quindi `|Y| = |X|·V_f/V`: il timbro resta quello catturato. Misurato: 0.6 dB
   dall'inviluppo congelato su una vocale diversa (3.x dB da quella cantata).
 - Il guadagno totale resta normalizzato (sez. 8). In Auto, se κ ≠ 0 o Freeze, il peso del motore spettrale
-  è portato a 1 con τ = 50 ms; Voice, HNM e Live ignorano questi controlli.
+  è portato a 1 con τ = 50 ms. (Dalla 0.4.0 valgono anche per Voice e HNM, sezione 8.3; dalla 0.5.0 per Live, 8.4.)
 
 ### 8.2 Immagine stereo nel PSOLA (v0.2.0)
 
@@ -285,8 +288,38 @@ del motore (`E_out(f) = E_in(f/β)`); bersaglio `T = E_out` oppure l'inviluppo c
 consecutivi); contrasto attorno al **trend lineare in log-frequenza** su 150 Hz – 6 kHz (picchi formantici più o meno
 marcati, inclinazione complessiva invariata — la stessa definizione ora usata dal motore spettrale);
 `ln G = T' − E_out`, azzerato sotto 80 Hz e sopra 7.5 kHz, a energia neutra su 300 Hz – 4 kHz, limitato a −24/+18 dB;
-cepstro reale ripiegato → esponenziale → 256 tappi; coefficienti interpolati ogni 32 campioni. Spento: bypass bit-esatto.
+cepstro reale ripiegato → esponenziale → 256 tappi; coefficienti interpolati campione per campione verso ogni nuovo
+progetto (dalla 0.5.0; prima a gradini di 32 campioni). Spento: bypass bit-esatto.
 In Auto il percorso PSOLA è filtrato e quello spettrale elabora nativamente (nessuna presa in carico forzata).
+
+### 8.4 Formanti nel motore Live (v0.5.0) — `EnvelopeFilter::processLive`
+
+Il ricampionamento di rapporto `r = 2^(Δ/1200)` sposta tutto l'inviluppo: `E_out(f) = E(f/r)`. Lo stesso filtro a fase
+minima della 8.3 lo riporta dove chiede il rapporto formantico `β`, senza latenza:
+
+`ln G(f) = w·[ln E(f/β) − ln E(f/r)] + (contrasto e freeze come in 8.3)`.
+
+- **Inviluppo dalle armoniche.** Una LPC su voci acute segue le armoniche invece dei formanti (misurato: con la LPC i
+  formanti restavano a 190–210 cent dal posto giusto su 300). I due periodi più recenti dell'ingresso decimato vengono
+  ricampionati su 512 punti (sinc finestrato a 12 tappi, Kaiser β = 5): l'armonica `h` cade esattamente sul bin `2h` e
+  la finestra di Hann tocca solo i due bin adiacenti, quindi il livello di una voce ferma non dipende da dove cade la
+  finestra nel periodo. `ln E` è lineare a tratti tra le armoniche, lisciato con τ = 8 ms da un progetto al successivo;
+  un'armonica conta al più 12 dB sotto la media delle vicine (parziale mancante o altezza letta un'ottava sotto, non
+  una valle tra formanti).
+- **Toni senza armoniche** (fischi): `w = smoothstep(10·log₁₀(Σ_{h≥2} a_h² / a_1²), −40, −28)`: non hanno formanti da
+  conservare e passano invariati.
+- **Piccole correzioni.** Con `κ = preserve·Δ`, sotto 40 cent il filtro è un'identità esatta e la correzione resta una
+  pura linea di ritardo; da 40 a 100 cent entra con uno smoothstep. Lo spostamento residuo dei formanti è al più di
+  46 cent (2.7 %), attorno alla soglia di percezione. I tratti non vocalizzati non sono mai filtrati.
+- **Intonazione.** Un filtro che cambia ruota la fase di ogni armonica: `Δφ_h` in un hop `T` sposta la sua frequenza di
+  `Δφ_h/(2π h f T)`. La media pesata con `a_h² h²` (il peso con cui le armoniche fissano il periodo della forma d'onda)
+  è lo scarto d'altezza che il filtro introdurrebbe: il rapporto di lettura viene moltiplicato per il suo inverso.
+- Progetto ogni 256 campioni, coefficienti interpolati campione per campione, dissolvenza verso l'identità in un hop.
+
+Misurato su canto reale trasposto di ±300 cent (vocadito): formanti a 300 cent dal posto giusto → **entro 20**
+(Standard: 11), distanza dall'inviluppo originale 6.2–6.7 → 2.2–2.4 dB (Standard 2.1–2.6). Il prezzo è mezzo cent
+di scarto mediano d'altezza in più sulle trasposizioni: in parte è l'effetto naturale dei formanti fermi (la stessa
+vocale sintetizzata all'altezza trasposta ne mostra 0.6).
 
 ## 9. Condizionamento dell'ingresso e integrità dell'uscita
 
@@ -392,7 +425,60 @@ l'altezza non sfarfalla tra due ottave (per un correttore è peggio di un errore
 
 Le soglie sono state scelte su vocadito e su un ottavo di PTDB-TUG; la verifica è sui restanti 4128 file di PTDB-TUG, su
 VocalSet e con i ritardi di Live e High (VALIDATION 8.9). Bit di ablazione: 256 contesto, 512 correzione d'ottava
-(`PitchAnalyzerSettings::checks`, predefinito 783).
+(`PitchAnalyzerSettings::checks`, predefinito 783 fino alla 0.4.1).
+
+### 10.3 Altezza dell'audio in uscita in Live (v0.5.0) — `PitchAnalyzer::trackNow`
+
+La decisione (voicing, ottava) ha bisogno di una finestra lunga quanto la nota più grave dell'intervallo, centrata
+~20 ms prima del campione più recente; il motore Live legge invece 1–10 ms nel passato. Correggere con quella decisione
+applicava a ogni istante la correzione di 15–20 ms prima. Presa la decisione, una seconda misura guarda solo i
+campioni più recenti:
+
+- finestra di un numero intero di periodi della nota decisa (uno, o quanti ne servono per 2 ms), con l'ultimo campione
+  pesato per la frazione: su una voce ferma contiene sempre la stessa parte della forma d'onda e la stima non ondeggia;
+- funzione differenza normalizzata `d(τ) = 1 − 2Σx_j x_{j+τ}/Σ(x_j² + x_{j+τ}²)` entro ±2.5 semitoni dalla decisione,
+  costo di continuità 0.0004 per cent, minimo parabolico; la stima descrive l'istante `(W − 1 + τ)/2` prima del
+  campione più recente;
+- pendenza ai minimi quadrati sugli ultimi 3 frame (limitata a ±8000 cent/s) e previsione
+  `c + 0.7·pendenza·(età − bersaglio)`, dove il bersaglio è il ritardo attuale della testina meno mezzo hop;
+- la previsione sostituisce la decisione in proporzione alla periodicità della finestra corta
+  (`smoothstep(1 − d, 0.5, 0.8)`); un salto oltre 150 cent azzera la storia.
+
+Voicing, ottava e confidenza restano quelli della decisione; lo Studio cattura l'analisi originale con i suoi istanti.
+La latenza dichiarata non cambia. Hard tune su canto reale, scarto dal semitono: vocadito 9.3 → 1.1 cent (frame stabili)
+e 14.0 → 2.1 (tutti); VocalSet, mai usato per la taratura, 11.2 → 0.8 e 19.9 → 1.7.
+
+### 10.4 Tenuta dell'ottava nei raddoppi di periodo (v0.5.0) — `PitchAnalyzer::holdOctave`
+
+Quasi tutti gli errori d'ottava rimasti sul canto erano verso il basso (1045 frame su 1104 su vocadito): per qualche
+decina di ms la voce raddoppia il periodo (creak, attacchi ruvidi, code di nota) e la forma d'onda si ripete davvero
+due volte più lentamente, mentre la nota continua. L'evidenza spettrale del singolo frame non basta; serve il contesto.
+
+I frame voiced continui (salti < 150 cent, pause ≤ 100 ms) formano una *corsa*. La decisione `f` viene portata a `2f`
+solo nelle corse iniziate con un salto di −1200 ± 150 cent (la tenuta può iniziare nei primi 13 frame) o con un attacco
+dopo almeno 20 ms di pausa (primi 4 frame), e solo se valgono tutte:
+
+| condizione | salto d'ottava | attacco | per restare |
+|---|---|---|---|
+| F0 dominante della finestra lunga (85 ms) entro 150 cent da `2f` | sì | sì | sì |
+| distanza dal registro della voce `ΔR` (ottave) | > 0.5 | 0.7–1.5 | > 0.3 |
+| `IHR₃` (energia tra le prime armoniche) | > 0.2 | > 0.3 | > 0.15 |
+| `H½` (sezione 10.2) | < 2 | < 1.5 | < 2 |
+| forza dell'ottava alta `U = ρ(τ/2) − D/15` | > 1.0 (0.6) | > 1.0 (0.6) | > 0.7 (—) |
+
+`ρ(τ/2)` è la correlazione normalizzata a mezzo periodo (±4 %), `D` il rapporto in dB tra le armoniche dispari
+(1, 3, 5) e pari (2, 4, 6) di `f`: più il raddoppio è debole, più `U` è alto. Tra parentesi le soglie mentre la voce
+**tiene le note**: quota (media a 2 s) dei frame i cui ultimi 100 ms stanno entro un semitono, > 0.4. Una nota tenuta
+continua anche attraverso un raddoppio forte; nel parlato un raddoppio forte è davvero un creak un'ottava sotto
+(il riferimento di PTDB-TUG è il laringografo). Persa una condizione, la corsa resta com'è letta fino alla fine: niente
+sfarfallio. Voicing, confidenza e registro non cambiano mai (il registro usa la decisione prima della tenuta).
+
+Un salto d'ottava vero è seguito in 14–16 ms invece di 1–2 (la finestra lunga deve spostarsi sulla nuova nota).
+
+**Varianti scartate**: tenere l'ottava senza la forza `U` (832 errori corretti sul canto, ma parlato peggiore: −855
+frame giusti su tutto PTDB-TUG, quasi tutti di una sola voce molto creaky); usare in High e Ultra il ritorno
+all'ottava alta già visibile nel lookahead (+40 frame sul canto, meno margine sul parlato: metà dei tratti che
+ritornano sono raddoppi veri per il laringografo). Bit di ablazione 1024 (`checks` predefinito 1807).
 
 ## 11. ZAPTE v2 — estensioni
 

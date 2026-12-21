@@ -618,6 +618,64 @@ TEST_CASE ("An octave-up decision is moved to the voice's octave without flicker
         }
 }
 
+TEST_CASE ("The octave is held through a period doubling, and released on a real octave drop", "[quality][pitch][octave]")
+{
+    // A steady voice whose period doubles for 60 ms (every second pulse differs: creak, a rough patch)
+    // was read one octave low there. The odd harmonics of the lower octave carry the doubling.
+    const double f0 = 196.0, t0 = 0.8, t1 = 0.86;
+    auto envelope = [] (double f) {
+        auto res = [] (double x, double fc, double bw) { return 1.0 / std::sqrt (1.0 + std::pow ((x - fc) / bw, 2.0)); };
+        return 0.05 + res (f, 650.0, 110.0) + 0.6 * res (f, 1150.0, 130.0) + 0.35 * res (f, 2600.0, 180.0);
+    };
+    auto lowFrames = [&] (const std::vector<FrameInfo>& frames, double from, double to, double expected) {
+        int n = 0;
+        for (const auto& f : frames)
+            n += f.voiced && f.time > from && f.time < to && std::abs (centsBetween (f.f0, expected) + 1200.0) < 100.0 ? 1 : 0;
+        return n;
+    };
+    for (double doubling : { 0.35, 0.5, 0.7 })
+    {
+        std::vector<float> x ((std::size_t) (1.6 * kFs));
+        for (std::size_t i = 0; i < x.size(); ++i)
+        {
+            const double t = (double) i / kFs, g = std::clamp (std::min ((t - t0) / 0.004, (t1 - t) / 0.004), 0.0, 1.0);
+            double v = 0.0;
+            for (int h = 1; h * 0.5 * f0 < 9000.0; ++h)
+                v += (h % 2 == 0 ? 1.0 : doubling * g) * envelope (0.5 * h * f0) / std::pow (std::max (0.5 * h, 1.0), 0.8)
+                     * std::sin (h * kPi * f0 * t + std::fmod (0.4 * h, 3.0));
+            x[i] = (float) (0.05 * v);
+        }
+        const int before = lowFrames (analyseFrames (x, 0x30F), 0.75, 0.95, f0), now = lowFrames (analyseFrames (x), 0.75, 0.95, f0);
+        INFO ("doubling " << doubling << ": frames an octave low " << now << ", without the hold " << before);
+        CHECK (before >= 12);
+        CHECK (now == 0);
+    }
+
+    // The singer really drops an octave: the decision follows within 30 ms and stays there.
+    for (double high : { 220.0, 392.0, 523.25 })
+    {
+        const auto x = vowel (kFs, 1.6, [high] (double t) { return t < 0.8 ? high : 0.5 * high; });
+        double first = 10.0;
+        int right = 0, voiced = 0;
+        for (const auto& f : analyseFrames (x))
+            if (f.voiced && f.time > 0.8)
+            {
+                const bool ok = std::abs (centsBetween (f.f0, 0.5 * high)) < 60.0;
+                if (ok)
+                    first = std::min (first, f.time);
+                if (f.time > 0.84)
+                {
+                    ++voiced;
+                    right += ok ? 1 : 0;
+                }
+            }
+        INFO (high << " Hz down an octave: followed after " << 1000.0 * (first - 0.8) << " ms, " << right << " of " << voiced << " frames right from 40 ms on");
+        CHECK (first < 0.83);
+        CHECK (right == voiced);
+        CHECK (voiced > 250);
+    }
+}
+
 TEST_CASE ("A voiced consonant between two vowels keeps its voicing", "[quality][pitch][voicing]")
 {
     // Voice bar (three harmonics) under low-band turbulence and hiss: as much energy between the

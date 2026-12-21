@@ -16,9 +16,11 @@ motore fuori dall'audio thread e comunicano la nuova latenza.
 | Retune negativa massima | 0 ms | −20 ms | −100 ms | −200 ms |
 | Stadio d'uscita (lookahead true-peak, v0.4.0) | 31 campioni | 31 campioni | 31 campioni | 31 campioni |
 
-In Live il motore applica subito l'ultima analisi disponibile: la correzione degli attacchi arriva
+In Live il motore applica subito l'ultima analisi disponibile: la **prima** correzione di un attacco arriva
 con il ritardo d'analisi (≈ un periodo della nota più grave dell'intervallo), che è il compromesso
-di ogni correttore a bassa latenza.
+di ogni correttore a bassa latenza. Dalla 0.5.0, una volta presa la nota, l'altezza è misurata su un solo periodo
+dei campioni più recenti e prevista fino all'istante che la testina sta leggendo: su una nota in movimento la
+correzione non è più in ritardo di 15–20 ms (MATHEMATICAL_MODEL 10.3). La latenza dichiarata non cambia.
 
 ## Valori misurati (48 kHz, da `Research/Reports/CORRECTION_BENCHMARK.md`)
 
@@ -49,5 +51,7 @@ all'estensione reale del cantante riduce latenza ed errori d'ottava.
   d'uscita).
 - **Contrast e Freeze** con Voice e HNM (v0.4.0): il filtro d'inviluppo lavora sull'uscita già allineata del
   motore e analizza l'ingresso centrato sul campione che lascia la latenza: nessuna latenza in più.
+- **Formanti in Live** (v0.5.0): filtro a fase minima progettato sui due periodi più recenti dell'ingresso: nessuna
+  latenza in più. Vale anche per Contrast e Freeze.
 - **Live**: sempre il motore a bassa latenza, qualunque sia il motore scelto.
 - Il DC stimato viene ritardato della stessa latenza, quindi dry, mix e bypass restano allineati.
