@@ -12,8 +12,8 @@ Cases: hard (retune 0, vibrato 0, micro 0), natural (plug-in defaults), up / dow
 correction), neutral (no correction, no transpose: must return the input).
 Columns: deviation from the nearest semitone (hard: every frame; natural: mean of each steady stretch), share of
 frames off by more than 25 cents, voiced frames of the input that come out unvoiced, change of periodicity
-(roughness), formant displacement in cents (long-term spectra of input and output matched on a log axis), level
-change, and for neutral the residual relative to the input.
+(roughness), formant displacement in cents (harmonic peak envelopes of input and output matched frame by frame,
+400 Hz - 4 kHz) and distance between the two envelopes, level change, and for neutral the residual re the input.
 """
 from __future__ import annotations
 
@@ -58,35 +58,42 @@ def at(a, name, t):
     return a[name][j]
 
 
-def ltas(x, fs, voiced, t):
-    """Long-term spectrum (dB) of the voiced frames on a 24-per-octave axis, 200 Hz - 5 kHz, smoothed over 1/3 octave."""
-    n = 2048
-    win = np.hanning(n)
-    centres = (t[voiced][::4] * fs).astype(int)
-    centres = centres[(centres > n) & (centres < len(x) - n)]
-    if len(centres) < 20:
-        return None
-    s = np.stack([x[c - n // 2:c + n // 2] for c in centres]) * win
-    p = np.abs(np.fft.rfft(s, axis=1)) ** 2
-    p = np.mean(p / (np.sum(p, axis=1, keepdims=True) + 1e-20), axis=0)
-    f = np.fft.rfftfreq(n, 1 / fs)
-    ax = 200.0 * 2.0 ** (np.arange(0, int(24 * np.log2(25)) + 1) / 24.0)
-    y = np.array([10 * np.log10(np.mean(p[(f >= a / 2 ** (1 / 6)) & (f < a * 2 ** (1 / 6))]) + 1e-20) for a in ax])
-    return y
+GRID = 400.0 * 2.0 ** (np.arange(0, int(24 * np.log2(10)) + 1) / 24.0)  # 400 Hz - 4 kHz, 50 cents apart
+
+
+def envelopes(x, fs, times, f0):
+    """Harmonic peak levels (dB) of ~60 ms frames, interpolated on GRID: an envelope that does not see the pitch."""
+    n = int(0.06 * fs)
+    win, size = np.hanning(n), 1 << 14
+    out = np.full((len(times), len(GRID)), np.nan)
+    for i, (t, f) in enumerate(zip(times, f0)):
+        c = int(t * fs)
+        if c < n or c > len(x) - n or not f > 0:
+            continue
+        m = np.abs(np.fft.rfft(x[c - n // 2:c - n // 2 + n] * win, size))
+        h = np.arange(1, int(min(5200.0, 0.45 * fs) / f) + 1) * f
+        k = np.round(h * size / fs).astype(int)
+        w = max(2, int(0.15 * f * size / fs))
+        a = np.array([m[max(0, q - w):q + w + 1].max() for q in k])
+        out[i] = np.interp(np.log2(GRID), np.log2(h), 20 * np.log10(a + 1e-9))
+    return out
 
 
 def displacement(a, b):
-    """Shift of b against a along the log-frequency axis (cents), parabolic peak of the correlation of the slopes."""
-    da, db = np.diff(a), np.diff(b)
-    lags = np.arange(-10, 11)
-    c = []
+    """Per frame: the shift (cents) of envelope b against a that leaves the smallest spread, and the spread at rest."""
+    lags = np.arange(-9, 10)
+    cost = []
     for k in lags:
-        u, v = (da[: len(da) - k], db[k:]) if k >= 0 else (da[-k:], db[:k])
-        c.append(np.corrcoef(u, v)[0, 1])
-    c = np.array(c)
-    i = int(np.clip(np.argmax(c), 1, len(c) - 2))
-    den = c[i - 1] - 2 * c[i] + c[i + 1]
-    return 50.0 * (lags[i] + (0.5 * (c[i - 1] - c[i + 1]) / den if abs(den) > 1e-9 else 0.0))
+        u, v = (a[:, 9: a.shape[1] - 9], b[:, 9 + k: b.shape[1] - 9 + k])
+        cost.append(np.std(v - u, axis=1))
+    cost = np.array(cost)
+    good = np.all(np.isfinite(cost), axis=0)
+    cost = cost[:, good]
+    i = np.clip(np.argmin(cost, axis=0), 1, len(lags) - 2)
+    j = np.arange(cost.shape[1])
+    lo, mid, hi = cost[i - 1, j], cost[i, j], cost[i + 1, j]
+    den = lo - 2 * mid + hi
+    return 50.0 * (lags[i] + np.where(np.abs(den) > 1e-9, 0.5 * (lo - hi) / np.where(np.abs(den) > 1e-9, den, 1.0), 0.0)), cost[9]
 
 
 def one(job):
@@ -116,7 +123,8 @@ def one(job):
         if base[i - 8:i + 9].all():
             sd[i] = np.std(cin[i - 8:i + 9])
     steady = sd < 15.0
-    spec_in = ltas(x, fs, base, t)
+    probe = np.flatnonzero(steady & (at(a, "f0_hz", t) < 420.0))[::12]  # enough harmonics to draw an envelope
+    env_in = envelopes(x.astype(np.float64), fs, t[probe], at(a, "f0_hz", t[probe])) if len(probe) else None
     res = {}
     for exe in exes:
         for case in cases:
@@ -152,8 +160,11 @@ def one(job):
                 else:
                     s = 300.0 if case == "up" else -300.0
                     r["steady"] = np.abs(co - cin - s)[steady & vo]
-                spec = ltas(y[:n], fs, base, t[t < n / fs])
-                r["formant"] = displacement(spec_in, spec) if spec_in is not None and spec is not None else np.nan
+                if env_in is not None:
+                    ok = vo[probe]
+                    r["formant"], r["shape"] = displacement(env_in[ok], envelopes(y[:n], fs, t[probe][ok], at(b, "f0_hz", t[probe][ok])))
+                else:
+                    r["formant"] = r["shape"] = np.zeros(0)
                 rms = lambda z: np.sqrt(np.mean(z[: n // 960 * 960].reshape(-1, 960) ** 2, axis=1) + 1e-12)
                 rx, ry = rms(x[:n].astype(float)), rms(y[:n])
                 r["level"] = 20 * np.log10(ry / rx)[rx > 0.1 * rx.max()]
@@ -191,7 +202,7 @@ def main():
                 print(f"  {case:8s} {name:10s} residual vs input: worst {max(q['residual'] for q in r):7.1f} dB")
                 continue
             lost = np.sum([q["lost"] for q in r], axis=0)
-            tail = (f"lost voicing {lost[0] / lost[1]:.4f}  periodicity {np.mean(cat('period')):+.4f}  formants {np.nanmedian([q['formant'] for q in r]):+6.0f} ct"
+            tail = (f"lost voicing {lost[0] / lost[1]:.4f}  periodicity {np.mean(cat('period')):+.4f}  formants {np.median(cat('formant')):+5.0f} ct, envelope {np.median(cat('shape')):.2f} dB"
                     f"  level {np.median(cat('level')):+.2f} dB ({np.percentile(cat('level'), 5):+.2f}..{np.percentile(cat('level'), 95):+.2f})")
             if case == "hard":
                 s, g = cat("steady"), cat("all")

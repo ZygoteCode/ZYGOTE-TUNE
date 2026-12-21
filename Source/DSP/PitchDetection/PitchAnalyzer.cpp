@@ -834,7 +834,11 @@ void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
     // no other multiple of the period fits in that range.
     const int lo = std::max (2, (int) std::floor (tau0 * std::exp2 (-2.5 / 12.0)) - 1);
     const int hi = std::min (tauMax, (int) std::ceil (tau0 * std::exp2 (2.5 / 12.0)) + 1);
-    const int W = std::min (std::max ((int) std::lround (L.periods * tau0), (int) std::lround (L.minSeconds * analysisRate)), (int) ring.size() - hi - 4);
+    // A whole number of periods, the last sample weighted by the fraction: the window then holds the same
+    // part of a steady waveform wherever it falls, and the estimate does not ripple.
+    const double span = L.periods * tau0 * std::max (1.0, std::ceil (L.minSeconds * analysisRate / (L.periods * tau0)));
+    const int W = std::min ((int) std::floor (span), (int) ring.size() - hi - 4);
+    const double part = std::clamp (span - W, 0.0, 1.0);
     if (hi - lo < 3 || W < 8)
         return;
     auto x = [this] (int back) { return ring[(std::size_t) ((ringWrite - 1 - back) & ringMask)]; };
@@ -844,6 +848,7 @@ void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
         ea += x (j) * x (j);
         eb += x (j + lo) * x (j + lo);
     }
+    ea += part * x (W) * x (W);
     // d(tau) = sum (x_j - x_{j+tau})^2 / sum (x_j^2 + x_{j+tau}^2): 0 for a periodic signal, 1 for noise
     std::array<double, 3> around {};
     double best = 1.0e9, bestD = 1.0;
@@ -855,7 +860,8 @@ void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
         double c = 0.0;
         for (int j = 0; j < W; ++j)
             c += x (j) * x (j + tau);
-        const double d = 1.0 - 2.0 * c / (ea + eb + 1.0e-20);
+        c += part * x (W) * x (W + tau);
+        const double d = 1.0 - 2.0 * c / (ea + eb + part * x (tau + W) * x (tau + W) + 1.0e-20);
         eb += x (tau + W) * x (tau + W) - x (tau) * x (tau);
         if (wantNext)
         {
@@ -882,7 +888,7 @@ void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
     }
     const double den = around[0] - 2.0 * around[1] + around[2];
     const double tau = bestTau + (den > 1.0e-12 ? std::clamp (0.5 * (around[0] - around[2]) / den, -0.5, 0.5) : 0.0);
-    const double cents = hzToCents (analysisRate / tau), age = 0.5 * (W - 1 + tau) / analysisRate;
+    const double cents = hzToCents (analysisRate / tau), age = 0.5 * (span - 1.0 + tau) / analysisRate;
 
     if (nowCount > 0 && std::abs (cents - prev) > 150.0)
         nowCount = 0; // a jump: no slope across it

@@ -157,6 +157,22 @@ int main (int argc, char** argv)
         else if (k == "--min") config.minHz = std::atof (v.c_str());
         else if (k == "--max") config.maxHz = std::atof (v.c_str());
         else if (k == "--frames") framesPath = v;
+        else if (k == "--live-formants") // research: off, or hop,smoothMs,dipDb,fromCents,fullCents,trim
+        {
+            config.liveFormants.enabled = v != "off";
+            std::stringstream ss (v);
+            std::string tok;
+            double p[6] { (double) config.liveFormants.hop, config.liveFormants.smoothSeconds * 1000.0, config.liveFormants.dipDb,
+                          config.liveFormants.fromCents, config.liveFormants.fullCents, config.liveFormants.trim };
+            for (int j = 0; config.liveFormants.enabled && j < 6 && std::getline (ss, tok, ','); ++j)
+                p[j] = std::atof (tok.c_str());
+            config.liveFormants.hop = (int) p[0];
+            config.liveFormants.smoothSeconds = p[1] * 0.001;
+            config.liveFormants.dipDb = p[2];
+            config.liveFormants.fromCents = p[3];
+            config.liveFormants.fullCents = p[4];
+            config.liveFormants.trim = p[5];
+        }
         else if (k == "--live") // research: off, or periods,minMs,slopeFrames,damping
         {
             config.liveTracking = v != "off";

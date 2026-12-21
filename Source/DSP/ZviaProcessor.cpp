@@ -124,7 +124,10 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     }
     live.prepare (fs, channels, config.minHz, config.maxHz);
     latency = useLive ? live.getLatencySamples() : aligned;
-    envFilter.prepare (fs, channels, latency);
+    if (useLive)
+        envFilter.prepareLive (fs, channels, config.liveFormants);
+    else
+        envFilter.prepare (fs, channels, latency);
     analysisHp.setParameters (30.0, 0.7071, fs);
     for (int c = 0; c < PsolaShifter::kMaxChannels; ++c)
     {
@@ -304,8 +307,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         dcPos = dcRead;
         mono /= C;
         monoAc /= C;
-        if (! useLive)
-            envFilter.pushInput (monoAc);
+        envFilter.pushInput (monoAc);
 
         // Analysis and planning (frame rate).
         const bool tracking = useLive && config.liveTracking;
@@ -351,7 +353,17 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             const auto& sh = shiftTrack.latest();
             const auto& f0 = f0Track.latest();
             const bool voiced = f0[0] > 0.0 && f0[1] >= 0.5;
-            live.process (ac, wetOut, centsToRatio (std::clamp (sh[0], -2400.0, 2400.0)), voiced ? fs / f0[0] : 0.0, voiced);
+            const double ratio = centsToRatio (std::clamp (sh[0], -2400.0, 2400.0));
+            live.process (ac, wetOut, ratio * envFilter.pitchTrim(), voiced ? fs / f0[0] : 0.0, voiced);
+            // Resampling moves the formants with the pitch: put them where the formant ratio asks. A shift of
+            // a few tens of cents moves them by less than the ear resolves: that part is left as it is, and
+            // a small correction stays a pure delay line.
+            if (config.liveFormants.enabled)
+            {
+                const double kept = clamp01 (params.correction.formantPreserve) * std::clamp (sh[0], -2400.0, 2400.0);
+                const double small = 1.0 - smoothstep (std::abs (kept), config.liveFormants.fromCents, config.liveFormants.fullCents);
+                envFilter.processLive (wetOut, C, sh[1] * centsToRatio (small * kept), ratio, voiced ? f0[0] : 0.0);
+            }
         }
         else
         {

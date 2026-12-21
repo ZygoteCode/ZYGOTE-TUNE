@@ -10,9 +10,27 @@
 
 namespace zygote::tune
 {
-/** Engine-independent spectral-envelope processing for the period-based engines (PSOLA, HNM):
-    Formant Contrast and Formant Freeze as a time-varying minimum-phase FIR on the engine output
-    (docs/MATHEMATICAL_MODEL.md section 8.3).
+/** Constants of the harmonic envelope used by the Live engine. */
+struct LiveFormants
+{
+    bool enabled = true;           // off = up to 0.4.1: the formants follow the pitch
+    int hop = 256;                 // samples between two filter designs
+    double smoothSeconds = 0.008;  // time constant of the log envelope
+    double dipDb = 12.0;           // a harmonic counts at most this far below the mean of its neighbours
+    double fromCents = 40.0;       // pitch shift below which the formants are left where the engine puts them ...
+    double fullCents = 100.0;      // ... and above which they are fully put back
+    double trim = 1.0;             // share of the pitch drift of the moving filter that the engine takes back
+};
+
+/** Engine-independent spectral-envelope processing for the period-based engines (PSOLA, HNM) and the
+    Live engine: Formant Contrast and Formant Freeze, and for Live the formant position itself, as a
+    time-varying minimum-phase FIR on the engine output (docs/MATHEMATICAL_MODEL.md section 8.3).
+
+    Live resamples, which moves the whole envelope by the pitch ratio r: E_out(f) = E_in(f / r). The
+    gain ln E_in(f / beta) - ln E_in(f / r) puts it where the formant ratio beta asks. An LPC envelope
+    of a high voice follows its harmonics instead of its formants, so Live draws the envelope through
+    the harmonics themselves, measured on exactly the two newest periods. A tone without harmonics (a whistle) has no formants and is
+    left alone, and so are the unvoiced segments.
 
     Every kHop output samples the input envelope is estimated around the input sample that is
     leaving the engine latency (LPC of order 18 at ~16 kHz on a 32 ms Hann window, so the filter is
@@ -22,7 +40,7 @@ namespace zygote::tune
     log frequency over 150 Hz - 6 kHz (formant peaks sharpened or flattened, overall tilt kept).
     Gain ln G = T' - E_out, tapered to 0 below 80 Hz and above 7.5 kHz, energy-neutral over
     300 Hz - 4 kHz, limited to -24 / +18 dB; minimum-phase FIR (folded real cepstrum, 512-point
-    grid, 256 taps); coefficients interpolated towards each new design every 32 samples. Off:
+    grid, 256 taps); coefficients interpolated towards each new design sample by sample. Off:
     bit-exact pass-through. Real time: no allocation after prepare(). */
 class EnvelopeFilter
 {
@@ -33,6 +51,7 @@ public:
     static constexpr int kMaxChannels = 2;
 
     void prepare (double sampleRate, int numChannels, int latencySamples);
+    void prepareLive (double sampleRate, int numChannels, const LiveFormants& constants);
     void reset() noexcept;
     void setProcessing (double contrast, bool freeze) noexcept
     {
@@ -54,10 +73,31 @@ public:
 
     /** Filters the engine output of the current sample in place. beta: formant ratio the engine
         applies to that sample; voiced: analysis voicing at that sample. */
-    void process (double* io, int numChannels, double beta, bool voiced) noexcept;
+    void process (double* io, int numChannels, double beta, bool voiced) noexcept
+    {
+        run (io, numChannels, beta, beta, voiced, 0.0, envContrast != 0.0 || envFreeze);
+    }
+
+    /** The same for the Live engine, which moves the envelope by its pitch ratio: beta is the formant
+        ratio wanted, f0Hz the pitch of the input (0 when unvoiced: the filter fades to identity). */
+    void processLive (double* io, int numChannels, double beta, double pitchRatio, double f0Hz) noexcept
+    {
+        if (! (f0Hz > 0.0))
+            voicedUpdates = 0;
+        run (io, numChannels, beta, pitchRatio, f0Hz > 0.0, f0Hz,
+             f0Hz > 0.0 && (envContrast != 0.0 || envFreeze || std::abs (beta - pitchRatio) > 1.0e-5));
+    }
+
+    /** Factor for the pitch ratio of the Live engine: a filter that changes turns the phase of every
+        harmonic, which bends the pitch by a few cents; the engine bends it back. 1 at rest. */
+    [[nodiscard]] double pitchTrim() const noexcept { return trimRatio; }
 
 private:
-    void design (double beta, bool voiced) noexcept;
+    void updateTrim (double outputHz, bool wanted) noexcept;
+    void run (double* io, int numChannels, double beta, double engineBeta, bool voiced, double f0Hz, bool wanted) noexcept;
+    void design (double beta, double engineBeta, bool voiced, bool wanted, double f0Hz) noexcept;
+    bool lpcEnvelope() noexcept;                  // fills logEnv; false: not enough input or silence
+    bool harmonicEnvelope (double f0Hz) noexcept; // same, and sets envWeight
     [[nodiscard]] double warped (const std::array<double, kGrid / 2 + 1>& env, int k, double beta) const noexcept;
 
     double fs = 48000.0;
@@ -72,17 +112,36 @@ private:
     static constexpr int kOrder = 18;
     static constexpr int kWindow = 512;
     std::array<double, kWindow> hann {};
+    int envBins = 0;                        // grid bins below 0.45 of the LPC rate ...
+    std::vector<double> cosTable, sinTable; // ... and their cos / sin (w i), i = 0..kOrder
     std::array<double, kGrid / 2 + 1> logEnv {}, logFrozen {}, logGain {};
+    std::array<double, kGrid / 2 + 1> gridOctave {}, contrastBand {}, gainBand {}; // log2 f and the two frequency tapers
     bool frozenValid = false;
     int voicedUpdates = 0;
 
+    static constexpr int kHarmonicFft = 512; // points in two periods
+    static constexpr int kMaxHarmonics = 120;
+    static constexpr int kInterpTaps = 12, kInterpPhases = 64;
+    Fft harmonicFft;
+    std::vector<std::complex<double>> harmonicWork;
+    std::vector<double> interpTable;
+    std::array<double, kHarmonicFft> harmonicCos {};
+    LiveFormants tuning;
+    bool envHarmonic = false; // logEnv holds a harmonic envelope (smoothed over time)
+    double envWeight = 1.0;   // 0 for a tone without harmonics
+    std::array<double, kMaxHarmonics + 1> harmonicLevel {}, harmonicPhase {}; // input level (ln), phase of the current design
+    int harmonicCount = 0;
+    double trimRatio = 1.0;
+
     Fft fft;
     std::vector<std::complex<double>> work;
-    std::array<double, kTaps> hCurrent {}, hTarget {}, hStart {};
-    int interpStep = 0;         // 0..kHop/32 steps of the coefficient interpolation
+    std::array<double, kTaps> hCurrent {}, hTarget {}, hDelta {};
+    int hop = kHop;             // samples between two designs
+    int interpStep = 0;         // 0..hop samples of the coefficient interpolation
     bool identity = true;       // current filter is the unit impulse
+    bool toIdentity = false;    // the current design fades to it
     int hopCounter = 0;
-    std::array<std::array<double, kTaps>, kMaxChannels> history {};
+    std::array<std::array<double, 2 * kTaps>, kMaxChannels> history {}; // newest first, written twice
     int historyPos = 0;
 
     double envContrast = 0.0;

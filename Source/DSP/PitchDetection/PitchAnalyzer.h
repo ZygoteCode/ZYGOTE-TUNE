@@ -64,7 +64,7 @@ struct LiveTracking
 {
     bool enabled = false;
     double targetSeconds = 0.0; // the time of interest, before the newest sample (the engine's mean delay)
-    double periods = 0.9;       // comparison window in periods ...
+    double periods = 1.0;       // comparison window in periods ...
     double minSeconds = 0.002;  // ... and at least this long
     int slopeFrames = 3;        // frames of the slope regression
     double damping = 0.7;       // share of the extrapolation that is applied

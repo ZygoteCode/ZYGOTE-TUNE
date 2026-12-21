@@ -1,0 +1,243 @@
+// Formants in Live (0.5.0): the resampling engine is followed by a zero-latency envelope filter.
+#include "DSP/ZviaProcessor.h"
+#include "Support/AllocationCounter.h"
+#include "Support/TestSignals.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <vector>
+
+using namespace zygote::tune;
+using namespace zygote::test;
+
+namespace
+{
+constexpr double kFs = 48000.0;
+
+/** A known vowel envelope (four resonances and a tilt). */
+double envelopeAt (double f)
+{
+    auto res = [] (double x, double fc, double bw) { return 1.0 / std::sqrt (1.0 + std::pow ((x - fc) / (0.5 * bw), 2.0)); };
+    return (0.03 + res (f, 650.0, 220.0) + 0.8 * res (f, 1150.0, 260.0) + 0.5 * res (f, 2500.0, 350.0) + 0.3 * res (f, 3500.0, 450.0))
+           * std::pow (std::max (f, 50.0) / 196.0, -0.5);
+}
+
+std::vector<float> voice (double seconds, double f0, double envelopeRatio = 1.0)
+{
+    std::vector<double> amps;
+    for (int h = 1; h * f0 < 8000.0; ++h)
+        amps.push_back (envelopeAt (h * f0 / envelopeRatio));
+    return harmonicTone (kFs, seconds, [f0] (double) { return f0; }, amps, 0.08);
+}
+
+struct Rendered
+{
+    std::vector<float> out;
+    int latency = 0;
+    std::size_t allocations = 0;
+};
+
+Rendered renderLive (std::vector<float> x, const ZviaParameters& p, bool formants = true)
+{
+    auto z = std::make_unique<ZviaProcessor>();
+    ZviaConfiguration cfg { QualityMode::Live, 65.0, 1100.0 };
+    cfg.liveFormants.enabled = formants;
+    z->setParameters (p);
+    z->prepare (kFs, 512, 1, cfg);
+    Rendered r;
+    {
+        ScopedAllocationCounter counter;
+        for (std::size_t pos = 0; pos < x.size(); pos += 512)
+        {
+            float* ch[1] { x.data() + pos };
+            z->process (ch, 1, (int) std::min<std::size_t> (512, x.size() - pos));
+        }
+        r.allocations = counter.allocations();
+    }
+    r.latency = z->getLatencySamples();
+    r.out = std::move (x);
+    return r;
+}
+
+ZviaParameters neutral()
+{
+    ZviaParameters p;
+    p.correction.strength = 0.0;
+    return p;
+}
+
+/** Amplitude (dB) of the component at f over 0.5 s of steady signal from t0 (Hann-windowed DFT bin). */
+double levelAt (const std::vector<float>& y, double f, double t0)
+{
+    const int n = (int) (0.5 * kFs);
+    double re = 0.0, im = 0.0, sum = 0.0;
+    for (int i = 0; i < n; ++i)
+    {
+        const double w = 0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / n), a = kTwoPi * f * i / kFs;
+        const double v = w * y[(std::size_t) (t0 * kFs) + (std::size_t) i];
+        re += v * std::cos (a);
+        im -= v * std::sin (a);
+        sum += w;
+    }
+    return 20.0 * std::log10 (2.0 * std::sqrt (re * re + im * im) / sum + 1.0e-12);
+}
+
+/** RMS distance (dB, level removed) between the harmonics of y at f and an envelope moved by ratio. */
+double envelopeError (const std::vector<float>& y, double f, double ratio, double t0 = 0.5)
+{
+    std::vector<double> d;
+    for (int k = 1; k * f < 5000.0; ++k)
+    {
+        double best = -300.0; // the pitch may be a cent off: the strongest of a few neighbouring frequencies
+        for (double c : { -3.0, -1.5, 0.0, 1.5, 3.0 })
+            best = std::max (best, levelAt (y, k * f * std::exp2 (c / 1200.0), t0));
+        d.push_back (best - 20.0 * std::log10 (envelopeAt (k * f / ratio)));
+    }
+    double mean = 0.0, e = 0.0;
+    for (double v : d)
+        mean += v / (double) d.size();
+    for (double v : d)
+        e += (v - mean) * (v - mean) / (double) d.size();
+    return std::sqrt (e);
+}
+
+double medianPitch (const std::vector<float>& x)
+{
+    PitchAnalyzer a;
+    PitchAnalyzerSettings s;
+    s.minHz = 65.0;
+    s.maxHz = 1200.0;
+    s.lookaheadFrames = 4;
+    a.prepare (kFs, s);
+    std::vector<double> f;
+    PitchFrame fr;
+    for (float v : x)
+    {
+        a.pushSample (v);
+        while (a.popFrame (fr))
+            if (fr.voiced && (double) fr.centreSample > 0.4 * kFs)
+                f.push_back (fr.f0Hz);
+    }
+    if (f.empty())
+        return 0.0;
+    std::nth_element (f.begin(), f.begin() + (long) f.size() / 2, f.end());
+    return f[f.size() / 2];
+}
+} // namespace
+
+TEST_CASE ("Live keeps the formants when the pitch moves, without latency", "[live][formant]")
+{
+    for (double f0 : { 110.0, 196.0, 330.0 })
+    {
+        const auto x = voice (1.2, f0);
+        for (double cents : { -500.0, -200.0, 200.0, 500.0 })
+        {
+            auto p = neutral();
+            p.correction.transposeCents = cents;
+            const auto on = renderLive (x, p), off = renderLive (x, p, false);
+            const double fOut = f0 * centsToRatio (cents);
+            const double kept = envelopeError (on.out, fOut, 1.0), before = envelopeError (off.out, fOut, 1.0);
+            const double pitch = medianPitch (on.out);
+            INFO (f0 << " Hz, " << cents << " cents: " << kept << " dB from the envelope of the voice (" << before
+                     << " dB when it follows the pitch), pitch error " << centsBetween (pitch, fOut) << " cents");
+            CHECK (kept < 2.0);
+            CHECK (kept < 0.55 * before);
+            CHECK (std::abs (centsBetween (pitch, fOut)) < 3.0);
+            CHECK (on.latency == off.latency);
+            CHECK (on.allocations == 0);
+        }
+    }
+}
+
+TEST_CASE ("Live follows the formant controls: Preserve, Formant, Contrast and Freeze", "[live][formant]")
+{
+    const double f0 = 196.0;
+    const auto x = voice (1.4, f0);
+
+    // Preserve 0 %: the formants follow the pitch, exactly as the engine makes them.
+    auto p = neutral();
+    p.correction.transposeCents = 300.0;
+    p.correction.formantPreserve = 0.0;
+    CHECK (renderLive (x, p).out == renderLive (x, p, false).out);
+
+    // Formant shift alone: the envelope moves, the pitch does not.
+    for (double cents : { -300.0, 300.0 })
+    {
+        p = neutral();
+        p.correction.formantShiftCents = cents;
+        const auto y = renderLive (x, p).out;
+        const double moved = envelopeError (y, f0, centsToRatio (cents)), still = envelopeError (y, f0, 1.0);
+        INFO ("formant " << cents << " cents: " << moved << " dB from the moved envelope, " << still << " dB from the original one, pitch "
+                         << centsBetween (medianPitch (y), f0) << " cents");
+        CHECK (moved < 2.0);
+        CHECK (moved < 0.55 * still);
+        CHECK (std::abs (centsBetween (medianPitch (y), f0)) < 1.0);
+    }
+
+    // Contrast: more or less spread around the spectral tilt.
+    auto spread = [&] (double contrast) {
+        p = neutral();
+        p.formantContrast = contrast;
+        const auto y = renderLive (x, p).out;
+        std::vector<double> d;
+        double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0, e = 0.0;
+        for (int k = 1; k * f0 < 5000.0; ++k)
+        {
+            const double lx = std::log2 (k * f0), ly = levelAt (y, k * f0, 0.6);
+            d.push_back (ly);
+            sx += lx;
+            sy += ly;
+            sxx += lx * lx;
+            sxy += lx * ly;
+        }
+        const double n = (double) d.size(), slope = (n * sxy - sx * sy) / (n * sxx - sx * sx), icept = (sy - slope * sx) / n;
+        for (int k = 1; k <= (int) d.size(); ++k)
+            e += std::pow (d[(std::size_t) k - 1] - icept - slope * std::log2 (k * f0), 2.0) / n;
+        return std::sqrt (e);
+    };
+    const double flat = spread (-1.0), asSung = spread (0.0), sharp = spread (1.0);
+    INFO ("spread around the tilt: contrast -100 % " << flat << " dB, 0 % " << asSung << " dB, +100 % " << sharp << " dB");
+    CHECK (flat < 0.5 * asSung);
+    CHECK (sharp > 1.5 * asSung);
+
+    // Freeze: a second vowel comes out with the formants of the first one.
+    auto two = voice (0.6, f0);
+    const auto second = voice (1.0, f0, 1.3);
+    two.insert (two.end(), second.begin(), second.end());
+    p = neutral();
+    p.formantFreeze = true;
+    const auto y = renderLive (two, p).out;
+    const double first = envelopeError (y, f0, 1.0, 0.95), sung = envelopeError (y, f0, 1.3, 0.95);
+    INFO ("frozen: " << first << " dB from the first vowel, " << sung << " dB from the one being sung");
+    CHECK (first < 2.0);
+    CHECK (first < 0.55 * sung);
+}
+
+TEST_CASE ("The Live formant filter leaves tones without harmonics and small corrections alone", "[live][formant][transparency]")
+{
+    // A whistle has no formants: only the pitch moves, at the same level as without the filter.
+    std::vector<float> tone ((std::size_t) (1.2 * kFs));
+    for (double hz : { 400.0, 880.0 })
+        for (double cents : { -300.0, 300.0 })
+        {
+            for (std::size_t i = 0; i < tone.size(); ++i)
+                tone[i] = (float) (0.25 * std::sin (kTwoPi * hz * (double) i / kFs));
+            auto p = neutral();
+            p.correction.transposeCents = cents;
+            const auto on = renderLive (tone, p).out, off = renderLive (tone, p, false).out;
+            double worst = 0.0;
+            for (std::size_t i = 0; i < on.size(); ++i)
+                worst = std::max (worst, std::abs ((double) on[i] - (double) off[i]));
+            INFO (hz << " Hz, " << cents << " cents: largest difference " << worst);
+            CHECK (worst < 1.0e-5);
+        }
+
+    // A correction of 30 cents stays a pure delay line.
+    const auto x = voice (1.0, 220.0 * centsToRatio (30.0));
+    ZviaParameters p;
+    p.correction.retuneMs = 0.0;
+    CHECK (renderLive (x, p).out == renderLive (x, p, false).out);
+}

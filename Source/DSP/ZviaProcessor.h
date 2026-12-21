@@ -69,6 +69,7 @@ struct ZviaConfiguration
     ResynthesisEngine engine = ResynthesisEngine::Auto;
     bool liveTracking = true;    // Live: correct the pitch being played (short window and prediction); off = 0.4.1
     LiveTracking live;           // its constants (research)
+    LiveFormants liveFormants;   // Live: formant position, contrast and freeze (its constants: research)
 };
 
 /** Snapshot for the user interface, published by the audio thread through a triple buffer. */
