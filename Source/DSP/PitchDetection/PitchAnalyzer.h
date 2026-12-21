@@ -70,7 +70,8 @@ struct LiveTracking
     double periods = 1.0;       // comparison window in periods ...
     double minSeconds = 0.002;  // ... and at least this long
     int slopeFrames = 3;        // frames of the slope regression
-    double damping = 0.7;       // share of the extrapolation that is applied
+    double damping = 1.0;       // share of the extrapolation that is applied ...
+    double maxLeadCents = 12.0; // ... and its limit: where the pitch jumps, a prediction runs past the note
 };
 
 struct PitchAnalyzerSettings
@@ -221,6 +222,7 @@ private:
     static constexpr int kNowHistory = 12;
     std::array<double, kNowHistory> nowCents {}, nowAge {}; // cents, and how far before its frame each was centred (s)
     int nowCount = 0;
+    std::vector<double> nowBuffer; // the newest samples, newest first
     double frameZcr = 0.0;
 
     std::array<Frame, kMaxLookahead + 1> trellis {};

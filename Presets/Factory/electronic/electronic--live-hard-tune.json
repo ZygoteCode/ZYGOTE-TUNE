@@ -6,7 +6,7 @@
   "description": "The hard-tune effect at about 3 ms latency for stage and for recording with the effect on.",
   "intendedSource": "Live hard-tune performances and tracking sessions where the artist hears the effect.",
   "intendedResult": "Instant, stepped pitch with no perceptible delay.",
-  "limitations": "Live quality: formants follow pitch on large shifts; no lookahead, so no anticipation, release preservation or short-note detection. Microphone bleed can trigger wrong notes: keep the microphone close.",
+  "limitations": "Live quality: no lookahead, so no anticipation, release preservation or short-note detection. Microphone bleed can trigger wrong notes: keep the microphone close.",
   "keyRequirement": "Set Key and Scale for each song before the show (chromatic works)",
   "author": "ZygoteCode",
   "version": "1.0.0",

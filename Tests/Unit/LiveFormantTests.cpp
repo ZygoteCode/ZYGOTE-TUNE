@@ -25,12 +25,12 @@ double envelopeAt (double f)
            * std::pow (std::max (f, 50.0) / 196.0, -0.5);
 }
 
-std::vector<float> voice (double seconds, double f0, double envelopeRatio = 1.0)
+std::vector<float> voice (double seconds, double f0, double envelopeRatio = 1.0, double fs = kFs)
 {
     std::vector<double> amps;
     for (int h = 1; h * f0 < 8000.0; ++h)
         amps.push_back (envelopeAt (h * f0 / envelopeRatio));
-    return harmonicTone (kFs, seconds, [f0] (double) { return f0; }, amps, 0.08);
+    return harmonicTone (fs, seconds, [f0] (double) { return f0; }, amps, 0.08);
 }
 
 struct Rendered
@@ -40,13 +40,13 @@ struct Rendered
     std::size_t allocations = 0;
 };
 
-Rendered renderLive (std::vector<float> x, const ZviaParameters& p, bool formants = true)
+Rendered renderLive (std::vector<float> x, const ZviaParameters& p, bool formants = true, double fs = kFs)
 {
     auto z = std::make_unique<ZviaProcessor>();
     ZviaConfiguration cfg { QualityMode::Live, 65.0, 1100.0 };
     cfg.liveFormants.enabled = formants;
     z->setParameters (p);
-    z->prepare (kFs, 512, 1, cfg);
+    z->prepare (fs, 512, 1, cfg);
     Rendered r;
     {
         ScopedAllocationCounter counter;
@@ -70,14 +70,14 @@ ZviaParameters neutral()
 }
 
 /** Amplitude (dB) of the component at f over 0.5 s of steady signal from t0 (Hann-windowed DFT bin). */
-double levelAt (const std::vector<float>& y, double f, double t0)
+double levelAt (const std::vector<float>& y, double f, double t0, double fs = kFs)
 {
-    const int n = (int) (0.5 * kFs);
+    const int n = (int) (0.5 * fs);
     double re = 0.0, im = 0.0, sum = 0.0;
     for (int i = 0; i < n; ++i)
     {
-        const double w = 0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / n), a = kTwoPi * f * i / kFs;
-        const double v = w * y[(std::size_t) (t0 * kFs) + (std::size_t) i];
+        const double w = 0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / n), a = kTwoPi * f * i / fs;
+        const double v = w * y[(std::size_t) (t0 * fs) + (std::size_t) i];
         re += v * std::cos (a);
         im -= v * std::sin (a);
         sum += w;
@@ -86,14 +86,14 @@ double levelAt (const std::vector<float>& y, double f, double t0)
 }
 
 /** RMS distance (dB, level removed) between the harmonics of y at f and an envelope moved by ratio. */
-double envelopeError (const std::vector<float>& y, double f, double ratio, double t0 = 0.5)
+double envelopeError (const std::vector<float>& y, double f, double ratio, double t0 = 0.5, double fs = kFs)
 {
     std::vector<double> d;
     for (int k = 1; k * f < 5000.0; ++k)
     {
         double best = -300.0; // the pitch may be a cent off: the strongest of a few neighbouring frequencies
         for (double c : { -3.0, -1.5, 0.0, 1.5, 3.0 })
-            best = std::max (best, levelAt (y, k * f * std::exp2 (c / 1200.0), t0));
+            best = std::max (best, levelAt (y, k * f * std::exp2 (c / 1200.0), t0, fs));
         d.push_back (best - 20.0 * std::log10 (envelopeAt (k * f / ratio)));
     }
     double mean = 0.0, e = 0.0;
@@ -158,6 +158,23 @@ TEST_CASE ("Live keeps the formants when the pitch moves, without latency", "[li
             CHECK (on.allocations == 0);
         }
     }
+}
+
+TEST_CASE ("Live keeps the formants at every sample rate", "[live][formant][rates]")
+{
+    for (double fs : { 44100.0, 88200.0, 96000.0, 192000.0 })
+        for (double cents : { -300.0, 300.0 })
+        {
+            const double f0 = 147.0;
+            const auto x = voice (1.05, f0, 1.0, fs);
+            auto p = neutral();
+            p.correction.transposeCents = cents;
+            const double kept = envelopeError (renderLive (x, p, true, fs).out, f0 * centsToRatio (cents), 1.0, 0.5, fs);
+            const double before = envelopeError (renderLive (x, p, false, fs).out, f0 * centsToRatio (cents), 1.0, 0.5, fs);
+            INFO (fs << " Hz, " << cents << " cents: " << kept << " dB from the envelope of the voice, " << before << " dB when it follows the pitch");
+            CHECK (kept < 1.6);
+            CHECK (kept < 0.6 * before);
+        }
 }
 
 TEST_CASE ("Live follows the formant controls: Preserve, Formant, Contrast and Freeze", "[live][formant]")

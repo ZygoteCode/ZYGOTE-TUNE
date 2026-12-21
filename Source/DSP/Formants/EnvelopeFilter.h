@@ -14,7 +14,7 @@ namespace zygote::tune
 struct LiveFormants
 {
     bool enabled = true;           // off = up to 0.4.1: the formants follow the pitch
-    int hop = 256;                 // samples between two filter designs
+    int hop = 256;                 // samples between two filter designs at 44.1 / 48 kHz (scaled with the rate)
     double smoothSeconds = 0.008;  // time constant of the log envelope
     double dipDb = 12.0;           // a harmonic counts at most this far below the mean of its neighbours
     double fromCents = 40.0;       // pitch shift below which the formants are left where the engine puts them ...
@@ -40,13 +40,13 @@ struct LiveFormants
     log frequency over 150 Hz - 6 kHz (formant peaks sharpened or flattened, overall tilt kept).
     Gain ln G = T' - E_out, tapered to 0 below 80 Hz and above 7.5 kHz, energy-neutral over
     300 Hz - 4 kHz, limited to -24 / +18 dB; minimum-phase FIR (folded real cepstrum, 512-point
-    grid, 256 taps); coefficients interpolated towards each new design sample by sample. Off:
+    grid, 256 taps, twice as many above 100 kHz); coefficients interpolated towards each new design sample by sample. Off:
     bit-exact pass-through. Real time: no allocation after prepare(). */
 class EnvelopeFilter
 {
 public:
-    static constexpr int kTaps = 256;
-    static constexpr int kGrid = 512;
+    static constexpr int kMaxTaps = 512;  // 256 up to 100 kHz, 512 above
+    static constexpr int kMaxGrid = 1024; // twice the taps
     static constexpr int kHop = 256;
     static constexpr int kMaxChannels = 2;
 
@@ -101,7 +101,7 @@ private:
     void design (double beta, double engineBeta, bool voiced, bool wanted, double f0Hz) noexcept;
     bool lpcEnvelope() noexcept;                  // fills logEnv; false: not enough input or silence
     bool harmonicEnvelope (double f0Hz) noexcept; // same, and sets envWeight
-    [[nodiscard]] double warped (const std::array<double, kGrid / 2 + 1>& env, int k, double beta) const noexcept;
+    [[nodiscard]] double warped (const std::array<double, kMaxGrid / 2 + 1>& env, int k, double beta) const noexcept;
 
     double fs = 48000.0;
     int channels = 1, latency = 0;
@@ -117,8 +117,8 @@ private:
     std::array<double, kWindow> hann {};
     int envBins = 0;                        // grid bins below 0.45 of the LPC rate ...
     std::vector<double> cosTable, sinTable; // ... and their cos / sin (w i), i = 0..kOrder
-    std::array<double, kGrid / 2 + 1> logEnv {}, logFrozen {}, logGain {};
-    std::array<double, kGrid / 2 + 1> gridOctave {}, contrastBand {}, gainBand {}; // log2 f and the two frequency tapers
+    std::array<double, kMaxGrid / 2 + 1> logEnv {}, logFrozen {}, logGain {};
+    std::array<double, kMaxGrid / 2 + 1> gridOctave {}, contrastBand {}, gainBand {}; // log2 f and the two frequency tapers
     bool frozenValid = false;
     int voicedUpdates = 0;
 
@@ -138,13 +138,15 @@ private:
 
     Fft fft;
     std::vector<std::complex<double>> work;
-    std::array<double, kTaps> hCurrent {}, hTarget {}, hDelta {};
+    std::array<double, kMaxTaps> hCurrent {}, hTarget {}, hDelta {};
+    int taps = 256, grid = 512;
     int hop = kHop;             // samples between two designs
+    int settleUpdates = 6;      // voiced designs before Freeze captures the envelope (~32 ms)
     int interpStep = 0;         // 0..hop samples of the coefficient interpolation
     bool identity = true;       // current filter is the unit impulse
     bool toIdentity = false;    // the current design fades to it
     int hopCounter = 0;
-    std::array<std::array<double, 2 * kTaps>, kMaxChannels> history {}; // newest first, written twice
+    std::array<std::array<double, 2 * kMaxTaps>, kMaxChannels> history {}; // newest first, written twice
     std::array<Svf, kMaxChannels> subsonic; // below 20 Hz: passes unfiltered
     std::array<double, kMaxChannels> low {};
     int historyPos = 0;

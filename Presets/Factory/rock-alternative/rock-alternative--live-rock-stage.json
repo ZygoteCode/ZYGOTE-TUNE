@@ -6,7 +6,7 @@
   "description": "Low-latency, bleed-tolerant tuning for loud rock stages.",
   "intendedSource": "Live rock and pop-rock vocals with loud amps and drums near the microphone.",
   "intendedResult": "About 3 ms of latency; sung notes are tightened while bleed and screams are ignored.",
-  "limitations": "Live quality: formants follow pitch on large shifts; no lookahead, so no anticipation, release preservation or short-note detection. The 90-600 Hz search range resists bleed but misses notes above D5; loud bleed still lowers reliability.",
+  "limitations": "Live quality: no lookahead, so no anticipation, release preservation or short-note detection. The 90-600 Hz search range resists bleed but misses notes above D5; loud bleed still lowers reliability.",
   "keyRequirement": "Any key (chromatic); set Key and Scale for each song",
   "author": "ZygoteCode",
   "version": "1.0.0",

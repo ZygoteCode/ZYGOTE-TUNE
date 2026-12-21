@@ -102,3 +102,25 @@ Registro cronologico delle decisioni tecniche, dei risultati misurati e dei prob
   meno in Live sul parlato.
 - Il PC si è spento durante la ricerca: file e dump integri, la ricerca è ripartita dallo stesso punto.
 
+## 2026-12-21 — 0.5.0: Live preciso, formanti in Live, errori d'ottava verso il basso
+
+- Richiesta: tre lavori per la release, sempre senza peggiorare nulla. Prima di toccare il motore è stato scritto un
+  banco di prova che misura l'**uscita audio** su canto reale con un analizzatore fisso (quello della 0.4.1):
+  `run_real_output_benchmark.py`. Ha trovato subito un difetto vecchio: il Live non era trasparente sopra ~600 Hz.
+- **Live**: la correzione arrivava 15–20 ms in ritardo sull'audio. La decisione resta com'è; una seconda misura su un
+  periodo dei campioni più recenti, con previsione, dà l'altezza dell'audio in uscita. Provate finestre da 0.6 a 2
+  periodi, pendenze su 3–8 frame, smorzamenti 0–1: finestra corta, 3 frame e previsione intera ma limitata a 12 cent (senza limite, dopo un salto il correttore agganciava a volte il semitono sbagliato). La finestra di 0.9 periodi faceva
+  ondeggiare la stima (rumore tra le armoniche −92 dB); con periodi interi e ultimo campione pesato è −135 dB.
+- **Formanti in Live**: la prima versione con LPC lasciava i formanti a 190–210 cent dal posto giusto su voci reali,
+  perché l'inviluppo LPC segue le armoniche; la vocale sintetica a 130 Hz non lo mostrava. L'inviluppo disegnato sulle armoniche
+  ha risolto; l'analisi sincrona al periodo ha tolto il rumore residuo. Provate senza effetto apprezzabile: progetto ogni
+  64–256 campioni, lisciamento 8–24 ms, finestra di 3 periodi, limite di banda 3–6 kHz.
+- **Ottave verso il basso**: l'indizio spettrale di un singolo frame non basta, ma dopo un salto d'ottava la finestra
+  lunga vede ancora l'altezza giusta nel 97 % degli errori. La prima regola toglieva il 75 % degli errori sul canto e
+  andava bene sull'ottavo di PTDB-TUG usato per la taratura; su file mai visti il parlato perdeva 23 frame. Il dump completo
+  dei 4718 file ha mostrato perché: una voce molto creaky, con raddoppi veri. Con la forza del raddoppio e con la
+  condizione "la voce tiene le note" si perde un po' sul canto (63 % invece di 75 %) e il parlato migliora ovunque.
+- Difetti trovati dal benchmark di qualità prima della release: coda lenta dopo un silenzio improvviso, consonanti più
+  forti di 2 dB trasponendo, clic quando il filtro serviva di nuovo durante la dissolvenza. Tutti corretti, con test.
+- Metodo: simulazione esatta sui dump (0 frame di differenza dal motore), griglie sotto il minuto, test in 5 parti in
+  parallelo.

@@ -22,7 +22,8 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   normalised cross-correlation and harmonic-minus-interharmonic spectral evidence) votes on a set of
   candidates with explicit octave checks and continuity costs, decoded causally or with a fixed-lag
   Viterbi. Voicing uses its context: voiced consonants and note edges keep their voicing, breath and
-  room noise do not gain any, and an octave-up reading is moved to the voice's octave. Every frame
+  room noise do not gain any. Octave slips are put back in the voice's octave in both directions, also
+  when the voice really doubles its period for a moment (creak, rough onsets, note tails). Every frame
   carries a voicing probability, a confidence that gates the correction and a **phonation estimate**
   (modal, breathy, head voice, vocal fry). Notes outside the voice range and chords are recognised and
   **left alone** instead of being "corrected" into artefacts.
@@ -43,10 +44,14 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   and consonants stay untouched). **Auto** runs PSOLA and the vocoder side by side and crossfades
   frame by frame by the reliability of the analysis.
 - **Honest latency.** Four quality modes, each with a fixed latency reported to the host.
+- **Live corrects what you are hearing.** Once a note is known, *Live* measures its pitch on the newest
+  period of the voice and predicts it to the sample being played, instead of applying the correction of
+  15–20 ms earlier; the formants stay where they are. Same latency as before, about 3 ms.
 - **Formant processing.** Formant shift and preservation in every engine, plus Formant Contrast
   (flatten or sharpen the formant peaks around the envelope's spectral tilt) and Formant Freeze (keep
   one vowel's timbre while the melody moves) in every engine: natively in the phase vocoder, through
-  a latency-aligned envelope filter for the PSOLA and HNM engines.
+  a latency-aligned envelope filter for the PSOLA and HNM engines, and through a zero-latency filter
+  drawn on the harmonics of the voice in Live.
 - **Chords and choirs.** A multi-pitch analysis recognises chords (intervals, triads, seventh chords,
   chords of several voices or of pure tones) and leaves them uncorrected; unison choirs and
   double-tracked vocals are recognised as an ensemble and corrected with the spectral engine, which
@@ -106,7 +111,7 @@ done, so **no superiority over any product is claimed**.
 
 Auto and Spectral need at least one STFT window (42.7 ms), which the Standard/High/Ultra budgets
 already cover with the Wide range; HNM adds about 10 ms. *Live* always uses a low-latency
-pitch-synchronous engine for tracking (formants follow the pitch there). Every value includes the
+pitch-synchronous engine for tracking. Every value includes the
 fixed 31-sample output stage of the true-peak limiter (0.65 ms at 48 kHz), present also with the
 limiter off so that toggling it never shifts the timing.
 
@@ -171,13 +176,13 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 
 ## Status and known limitations
 
-Version 0.4.1 is validated on synthetic signals and public datasets
+Version 0.5.0 is validated on synthetic signals and public datasets
 only: listening tests, automated DAW tests and pluginval runs are still to be done. The engine
 corrects one voice; chords are detected and left uncorrected, unison choirs are corrected as an
 ensemble, but a detuned choir singing a chord is recognised on part of its frames only. In Live
-quality a delay between the stereo
-channels scales with the pitch shift (inherent to its resampling), and Formant Contrast and Freeze
-are not available. No ARA2, no macOS build.
+quality a delay between the stereo channels scales with the pitch shift (inherent to its
+resampling), and the first correction of a note arrives with the analysis delay (about one period of
+the lowest note of the voice range). No ARA2, no macOS build.
 
 ## Sister project
 

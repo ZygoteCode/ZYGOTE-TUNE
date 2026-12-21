@@ -314,6 +314,10 @@ minima della 8.3 lo riporta dove chiede il rapporto formantico `β`, senza laten
 - **Intonazione.** Un filtro che cambia ruota la fase di ogni armonica: `Δφ_h` in un hop `T` sposta la sua frequenza di
   `Δφ_h/(2π h f T)`. La media pesata con `a_h² h²` (il peso con cui le armoniche fissano il periodo della forma d'onda)
   è lo scarto d'altezza che il filtro introdurrebbe: il rapporto di lettura viene moltiplicato per il suo inverso.
+- **Livello e continua.** Ogni progetto conserva da sé la potenza delle armoniche (`Σ a_h² G²(h f) = Σ a_h²`, entro
+  ±8.7 dB), così il pareggio lento della sezione 9 resta a 1 e una consonante subito dopo una nota trasposta esce al suo
+  livello. Sotto 20 Hz (SVF passa-basso, Butterworth) il segnale non è filtrato né scalato: il FIR lì non ha un guadagno
+  esatto.
 - Progetto ogni 256 campioni, coefficienti interpolati campione per campione, dissolvenza verso l'identità in un hop.
 
 Misurato su canto reale trasposto di ±300 cent (vocadito): formanti a 300 cent dal posto giusto → **entro 20**
@@ -328,6 +332,7 @@ vocale sintetizzata all'altezza trasposta ne mostra 0.6).
 - DC sul percorso audio: per canale `ĉ[n] = LP₄(x[n])` (due SVF TPT in cascata, 3 Hz, Q 0.5412 e 1.3066);
   i motori ricevono solo `x − ĉ`; `ĉ` ritardato di `L` campioni viene risommato al ramo dry e al ramo wet.
   Un offset non viene quindi modulato dalle finestre (niente ronzio verso il basso) e dry/bypass restano esatti.
+  In Live la stima non serve (una linea di ritardo lascia passare la continua) e dalla 0.5.0 non è usata.
 - Livello: energie esponenziali (τ = 200 ms, solo nei frame voiced) `E_d` del dry AC e `E_w` del wet AC,
   `g* = clamp(√((E_d+ε)/(E_w+ε)), 0.708, 1.413)`, `g` lisciato con τ = 50 ms e applicato al wet AC.
 
@@ -439,8 +444,10 @@ campioni più recenti:
 - funzione differenza normalizzata `d(τ) = 1 − 2Σx_j x_{j+τ}/Σ(x_j² + x_{j+τ}²)` entro ±2.5 semitoni dalla decisione,
   costo di continuità 0.0004 per cent, minimo parabolico; la stima descrive l'istante `(W − 1 + τ)/2` prima del
   campione più recente;
-- pendenza ai minimi quadrati sugli ultimi 3 frame (limitata a ±8000 cent/s) e previsione
-  `c + 0.7·pendenza·(età − bersaglio)`, dove il bersaglio è il ritardo attuale della testina meno mezzo hop;
+- pendenza ai minimi quadrati sugli ultimi 3 frame e previsione `c + pendenza·(età − bersaglio)`, dove il bersaglio è
+  il ritardo attuale della testina meno mezzo hop. La parte prevista è limitata a ±12 cent: basta a vibrato e glissati,
+  mentre su un salto di nota una previsione libera supera l'arrivo di decine di cent per 1–2 frame, proprio dove il
+  correttore sceglie il bersaglio;
 - la previsione sostituisce la decisione in proporzione alla periodicità della finestra corta
   (`smoothstep(1 − d, 0.5, 0.8)`); un salto oltre 150 cent azzera la storia.
 

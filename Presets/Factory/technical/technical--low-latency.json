@@ -6,7 +6,7 @@
   "description": "The Live mode: about 3 ms of latency for monitoring through the plug-in while recording.",
   "intendedSource": "Tracking sessions and live performance where the singer hears the processed voice.",
   "intendedResult": "Real-time, natural correction without perceptible delay.",
-  "limitations": "Live quality: formants follow pitch on large shifts; no lookahead, so no anticipation, release preservation or short-note detection. A narrower Voice range lowers the latency further.",
+  "limitations": "Live quality: no lookahead, so no anticipation, release preservation or short-note detection. A narrower Voice range lowers the latency further.",
   "keyRequirement": "Any key (chromatic); set Key and Scale for in-key correction",
   "author": "ZygoteCode",
   "version": "1.0.0",

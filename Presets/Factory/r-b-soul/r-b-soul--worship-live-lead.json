@@ -6,7 +6,7 @@
   "description": "Supportive, natural low-latency correction for leading worship and gospel live.",
   "intendedSource": "Worship leaders and gospel soloists on stage or through church sound systems.",
   "intendedResult": "About 3 ms of latency; off notes are guided in while vibrato and runs stay natural.",
-  "limitations": "Live quality: formants follow pitch on large shifts; no lookahead, so no anticipation, release preservation or short-note detection. Choir and band bleed into the microphone can confuse tracking.",
+  "limitations": "Live quality: no lookahead, so no anticipation, release preservation or short-note detection. Choir and band bleed into the microphone can confuse tracking.",
   "keyRequirement": "Any key (chromatic); set Key and Scale for each song",
   "author": "ZygoteCode",
   "version": "1.0.0",

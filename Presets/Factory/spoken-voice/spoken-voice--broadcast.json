@@ -6,7 +6,7 @@
   "description": "Real-time speech smoothing at about 3 ms latency for on-air use.",
   "intendedSource": "Radio presenters, live streams and broadcast microphones.",
   "intendedResult": "A steadier on-air voice with no perceptible delay.",
-  "limitations": "Live quality: formants follow pitch on large shifts; no lookahead, so no anticipation, release preservation or short-note detection. Without lookahead the smoothing can slightly flatten very fast inflections.",
+  "limitations": "Live quality: no lookahead, so no anticipation, release preservation or short-note detection. Without lookahead the smoothing can slightly flatten very fast inflections.",
   "keyRequirement": "None: speech is not tuned to notes",
   "author": "ZygoteCode",
   "version": "1.0.0",

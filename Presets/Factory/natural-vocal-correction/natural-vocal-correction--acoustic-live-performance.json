@@ -6,7 +6,7 @@
   "description": "Natural, low-latency correction for singing on stage or while recording.",
   "intendedSource": "Live acoustic sets, worship and singer-songwriter performances; monitoring while tracking.",
   "intendedResult": "About 3 ms of latency with gentle, unobtrusive correction of off notes.",
-  "limitations": "Live quality: formants follow pitch on large shifts; no lookahead, so no anticipation, release preservation or short-note detection. Instrument bleed into the vocal microphone can confuse tracking.",
+  "limitations": "Live quality: no lookahead, so no anticipation, release preservation or short-note detection. Instrument bleed into the vocal microphone can confuse tracking.",
   "keyRequirement": "Any key (chromatic); set Key and Scale before the show for in-key correction",
   "author": "ZygoteCode",
   "version": "1.0.0",

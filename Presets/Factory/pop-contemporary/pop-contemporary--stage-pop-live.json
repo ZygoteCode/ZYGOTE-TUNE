@@ -6,7 +6,7 @@
   "description": "Tight, polished pop tuning at about 3 ms latency for stage and in-ear monitoring.",
   "intendedSource": "Live pop shows and tracking sessions where the singer hears the tuned voice.",
   "intendedResult": "Consistent, radio-like pitch with no audible delay.",
-  "limitations": "Live quality: formants follow pitch on large shifts; no lookahead, so no anticipation, release preservation or short-note detection. Stage bleed can cause glitches: keep the microphone close.",
+  "limitations": "Live quality: no lookahead, so no anticipation, release preservation or short-note detection. Stage bleed can cause glitches: keep the microphone close.",
   "keyRequirement": "Any key (chromatic); set Key and Scale for each song for in-key snapping",
   "author": "ZygoteCode",
   "version": "1.0.0",

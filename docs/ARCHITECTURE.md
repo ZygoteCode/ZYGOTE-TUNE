@@ -24,7 +24,8 @@ l'analizzatore emette un frame deciso (con il proprio ritardo di decodifica) che
 frame pianificato nella `ShiftTrack` (shift in cent, rapporto formanti, wet). La risintesi legge le
 tracce per interpolazione temporale sull'asse dell'ingresso: il marker di sintesi `s` usa
 `ShiftTrack.at(s)`. La latenza costante `L` garantisce che i dati necessari esistano quando
-servono (nella modalità Live, senza lookahead, si usa il dato più recente).
+servono (nella modalità Live, senza lookahead, si usa il dato più recente; dalla 0.5.0 l'altezza è quella
+dell'audio che il motore sta per leggere, misurata su un periodo dei campioni più recenti e prevista).
 
 ## 3. Thread e contratto real-time
 
@@ -74,6 +75,7 @@ precedenti documentati in Melodyne, VariAudio e Waves Tune.
 |---|---|---|
 | Motore spettrale | `DSP/Resynthesis/SpectralShifter` | vocoder di fase a picchi bloccati, true envelope |
 | Motore HNM | `DSP/Resynthesis/HnmShifter` | armoniche + rumore, solo la differenza armonica è sintetizzata |
+| Filtro d'inviluppo | `DSP/Formants/EnvelopeFilter` | Contrast e Freeze per PSOLA e HNM (0.4.0); formanti, Contrast e Freeze in Live senza latenza (0.5.0) |
 | Ibrido, condizionamento, integrità | `DSP/ZviaProcessor` | scelta del motore, peso per frame, DC, livello |
 | Studio (motore) | `DSP/Studio/StudioPlan.h`, `StudioModel` | timeline, piano lock-free, modello, segmentazione |
 | Calibrazione | `DSP/Analysis/VoiceCalibration.h` | statistiche della voce dai frame del motore |

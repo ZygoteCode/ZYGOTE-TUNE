@@ -6,7 +6,7 @@
   "description": "Low-latency rap tuning for recording with the effect in the headphones.",
   "intendedSource": "Rap and melodic rap tracking sessions; live rap performances.",
   "intendedResult": "About 3 ms of latency with tight syllables the artist can perform against.",
-  "limitations": "Live quality: formants follow pitch on large shifts; no lookahead, so no anticipation, release preservation or short-note detection. Re-process with a mixing preset afterwards for the best quality.",
+  "limitations": "Live quality: no lookahead, so no anticipation, release preservation or short-note detection. Re-process with a mixing preset afterwards for the best quality.",
   "keyRequirement": "Set Key and Scale to the beat before recording (chromatic works)",
   "author": "ZygoteCode",
   "version": "1.0.0",

@@ -1,6 +1,7 @@
 // zygote_tune_perf - CPU cost of the ZVIA engine per quality mode (process() only, no I/O).
 //
-//   zygote_tune_perf [seconds] [repeats]   prints the real-time factor and the % of one core per mode
+//   zygote_tune_perf [seconds] [repeats]            prints the real-time factor and the % of one core per mode
+//   zygote_tune_perf [seconds] [repeats] transpose  the same with a transposition of +300 cents (formants at work)
 //
 // The cost is the thread CPU time (Windows) of the fastest of `repeats` runs, so other programs on a
 // loaded machine inflate it far less than wall-clock time (which is printed as well).
@@ -48,6 +49,7 @@ int main (int argc, char** argv)
 {
     const double seconds = argc > 1 ? std::atof (argv[1]) : 20.0;
     const int repeats = argc > 2 ? std::max (1, std::atoi (argv[2])) : 3;
+    const bool transposed = argc > 3 && std::string (argv[3]) == "transpose";
     const bool limiter = ! (argc > 3 && std::string (argv[3]) == "nolimiter"); // research: cost of the output stage
     if (argc > 3 && std::string (argv[3]) == "profile")
     {
@@ -126,6 +128,7 @@ int main (int argc, char** argv)
                 p.correction.humanize = 0.3;
                 p.correction.vibratoDepthCents = 10.0;
                 p.limiter = limiter;
+                p.correction.transposeCents = transposed ? 300.0 : 0.0;
                 z.setParameters (p);
                 z.prepare (fs, 512, 2, { q, 65.0, 1200.0 });
                 auto a = l, b = r;

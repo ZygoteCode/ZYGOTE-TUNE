@@ -173,18 +173,19 @@ int main (int argc, char** argv)
             config.liveFormants.fullCents = p[4];
             config.liveFormants.trim = p[5];
         }
-        else if (k == "--live") // research: off, or periods,minMs,slopeFrames,damping
+        else if (k == "--live") // research: off, or periods,minMs,slopeFrames,damping,maxLeadCents
         {
             config.liveTracking = v != "off";
             std::stringstream ss (v);
             std::string tok;
-            double p[4] { config.live.periods, config.live.minSeconds * 1000.0, (double) config.live.slopeFrames, config.live.damping };
-            for (int j = 0; config.liveTracking && j < 4 && std::getline (ss, tok, ','); ++j)
+            double p[5] { config.live.periods, config.live.minSeconds * 1000.0, (double) config.live.slopeFrames, config.live.damping, config.live.maxLeadCents };
+            for (int j = 0; config.liveTracking && j < 5 && std::getline (ss, tok, ','); ++j)
                 p[j] = std::atof (tok.c_str());
             config.live.periods = p[0];
             config.live.minSeconds = p[1] * 0.001;
             config.live.slopeFrames = (int) p[2];
             config.live.damping = p[3];
+            config.live.maxLeadCents = p[4];
         }
         else if (k == "--engine")
             config.engine = v == "voice" ? ResynthesisEngine::Voice : v == "spectral" ? ResynthesisEngine::Spectral

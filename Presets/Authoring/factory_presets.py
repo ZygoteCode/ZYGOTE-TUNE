@@ -16,8 +16,7 @@ Validation (any failure raises and nothing is written):
     - unknown parameter id, wrong type, out-of-range value, unknown choice name, duplicate name
       or file name, missing or non-ASCII text;
     - engine constraints: negative Retune (anticipation) only with High or Ultra quality and within
-      its lookahead (High 100 ms, Ultra 200 ms); no formant controls with Live quality (the Live
-      engine moves formants with pitch); Custom scales need at least one note;
+      its lookahead (High 100 ms, Ultra 200 ms); Custom scales need at least one note;
     - honesty: keyRequirement must mention Key / Custom / MIDI when the preset depends on them,
       Live and Ultra presets must state their latency trade-off in the limitations;
     - distinctness: two presets closer than MIN_DISTANCE in the weighted parameter distance below
@@ -202,12 +201,12 @@ MODES = {name: {**_mode_values(row), "quality": _MODE_QUALITY.get(name, "Standar
 # Engine facts used by the validation (ZviaProcessor::lookaheadFrames x 2.5 ms hop; LiveShifter).
 LOOKAHEAD_MS = {"Live": 0.0, "Standard": 20.0, "High": 100.0, "Ultra": 200.0}
 ANTICIPATION_QUALITIES = ("High", "Ultra")  # authoring policy: anticipation needs a real lookahead
-LIVE_ENGINE_KEEPS_FORMANTS = False          # the Live engine resamples: formants follow pitch
+LIVE_ENGINE_KEEPS_FORMANTS = True           # since 0.5.0: an envelope filter puts them back after resampling
 
 # ------------------------------------------------------------------------------------------------
 # Shared texts
 # ------------------------------------------------------------------------------------------------
-LIVE = ("Live quality: formants follow pitch on large shifts; no lookahead, so no anticipation, "
+LIVE = ("Live quality: no lookahead, so no anticipation, "
         "release preservation or short-note detection.")
 HIGH = "High quality adds about 155 ms of latency: for mixing, not for monitoring while recording."
 ULTRA = "Ultra quality adds about 255 ms of latency: for mixing and rendering only."

@@ -1,5 +1,7 @@
 #include "DSP/PitchDetection/PitchAnalyzer.h"
 
+#include "DSP/Core/Dot.h"
+
 #include <algorithm>
 
 namespace zygote::tune
@@ -54,6 +56,7 @@ void PitchAnalyzer::prepare (double sampleRate, const PitchAnalyzerSettings& s)
     const int ringSize = Fft::nextPowerOfTwo (std::max (corrLen, specLen) + 16);
     ring.assign ((std::size_t) ringSize, 0.0);
     ringMask = ringSize - 1;
+    nowBuffer.assign ((std::size_t) ringSize, 0.0);
 
     corrFft.prepare (Fft::nextPowerOfTwo (corrLen));
     specFft.prepare (2 * Fft::nextPowerOfTwo (specLen));
@@ -927,14 +930,13 @@ void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
     const double part = std::clamp (span - W, 0.0, 1.0);
     if (hi - lo < 3 || W < 8)
         return;
-    auto x = [this] (int back) { return ring[(std::size_t) ((ringWrite - 1 - back) & ringMask)]; };
-    double ea = 0.0, eb = 0.0;
-    for (int j = 0; j < W; ++j)
-    {
-        ea += x (j) * x (j);
-        eb += x (j + lo) * x (j + lo);
-    }
-    ea += part * x (W) * x (W);
+    // newest first, contiguous
+    const int need = std::min (W + hi + 1, (int) nowBuffer.size());
+    for (int j = 0; j < need; ++j)
+        nowBuffer[(std::size_t) j] = ring[(std::size_t) ((ringWrite - 1 - j) & ringMask)];
+    const double* x = nowBuffer.data();
+    double eb = dotProduct (x + lo, x + lo, W);
+    const double ea = dotProduct (x, x, W) + part * x[W] * x[W];
     // d(tau) = sum (x_j - x_{j+tau})^2 / sum (x_j^2 + x_{j+tau}^2): 0 for a periodic signal, 1 for noise
     std::array<double, 3> around {};
     double best = 1.0e9, bestD = 1.0;
@@ -943,12 +945,9 @@ void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
     bool wantNext = false;
     for (int tau = lo; tau <= hi; ++tau)
     {
-        double c = 0.0;
-        for (int j = 0; j < W; ++j)
-            c += x (j) * x (j + tau);
-        c += part * x (W) * x (W + tau);
-        const double d = 1.0 - 2.0 * c / (ea + eb + part * x (tau + W) * x (tau + W) + 1.0e-20);
-        eb += x (tau + W) * x (tau + W) - x (tau) * x (tau);
+        const double c = dotProduct (x, x + tau, W) + part * x[W] * x[W + tau];
+        const double d = 1.0 - 2.0 * c / (ea + eb + part * x[tau + W] * x[tau + W] + 1.0e-20);
+        eb += x[tau + W] * x[tau + W] - x[tau] * x[tau];
         if (wantNext)
         {
             around[2] = d;
@@ -1007,7 +1006,7 @@ void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
         const double det = n * stt - st * st;
         slope = det > 1.0e-12 ? std::clamp ((n * stc - st * sc) / det, -8000.0, 8000.0) : 0.0;
     }
-    out.nowHz = centsToHz (cents + L.damping * slope * (age - L.targetSeconds));
+    out.nowHz = centsToHz (cents + std::clamp (L.damping * slope * (age - L.targetSeconds), -L.maxLeadCents, L.maxLeadCents));
     out.nowQuality = clamp01 (1.0 - bestD);
 }
 
