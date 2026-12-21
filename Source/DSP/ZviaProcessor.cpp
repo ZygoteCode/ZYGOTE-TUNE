@@ -80,6 +80,8 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     a.maxHz = config.maxHz;
     a.lookaheadFrames = decodingLagFrames (config.quality);
     a.hopSeconds = kHopSeconds;
+    a.live = config.live;
+    a.live.enabled = config.quality == QualityMode::Live && config.liveTracking;
     analyzer.prepare (fs, a);
 
     const int hopIn = analyzer.getHopInputSamples();
@@ -306,19 +308,31 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             envFilter.pushInput (monoAc);
 
         // Analysis and planning (frame rate).
+        const bool tracking = useLive && config.liveTracking;
+        if (tracking) // the audio read during the next hop, on average
+            analyzer.setLiveTarget (live.currentDelay() / fs - 0.5 * hopSeconds);
         analyzer.pushSample (analysisHp.process (mono).hp);
         while (analyzer.popFrame (frame))
         {
-            f0Track.push ((double) frame.centreSample, { frame.voiced ? frame.f0Hz : 0.0, frame.voicing });
             NoteOverride edit;
             double hostTime = 0.0;
-            if ((plan != nullptr || capturing) && timeline.hostTime (frame.centreSample, fs, hostTime))
+            // The Studio capture keeps the analysis as measured, at the time it describes.
+            if (capturing && timeline.hostTime (frame.centreSample, fs, hostTime))
+                capture.push ({ hostTime, (float) frame.cents, (float) frame.confidence, (float) frame.levelDb, frame.voiced });
+            if (tracking)
             {
-                if (plan != nullptr)
-                    edit = plan->query (hostTime);
-                if (capturing)
-                    capture.push ({ hostTime, (float) frame.cents, (float) frame.confidence, (float) frame.levelDb, frame.voiced });
+                // Live corrects the audio it is about to play, not the audio its analysis window is
+                // centred on: the pitch of the short window, as far as that window is periodic.
+                frame.centreSample = sampleIndex - latency;
+                if (frame.voiced && frame.nowHz > 0.0)
+                {
+                    frame.cents += smoothstep (frame.nowQuality, 0.5, 0.8) * (hzToCents (frame.nowHz) - frame.cents);
+                    frame.f0Hz = centsToHz (frame.cents);
+                }
             }
+            f0Track.push ((double) frame.centreSample, { frame.voiced ? frame.f0Hz : 0.0, frame.voicing });
+            if (plan != nullptr && timeline.hostTime (frame.centreSample, fs, hostTime))
+                edit = plan->query (hostTime);
             if (planner.push (frame, planned, edit))
             {
                 shiftTrack.push ((double) planned.time, { planned.shiftCents, planned.formantRatio, planned.wet });

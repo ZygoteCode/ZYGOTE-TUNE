@@ -52,6 +52,22 @@ struct PitchFrame
     double levelToVoiceDb = 0.0; // level relative to the voice's running peak (4 dB/s decay)
     double offRegister = 0.0;    // octaves between the decision and the voice's running register
     bool octaveCorrected = false; // the decision was halved (an octave-up error)
+    double nowHz = 0.0;          // Live tracking: the pitch LiveTracking::targetSeconds before the newest sample (0 = none)
+    double nowQuality = 0.0;     // 0..1, periodicity evidence of the short window behind nowHz
+};
+
+/** Low-delay pitch for the Live correction (docs/MATHEMATICAL_MODEL.md 10.3). The decision (voicing, octave)
+    needs a window sized for the lowest note, centred ~20 ms in the past with a wide range; once it is
+    known, a window of a few periods of the note being sung, taken from the newest samples, measures the
+    pitch a few ms in the past, and its slope carries it to the sample the engine is about to play. */
+struct LiveTracking
+{
+    bool enabled = false;
+    double targetSeconds = 0.0; // the time of interest, before the newest sample (the engine's mean delay)
+    double periods = 0.9;       // comparison window in periods ...
+    double minSeconds = 0.002;  // ... and at least this long
+    int slopeFrames = 3;        // frames of the slope regression
+    double damping = 0.7;       // share of the extrapolation that is applied
 };
 
 struct PitchAnalyzerSettings
@@ -69,6 +85,7 @@ struct PitchAnalyzerSettings
     // rules (voiced consonants and note edges kept, quiet and off-register noise dropped); 512: octave-up
     // decisions corrected. Both on since 0.4.1.
     int checks = 0x30F;
+    LiveTracking live;           // never changes the decision itself, only fills PitchFrame::nowHz
 };
 
 /** ZVIA Multi-Estimator Pitch Consensus (docs/MATHEMATICAL_MODEL.md section 2).
@@ -106,6 +123,8 @@ public:
     [[nodiscard]] int getAnalysisDelaySamples() const noexcept;
     /** Latest multi-F0 / ensemble analysis (diagnostics). */
     [[nodiscard]] const PolyphonyAnalyzer::Result& getPolyphony() const noexcept { return poly.result(); }
+    /** Live tracking: how far before the newest sample the engine is reading (PitchFrame::nowHz). */
+    void setLiveTarget (double seconds) noexcept { settings.live.targetSeconds = seconds; }
     [[nodiscard]] int getHopInputSamples() const noexcept { return hop * decimation; }
     [[nodiscard]] double getAnalysisRate() const noexcept { return analysisRate; }
     [[nodiscard]] int getDecimationFactor() const noexcept { return decimation; }
@@ -177,6 +196,12 @@ private:
     static constexpr int kContext = 4; // frames of context on each side (10 ms)
     std::array<Neighbour, kContext> recent {}, ahead {};
     int recentPos = 0, aheadCount = 0;
+
+    // Live tracking: recent short-window estimates (newest last), continuous in pitch.
+    void trackNow (PitchFrame& out, double decisionHz) noexcept;
+    static constexpr int kNowHistory = 12;
+    std::array<double, kNowHistory> nowCents {}, nowAge {}; // cents, and how far before its frame each was centred (s)
+    int nowCount = 0;
     double frameZcr = 0.0;
 
     std::array<Frame, kMaxLookahead + 1> trellis {};

@@ -95,6 +95,7 @@ void PitchAnalyzer::reset() noexcept
     ahead.fill (Neighbour {});
     recentPos = 0;
     aheadCount = 0;
+    nowCount = 0;
     voicedLevelValid = false;
     lastVoiced = false;
     lastVoicedHz = 0.0;
@@ -784,6 +785,13 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
         }
     }
     out.voiced = voiced;
+    if (settings.live.enabled)
+    {
+        if (voiced)
+            trackNow (out, decisionHz);
+        else
+            nowCount = 0;
+    }
 
     // Phonation (voiced frames only). Fry: below ~85 Hz with irregular periods (low periodicity) or
     // a frame-to-frame period jump of more than 8 %; breathy: HNR under 12 dB; head voice / falsetto:
@@ -815,6 +823,100 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
     fifoWrite = (fifoWrite + 1) % kFifoSize;
     if (fifoWrite == fifoRead)
         fifoRead = (fifoRead + 1) % kFifoSize; // drop the oldest if the consumer fell behind
+}
+
+void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
+{
+    const auto& L = settings.live;
+    const double tau0 = analysisRate / decisionHz;
+    const double prev = nowCount > 0 ? nowCents[(std::size_t) nowCount - 1] : 0.0;
+    // Within +-2.5 semitones of the decision: the voice cannot have moved further since its window, and
+    // no other multiple of the period fits in that range.
+    const int lo = std::max (2, (int) std::floor (tau0 * std::exp2 (-2.5 / 12.0)) - 1);
+    const int hi = std::min (tauMax, (int) std::ceil (tau0 * std::exp2 (2.5 / 12.0)) + 1);
+    const int W = std::min (std::max ((int) std::lround (L.periods * tau0), (int) std::lround (L.minSeconds * analysisRate)), (int) ring.size() - hi - 4);
+    if (hi - lo < 3 || W < 8)
+        return;
+    auto x = [this] (int back) { return ring[(std::size_t) ((ringWrite - 1 - back) & ringMask)]; };
+    double ea = 0.0, eb = 0.0;
+    for (int j = 0; j < W; ++j)
+    {
+        ea += x (j) * x (j);
+        eb += x (j + lo) * x (j + lo);
+    }
+    // d(tau) = sum (x_j - x_{j+tau})^2 / sum (x_j^2 + x_{j+tau}^2): 0 for a periodic signal, 1 for noise
+    std::array<double, 3> around {};
+    double best = 1.0e9, bestD = 1.0;
+    int bestTau = -1;
+    double last = 1.0e9;
+    bool wantNext = false;
+    for (int tau = lo; tau <= hi; ++tau)
+    {
+        double c = 0.0;
+        for (int j = 0; j < W; ++j)
+            c += x (j) * x (j + tau);
+        const double d = 1.0 - 2.0 * c / (ea + eb + 1.0e-20);
+        eb += x (tau + W) * x (tau + W) - x (tau) * x (tau);
+        if (wantNext)
+        {
+            around[2] = d;
+            wantNext = false;
+        }
+        const double cents = hzToCents (analysisRate / tau);
+        const double score = d + (nowCount > 0 ? 0.0004 * std::abs (cents - prev) : 0.0004 * std::abs (cents - hzToCents (decisionHz)));
+        if (score < best)
+        {
+            best = score;
+            bestD = d;
+            bestTau = tau;
+            around[0] = last;
+            around[1] = d;
+            wantNext = true;
+        }
+        last = d;
+    }
+    if (bestTau <= lo || bestTau >= hi)
+    {
+        nowCount = 0;
+        return;
+    }
+    const double den = around[0] - 2.0 * around[1] + around[2];
+    const double tau = bestTau + (den > 1.0e-12 ? std::clamp (0.5 * (around[0] - around[2]) / den, -0.5, 0.5) : 0.0);
+    const double cents = hzToCents (analysisRate / tau), age = 0.5 * (W - 1 + tau) / analysisRate;
+
+    if (nowCount > 0 && std::abs (cents - prev) > 150.0)
+        nowCount = 0; // a jump: no slope across it
+    if (nowCount == kNowHistory)
+    {
+        std::copy (nowCents.begin() + 1, nowCents.end(), nowCents.begin());
+        std::copy (nowAge.begin() + 1, nowAge.end(), nowAge.begin());
+        --nowCount;
+    }
+    nowCents[(std::size_t) nowCount] = cents;
+    nowAge[(std::size_t) nowCount] = age;
+    ++nowCount;
+
+    // Least-squares slope of the last estimates against the time each one describes.
+    const int n = std::min (nowCount, std::clamp (L.slopeFrames, 2, kNowHistory));
+    double slope = 0.0;
+    if (n >= 3)
+    {
+        const double hopS = hop / analysisRate;
+        double st = 0.0, sc = 0.0, stt = 0.0, stc = 0.0;
+        for (int i = 0; i < n; ++i)
+        {
+            const std::size_t k = (std::size_t) (nowCount - 1 - i);
+            const double t = -i * hopS - nowAge[k], c = nowCents[k];
+            st += t;
+            sc += c;
+            stt += t * t;
+            stc += t * c;
+        }
+        const double det = n * stt - st * st;
+        slope = det > 1.0e-12 ? std::clamp ((n * stc - st * sc) / det, -8000.0, 8000.0) : 0.0;
+    }
+    out.nowHz = centsToHz (cents + L.damping * slope * (age - L.targetSeconds));
+    out.nowQuality = clamp01 (1.0 - bestD);
 }
 
 } // namespace zygote::tune

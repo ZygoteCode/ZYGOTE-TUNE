@@ -67,6 +67,8 @@ struct ZviaConfiguration
     double minHz = 70.0;
     double maxHz = 1100.0;
     ResynthesisEngine engine = ResynthesisEngine::Auto;
+    bool liveTracking = true;    // Live: correct the pitch being played (short window and prediction); off = 0.4.1
+    LiveTracking live;           // its constants (research)
 };
 
 /** Snapshot for the user interface, published by the audio thread through a triple buffer. */

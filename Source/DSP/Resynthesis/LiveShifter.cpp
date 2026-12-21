@@ -100,8 +100,10 @@ void LiveShifter::process (const double* input, double* output, double ratio, do
 
     if (fadePos < 0)
     {
+        // The upper bound matters only while the delay grows (r < 1): with r = 1 the head stays where it
+        // is, so an uncorrected voice of any pitch passes bit for bit.
         const double upper = dMin + period + 0.25 * fadeLength;
-        if (delay < dMin || delay > upper)
+        if (delay < dMin || (delay > upper && r < 1.0))
         {
             const double nominal = delay < dMin ? delay + period : delay - period;
             // Refine the jump within +-10 % of the period for the best waveform match: a coarse
