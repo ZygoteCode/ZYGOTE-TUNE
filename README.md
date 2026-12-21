@@ -4,12 +4,18 @@
 plug-in (VST3 / Standalone, Windows x64, C++20 + JUCE) built on the **ZYGOTE Vocal Intelligence
 Architecture (ZVIA)**.
 
-![ZYGOTE TUNE interface](docs/images/zygote_tune_ui_v0.1.png)
+![ZYGOTE TUNE, Simple view](docs/images/zygote_tune_simple.png)
 
 ZYGOTE TUNE covers the whole range of vocal tuning — from inaudible correction that keeps vibrato,
 slides and the singer's identity intact, to hard-tuned, robotic and electronic effects, plus a
 **Pitch Editing Studio** for note-by-note work on the host timeline — with every control
 mathematically defined, documented and measured. No machine learning, no cloud, no hidden latency.
+
+- **It follows notes, not pitch.** Flat, sharp, slurred or scooped: the voice ends up on the note. A vibrato, however
+  wide or high, never changes the target; switched off, it is really off.
+- **It works for singers who cannot sing.** *Rescue* corrects to the note that was *meant*, not to the nearest one, and
+  can follow a guide melody.
+- **You can understand it.** A *Simple* view in plain words, an *Advanced* view with everything else.
 
 ## Why another tuner?
 
@@ -27,18 +33,27 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   carries a voicing probability, a confidence that gates the correction and a **phonation estimate**
   (modal, breathy, head voice, vocal fry). Notes outside the voice range and chords are recognised and
   **left alone** instead of being "corrected" into artefacts.
-- **Correction as a planned trajectory (ZAPTE).** The *ZYGOTE Adaptive Pitch Trajectory Engine*
-  corrects only the **note centre**; vibrato and micro-variation are separate components with
-  signed gains (keep, remove, invert, exaggerate) that are **independent of the retune speed** — also
-  in the low-lookahead modes, where the vibrato is modelled by a least-squares fit.
+- **Correction of notes, not of samples (ZAPTE).** The *ZYGOTE Adaptive Pitch Trajectory Engine* first decides which
+  note is being sung: a minimum-cost path over the allowed notes, where changing note costs evidence (a lot for a
+  semitone, little for a leap) and a movement already known to be a vibrato is no evidence. A bank of observers splits
+  the pitch into centre, vibrato and jitter without looking ahead. The centre is corrected; vibrato and jitter have
+  their own gains, **independent of the retune speed**. A quick glide to another note stays a glide, but leaves and
+  lands cleanly; a slur goes from note to note.
+- **Rescue, for singers who are far off key.** The nearest note is often not the one they meant. A Bayesian decoder learns, note by
+  note, how flat or sharp the singer is, how much the intervals are squeezed and how large the errors are, and reads
+  every syllable through those habits and the key. When the voice alone is not enough, a **guide** is: any voice or
+  instrument on the side-chain input tells the melody, in any octave, and is never heard.
+- **A vibrato worth adding.** It opens up, wanders from swing to swing as much as that of trained singers, hurries at the
+  end of the note, and deepens the singer's own instead of beating against it.
 - **Retune Speed with a definition.** `R > 0` is the time to reach 90 % of the note (exponential,
   smooth or linear curve); `R = 0` is instant; **`R < 0` is anticipation**: the target trajectory is
   averaged over the next |R| of the declared lookahead, so the output arrives on the next note
   exactly when the singer does (down to −200 ms, 0.01 ms resolution).
-- **Long notes, short notes, melismas, scoops.** Note phase and duration drive Short Note Response,
-  Long Note Response, Duration Sensitivity, Natural Sustain and Pitch Sustain; runs are corrected
-  note by note; onset scoops never choose the note; Humanize is split into Naturalness,
-  Expressiveness, Pitch Variation and a measured natural overshoot on transitions.
+- **Long notes, short notes, melismas, scoops.** Note phase and duration drive Short Notes, Long Notes, Natural
+  Sustain and Pitch Sustain; runs are corrected note by note; onset scoops never choose the note; Humanize is split
+  into four components.
+- **Out Of Control.** The untamed note logic of 0.4, bit for bit, as an effect: targets wander inside wide vibratos, a
+  negative Vibrato turns it upside down.
 - **Three resynthesis engines and a hybrid.** Formant-preserving PSOLA, a phase-locked phase vocoder
   with true-envelope formants, and a harmonic-plus-noise engine that moves only the harmonics (breath
   and consonants stay untouched). **Auto** runs PSOLA and the vocoder side by side and crossfades
@@ -58,15 +73,24 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   moves every voice coherently. Reverb tails and legato overlaps of a solo voice are not taken for chords.
 - **True-peak safety limiter.** Inter-sample peaks estimated with 4x oversampling, a 24-sample
   lookahead with a smooth attack, bit-transparent below the ceiling.
-- **Musical context.** 26 documented scales plus custom note sets, Auto Key that reports its
-  confidence and alternatives, a key-change timeline, MIDI target / octave / scale modes with
+- **Musical context.** 26 documented scales plus custom note sets, FIND KEY that sets key and scale once it is sure
+  and shows its alternatives, a key-change timeline, MIDI target / octave / scale modes with
   velocity and channel, chord context from MIDI or a manual chord, virtual target notes.
+
+## Simple and Advanced
+
+![ZYGOTE TUNE, Advanced view](docs/images/zygote_tune_advanced.png)
+
+**Simple** has what a take needs, with a caption under every control: six ways to sound, the key, Retune, Strength, Vibrato (with
+its switch), Formant, Humanize, Rescue and Out Of Control. **Advanced** keeps them in place and adds the analysis, the
+note editor and one page per question: Correction, Vibrato, Rescue, Naturalness, Formant, MIDI & Chords, Output, Voice
+Range. The line at the bottom explains the control under the mouse.
 
 ## Pitch Editing Studio
 
 ![Pitch Editing Studio](docs/images/zygote_tune_studio.png)
 
-Press **CAPTURE** and play the host: the pitch of the track is recorded on the host timeline and
+Open it with **EDIT NOTES** (Advanced view), press **CAPTURE** and play the host: the pitch of the track is recorded on the host timeline and
 segmented into notes while you play. Then drag targets (semitone grid, or free cents with Alt),
 apply **selective quantisation**, change drift correction, vibrato, transition time and onset
 handling per note, bypass notes, split and merge them, or **draw pitch curves** that the output
@@ -81,25 +105,36 @@ done, so **no superiority over any product is claimed**.
 
 | Pitch detection | ZVIA consensus | reference YIN |
 |---|---|---|
-| vocadito (real singing, 40 files) raw pitch accuracy | **0.980**, 0.51 % octave errors, voicing recall 0.995 with 0.203 false alarms (0.4.0: 0.978, 0.73 %, 0.994, 0.210) | 0.899 |
-| PTDB-TUG (real speech, laryngograph reference, 4718 files) | **0.798**, voicing recall 0.904 with 0.041 false alarms (0.4.0: 0.796, 0.899, 0.043) | 0.600 |
+| vocadito (real singing, 40 files) raw pitch accuracy | **0.983**, 0.19 % octave errors, voicing recall 0.995 with 0.203 false alarms (0.4.1: 0.980, 0.51 %, 0.995, 0.203) | 0.899 |
+| PTDB-TUG (real speech, laryngograph reference, 4718 files) | **0.798**, voicing recall 0.904 with 0.041 false alarms (0.4.1: the same) | 0.600 |
 | 22 synthetic signals, clean | 1.000 on 21/22, no octave errors | 0.000 on breathy, 0.895 on vocal fry |
 | Synthetic vowel at 0 dB SNR | 0.979 causal / 0.988 with lookahead | 0.000 (voicing rejected) |
 
+| Audio output on real singing (vocadito, 40 songs), against 0.4.1 | 0.4.1 | 0.5.0 |
+|---|---|---|
+| Live, hard settings: distance from the semitone, median / 90 % of steady frames | 9.3 / 27.6 ct | **0.8 / 5.4 ct** |
+| Standard, hard settings | 1.6 / 8.5 ct | **0.9 / 4.0 ct** |
+| High, natural settings: note centres, median | 4.5 ct | **1.1 ct** |
+| Real vibrato (±68 ct, 25 VocalSet singers) with Vibrato at 0 %: what is left in Live / Standard / High | 51 / 22 / 28 ct | **3.5 / 2.4 / 2.2 ct** |
+| Same notes, wrong changes of target per second | 3.7 / 2.7 / 1.1 | **0.34 / 0.21 / 0.14** |
+
+| Rescue: time on the note that was meant (91 real melodies, sung badly on purpose; Standard) | 0.4.1 | Rescue | with a guide |
+|---|---|---|---|
+| in tune / always flat / poor / hopeless singer | 0.95 / 0.70 / 0.50 / 0.32 | 0.94 / **0.86** / **0.59** / **0.38** | 0.96 / **0.96** / **0.96** / **0.96** |
+
 | Correction and quality | Result |
 |---|---|
-| Sustained note 35 cents sharp | residual median 0.8 cents (PSOLA), 1.2 cents (Live); all engines bring it to 220.006–220.009 Hz |
+| Sustained note 35 cents sharp | residual median 0.8 cents (PSOLA), 1.0 cent (Live); all engines bring it to 220.006–220.009 Hz |
 | Retune 10 / 50 / 200 ms | measured 90 % settling 7.5 / 47.5 / 197.5 ms |
-| Vibrato ±80 cents at Retune 0 ms | kept: 80.7 cents with Vibrato 100 %; removed to 10 cents with 0 % |
 | Formants, ±500 cents (PSOLA / HNM, preserve 100 %) | envelope kept within 0.8–1.5 dB / 0.5–1.0 dB |
 | Level at ±500 cents, any engine | within 0.04 dB (adaptive wet/dry energy match) |
 | Stereo, 0.5 ms / 3 dB between the channels, ±500 cents (Standard) | level difference kept within 0.15 dB, delay 0.496–0.505 ms, coherence ≥ 0.999 |
 | Live engine, 110 Hz voice shifted | inter-harmonic noise −88…−115 dB (was −42…−53 dB before the quality fixes) |
 | DC offset 0.05 with the pitch going down | passes as 0.0500, artefacts ≥ 67 dB below it |
-| Strength 0 (transparency) | bit-identical to the latency-aligned input |
+| Strength 0 (transparency) | identical to the latency-aligned input in every quality, on real singing too (residual below −260 dB) |
 | Chords | intervals, triads, seventh chords and pure-tone dyads left uncorrected (C4 + E4 sines: IMD+N −153 dB, 0.3.0: −12 dB); a detuned unison choir is flagged as an ensemble and still corrected |
 | True-peak limiter, ceiling −1 dB | an fs/4 sine with samples at −3 dBFS and a 0 dBFS true peak comes out at −1.002 dBFS |
-| CPU, stereo, one core (`zygote_tune_perf`) | Live 4.5–5.3 %; Standard/High/Ultra with the Auto hybrid 7.3–11.5 % (0.3.0 measurement); 0.4.0 adds about 1 % of a core for the multi-pitch analysis |
+| CPU, stereo, 48 kHz, one core (`zygote_tune_perf`) | Live 5.9 % (up to about twice that with hard-tune settings, where the formant filter always works), Standard, High and Ultra with the Auto hybrid 8.7–8.9 % |
 
 ### Latency (48 kHz, reported to the host)
 
@@ -119,10 +154,10 @@ limiter off so that toggling it never shifts the timing.
 
 - 10 modes with documented strategies: Natural, Studio, Live, Modern, Classic, Hard Tune, Robot,
   Electronic, Natural Vibrato, Manual.
-- 76 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
+- 83 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
   strength, Flex Tune with soft knee and Dynamic Flex, confidence gate, Note Stabilizer with its own
-  hysteresis and persistence, Hold Note, transitions (Natural, Quantize, Glide, Steps), vibrato and
-  micro-variation gains (−100…200 %), natural vibrato rate, short/long note response, duration
+  hysteresis and persistence, Hold Note, transitions (Natural, Quantize, Glide, Steps), vibrato switch, vibrato and
+  micro-variation gains, natural vibrato rate, Rescue (amount, syllable hold, learning, guide), Out Of Control, short/long note response, duration
   sensitivity, Natural Sustain, Pitch Sustain, Humanize and its four components, release
   preservation, artificial vibrato (depth, rate or tempo sync, shape, delay, attack, release, seeded
   variation), formant shift, preservation, contrast and freeze, engine choice, true-peak safety limiter, chord context and gravity, MIDI
@@ -132,16 +167,15 @@ limiter off so that toggling it never shifts the timing.
   intonation, vibrato, brightness and formants, apply the calibrated range, save voice profiles.
 - Scrolling pitch display, analysis panel (note, deviation, confidence, phonation with H1–H2 and HNR,
   chord and ensemble read-out, limiter gain reduction,
-  note phase, melisma, vibrato rate/depth/asymmetry, drift and stability, correction, latency, Auto
-  Key with alternatives), formant monitor (input/output envelopes, F1–F3, displacement), one-octave
+  note phase, melisma, vibrato, drift and stability, correction, latency, key with alternatives), formant monitor (input/output envelopes, F1–F3, displacement), one-octave
   keyboard for custom scales and virtual MIDI targets.
 - Pitch Editing Studio (above).
-- **201 factory presets** in 13 categories, user presets, favourites; undo/redo; resizable vector
+- **214 factory presets** in 14 categories, user presets, favourites; undo/redo; resizable vector
   UI; latency-compensated bypass; mono and stereo (shared analysis, image preserved).
 
 ## Installation (Windows 10/11 x64)
 
-Download `ZYGOTE-TUNE-v0.3.0-windows-x64-VST3.zip` from the
+Download `ZYGOTE-TUNE-v0.5.0-windows-x64-VST3.zip` from the
 [Releases](https://github.com/ZygoteCode/ZYGOTE-TUNE/releases) page and copy the whole
 `ZYGOTE TUNE.vst3` folder to `C:\Program Files\Common Files\VST3\` (administrator rights needed),
 then rescan plug-ins in your host. The Standalone build is in the `-Standalone.zip` archive. The
@@ -166,6 +200,9 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 .venv\Scripts\python.exe Research\Python\run_correction_benchmark.py
 .venv\Scripts\python.exe Research\Python\run_quality_benchmark.py
 .venv\Scripts\python.exe Research\Python\run_real_pitch_benchmark.py
+.venv\Scripts\python.exe -I Research\Python\run_real_output_benchmark.py <renderer.exe> ...   # audio output on real singing
+.venv\Scripts\python.exe -I Research\Python\run_vibrato_benchmark.py <renderer.exe> ...
+.venv\Scripts\python.exe -I Research\Python\run_rescue_benchmark.py <renderer.exe> ...
 ```
 
 ## Documentation (Italian)
@@ -177,7 +214,8 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 ## Status and known limitations
 
 Version 0.5.0 is validated on synthetic signals and public datasets
-only: listening tests, automated DAW tests and pluginval runs are still to be done. The engine
+only: listening tests, automated DAW tests and pluginval runs are still to be done, and Rescue has been measured on real
+voices with simulated errors, not yet with singers who are really off key. The engine
 corrects one voice; chords are detected and left uncorrected, unison choirs are corrected as an
 ensemble, but a detuned choir singing a chord is recognised on part of its frames only. In Live
 quality a delay between the stereo channels scales with the pitch shift (inherent to its

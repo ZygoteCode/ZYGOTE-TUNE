@@ -101,8 +101,8 @@ la decisione è causale. Una catena si interrompe dove il frame precedente non �
 
 Per il frame deciso `i`: età della nota `age` (dall'ultimo cambio di target o inizio del tratto
 vocalizzato), tempo residuo `rem` (frame fino alla fine del tratto vocalizzato, noto solo dentro il
-lookahead), velocità del centro `v_c = (p_c(i) − p_c(i−4)) / 4Δ`. Fasi: *onset* (`age < 40 ms`),
-*release* (`rem < 80 ms`), *sustain* (`age ≥ soglia di sustain`), *transition* (`|v_c| > 300 ct/s`),
+lookahead). Fasi: *onset* (`age < 40 ms`), *release* (`rem < 80 ms`), *sustain* (`age ≥ soglia di sustain`),
+*transition* (un glissato verso un'altra nota, 5.4),
 altrimenti *body*. Fattore di sustain `σ = S(age; thr, thr + 300 ms)`.
 
 ## 4. Contesto armonico (ZHCE)
@@ -123,39 +123,53 @@ GUI mostra le tre alternative come ambigue.
 
 ## 5. ZAPTE — ZYGOTE Adaptive Pitch Trajectory Engine
 
-### 5.1 Centro e scomposizione espressiva
-Centro `p_c(i)` = media dei frame vocalizzati entro un periodo di vibrato (`2·h + 1` frame,
-`h = round(0.5/f_v · 1/Δ)`, 8 frame se non c'è vibrato), centrata quanto il lookahead consente, senza
-attraversare pause e scartando frame oltre `2.2·d_v + 40` cent (60 cent senza vibrato). Deviazione
-`d = p − p_c`; componente di vibrato `v` = deviazione lisciata su ±1/24 s (taglia il fine tremolio
-sopra ~12 Hz) quando il vibrato è rilevato, altrimenti 0; residuo micro `m = d − v`.
+Dalla 0.5.0 ogni grandezza è misurata **dalla nota che si sta cantando** (5.10), non dalla media mobile
+dell'altezza: `e = p − N`, con `N` nota del tracciatore. Le regole fino alla 0.4.1 restano disponibili, identiche
+bit per bit, con *Out Of Control* (5.13).
 
-### 5.2 Rilevamento del vibrato
-Su `p − p_slow` (centro lento ±125 ms, indipendente dalla decisione sul vibrato stesso) negli
-ultimi 0.6 s del tratto: attraversamenti con isteresi ±4 cent; vibrato se frequenza 4–8.5 Hz,
-ampiezza `√(2·mean(d²)) ≥ 15` cent, almeno 4 attraversamenti (2 cicli) e regolarità
-(dev. std/media dei semiperiodi) < 0.4; mantenuto finché 3.5–9 Hz e ≥ 10 cent.
+### 5.1 Scomposizione dell'altezza
+`e(i) = o(i) + v(i) + m(i)`:
+- `v` — vibrato (5.11): `v = a·2 Re φ`, con `a` quota di vibrato lisciata (20 ms) e `φ` fasore medio delle
+  osservazioni nei 36 frame seguenti, ognuna ruotata indietro fino al frame `i` (con il lookahead il vibrato è noto
+  dalla prima oscillazione; senza, è l'osservazione stessa). La rotazione usa la velocità **misurata** dai fasori
+  (`arg Σ φ_k φ̄_{k−1}`, 24 frame prima e 36 dopo, entro ±0.75 Hz dalla griglia), non quella dell'osservatore più vicino, e
+  con almeno 8 frame di lookahead ogni osservazione è divisa per la risposta del suo osservatore a quella velocità
+  (`H(z)/H(τ)·z τ̄`, forma chiusa dei poli del 5.11): un vibrato a metà fra due osservatori torna intero, non al 95 %;
+- `o` — errore di intonazione: valore in `i` della retta ai minimi quadrati su 40 ms (centrata fin dove il
+  lookahead arriva) dell'altezza **privata del vibrato noto**, dentro la nota;
+- `m = e − o − v` — tremolio fine.
+Togliere il vibrato prima della retta conta: una retta su 40 ms non segue la curvatura di un vibrato di ±95 cent e
+ne lascerebbe ±11. L'errore del corpo della nota `ō` è `o` lisciato (20 ms nei primi 60 ms, poi 80 ms).
 
-### 5.3 Target e Note Stabilizer
-Candidato `T* = nota consentita più vicina a p_c` (a `p` istantaneo nei primi 20 ms). Cambio di
-target solo se `p_c` supera il confine tra le due note di `H = 40·stab` cent per più di
-`P = 60 ms·stab`, oppure se il salto istantaneo supera `150 + H` cent per 2 frame; nessun cambio se
-la confidenza è sotto metà della soglia di confidenza. MIDI: *Target* = classe tenuta più vicina,
-*Target (Octave)* = nota tenuta esatta, *Scale* = classi tenute come maschera.
+### 5.2 Vibrato rilevato
+`vibratoOn` (grafica, resintesi della velocità) quando `a > 0.5`; velocità e profondità dal fasore: `2|φ|`.
 
-### 5.4 Traiettoria del target e transizioni
-Al cambio di nota (`T_a → T_b` al frame `b`), con `u = (i − b)Δ / t_tr`:
-*Natural* — target a gradino, ma correzione ridotta da `1 − S(|v_c|; 300, 1200)` (il glissando del
-cantante passa); *Quantize* — gradino con correzione completa finché il centro non è entro 30 cent
-dal nuovo target (max 150 ms); *Glide* — `T(u) = T_a + (T_b − T_a) S(u; 0, 1)`; *Steps* — come Glide
-ma quantizzato alle note consentite (scala elettronica). Nelle finestre forzate `Δ = errore`.
+### 5.3 Target
+Il target è la nota del tracciatore (5.10) o, in Rescue, la nota intesa (5.12): nessuna altra isteresi. MIDI:
+*Target* = classe tenuta più vicina, *Target (Octave)* = nota tenuta esatta, *Scale* = classi tenute come maschera;
+sono gli insiemi di note consentite del tracciatore. *Hold Note* congela il target.
+
+### 5.4 Transizioni e glissati
+*Quantize* — gradino con correzione completa finché il centro non è entro 30 cent dal nuovo target (max 150 ms);
+*Glide* — `T(u) = T_a + (T_b − T_a) S(u; 0, 1)`; *Steps* — come Glide ma quantizzato alle note consentite.
+Nelle finestre forzate `Δ = errore`.
+
+*Natural*: fra due note la voce è lontana da entrambe. Se il movimento privo di vibrato supera 250 ct/s si cercano
+l'inizio e la fine del glissato (tratto che continua nello stesso verso a più di 125 ct/s, al massimo 0.5 s):
+- se la fine è **dentro il lookahead** ed è un'altra nota, l'uscita è un glissato unico e pulito
+  `p_out = N_a + S(u; 0.25, 0.75)·(N_b − N_a)`, `u = (p − N_a − ē_a)/(N_b + ē_b − N_a − ē_a)`, con `ē` errore medio
+  delle due note ai bordi: lascia la prima nota e atterra sulla seconda di netto, ed è a metà quando lo è la voce;
+- altrimenti (Live, o scivolate più lente del lookahead) l'uscita passa da nota a nota.
+Uno scivolamento che torna alla sua nota, e un'altezza che si ferma fra due note, non sono glissati: sono
+sbavature e vengono corretti. Durante il glissato la correzione segue l'obiettivo senza il ritardo della risposta di
+Retune: `Δ ← Δ + (g − g₋₁)` prima dell'aggiornamento 5.6, così resta da chiudere solo l'errore già aperto.
 
 ### 5.5 Tolleranza (Flex Tune), strength, gate
-Errore `e = T(i) − p_c`. Zona di tolleranza `F` con ginocchio `K' = min(K, 2F)`:
+Errore `e = T(i) − p_c`, `p_c = N + o`. Zona di tolleranza `F` con ginocchio `K' = min(K, 2F)`:
 `flex(e) = sgn(e)·{0 se |e| ≤ F − K'/2; |e| − F se |e| ≥ F + K'/2; (|e| − F + K'/2)²/(2K') altrimenti}`.
 `F` si allarga fino a ×2 per note brevi note in anticipo (`S(150 ms − durata; 0, 70)`) e si riduce
 con il Pitch Sustain (`F·(1 − lock·σ)`). Obiettivo:
-`g = s_eff · flex(e) · S(c; 0.6 G, 1.2 G) · α_tr · α_rel`, con `s_eff = s + lock·σ·(1 − s)` e
+`g = s_eff · flex(e) · S(c; 0.6 G, 1.2 G) · α_rel`, con `s_eff = s + lock·σ·(1 − s)` e
 `α_rel = 1 − rp·S(80 ms − rem; 0, 80 ms)`.
 
 ### 5.6 Retune Speed: semantica rigorosa
@@ -176,26 +190,110 @@ con il Pitch Sustain (`F·(1 − lock·σ)`). Obiettivo:
 Durata della nota: in onset/body `R·(1 − short)`; in sustain
 `R·(1 + 8·hum·σ)·(1 − 0.9·lock·σ)` (Humanize rallenta, Pitch Sustain accelera e blocca).
 
-### 5.7 Uscita, espressione, humanize, vibrato artificiale
-`p_out = p_c + Δ + g_v v + g_m m + v_synth + h + transpose`, `shift = p_out − p`.
-`g_v, g_m ∈ [−1, 2]` (1 mantiene, 0 rimuove, −1 inverte, 2 raddoppia), indipendenti da `R`;
-in sustain `g ← g + ns·σ·(1 − g)` (Natural Sustain). Humanize: rumore deterministico (LCG con seme
-fisso) filtrato passa-banda 10–20 Hz (differenza di due passa-basso a un polo), normalizzato a
-varianza unitaria in `prepare()`, ampiezza `8·hum·(1 − min(1, |g_m|))` cent RMS — si aggiunge dove la
-micro-variazione naturale è stata tolta. Vibrato artificiale: `D·(1 + 0.25 var·j_d)·env·shape(φ)`,
-`φ += 2π f (1 + 0.12 var·j_f) Δ`, `env = S(age; delay, delay + attack)·(1 − S(80 ms − rem))`, forme
-seno / triangolo / quadra morbida (`tanh(4 sin φ)/tanh 4`); `j_f, j_d` estratti per nota dallo stesso
-generatore con seme (riproducibile).
+### 5.7 Uscita ed espressione
+Con `g_v, g_m` guadagni di vibrato e tremolio (`0..2`; *Vibrato Off* ⇒ `g_v = 0`; sotto zero valgono 0), in sustain
+`g_m ← g_m + ns·σ·(1 − g_m)` e `g_v ← g_v + ns·σ·(1 − g_v)·min(1, g_v)`: Natural Sustain restituisce vibrato a chi
+lo ha ridotto, mai a chi lo ha spento.
+
+Due percorsi, mescolati con `A = min(1, g_v)`:
+- *vivo* `Δ + (ĝ_v v' − v) + (g_m − 1) m`, con `ĝ_v = 1` se `g_v < 1` e `g_v` altrimenti: la correzione del centro, con il
+  vibrato del cantante (sotto il 100 % la riduzione la fa già la miscela: il guadagno si applica una volta sola);
+- *fermo* `Φ + (ō − o − v) + (g_m − 1) m`: la nota senza alcun vibrato. `Φ` è la risposta di Retune applicata all'errore
+  `ō`; quello che si muove dentro la nota è tolto subito, riconosciuto o no come vibrato.
+`shift = (1 − A)·fermo + A·vivo + v_synth + h + transpose`.
+
+Residuo di un vibrato vero di ±65 cent con Vibrato 0 % (98 registrazioni VocalSet, piano): Live ±5, Standard ±4, High ±3;
+0.4.1: ±25, ±22, ±30. Con Vibrato 50 % ne resta la metà (±29–31), con 100 % 57–62 su 65–68 (il resto è la parte del vibrato
+che si confonde con l'errore della nota nei primi istanti).
+
+**Vibrato da aggiungere** (`addedVibrato`): non è un oscillatore. Profondità
+`D·S(age; delay, delay + attack)·α_ril·(1 + var·(0.20 fioritura + 0.22 j_d + 0.40 w_d))`, velocità
+`f·(1 − 0.08 (1 − apertura) + 0.10 finale)·(1 + var·(0.12 j_f + 0.19 w_f))`: `j` estratti per nota, `w` rumore a un polo
+(250 ms, varianza unitaria, limitato a ±2), *fioritura* = crescita nei 1.5 s dopo l'attacco, *finale* = ultimi 350 ms se
+il lookahead li vede (Prame 1994: i cicli finali accelerano). Con `var = 60 %` periodo e profondità variano del 5 % e
+del 12 % da ciclo a ciclo; nei cantanti di VocalSet 4.6 % e 11 %. Una chiusura (nuova nota) scende con costante 45 ms:
+mai uno scatto. Se il cantante ha già un vibrato e non è stato ridotto (`S(g_v; 0.4, 0.9)`), si alza `g_v` fino alla
+profondità chiesta e il sintetico tace: mai due vibrati che battono. Tutto con seme fisso: un render si ripete.
+
+Humanize: rumore deterministico (LCG con seme fisso) filtrato passa-banda 10–20 Hz, normalizzato a varianza unitaria
+in `prepare()`, ampiezza `8·hum·(1 − min(1, |g_m|))` cent RMS: si aggiunge dove la micro-variazione naturale è stata tolta.
 
 ### 5.8 Formanti
 Rapporto per grano `β = 2^{(F_shift + (1 − preserve)·shift)/1200}`; `preserve = 1` mantiene
 l'inviluppo quando il pitch si muove, `0` lo fa seguire il pitch. Misurato (test armonico esatto,
 sez. 6 del report di correzione): con preserve 100 % errore 0.8–1.5 dB rispetto all'inviluppo
-preservato per ±200/±500 cent.
+preservato per ±200/±500 cent. In Live lo applica il filtro 8.4: fino alla 0.4.1 la manopola Formant in Live non
+faceva nulla.
 
 ### 5.9 Percorso consonanti
 `wet = S(voicing; 0.35, 0.65)` lisciato (5 ms); fuori dai tratti vocalizzati lo shift decade a 0
 (5 ms) e l'uscita incrocia verso il segnale secco allineato in latenza.
+
+### 5.10 Quale nota si sta cantando (v0.5.0) — `PitchCorrection/NoteTracker`
+Cammino di costo minimo (Viterbi) sulle note consentite:
+`C_i(n) = min( C_{i−1}(n), min_m C_{i−1}(m) + c·r(n, m) ) + w_i · min(|x_i − 100 n| − A_n, 300)² / (2·50²)`.
+- `x` — altezza sulla griglia, meno il vibrato già noto (`hint` del 5.11): un vibrato riconosciuto non è una prova;
+- `w` — `(1 + 1.5·(1 − S(|ẋ|; 200, 600)))·clamp(c/0.6, 0.25, 1)`: un'altezza che riposa dice più di una che passa;
+- `c = (4 + 100·stab·…)·(0.6 nei melismi)·(fino a 0.35 nei primi 80 ms se non c'è lookahead)`: la prova richiesta;
+- `r` — 1 per un semitono, 0.45 per un tono, 0.33 oltre: nessuno attraversa una quarta per sbaglio. Vale il maggiore fra
+  la distanza delle note e quella percorsa davvero dalla voce: un tono non passa mai per una terza;
+- `A_n` — attrazione delle note dell'accordo (Chord Gravity, fino a 50 cent). Dopo una pausa `c` scende fino a −85 %;
+- **isteresi** (Stabilizer): la nota tenuta da più di 0.1 s sembra più vicina di `stab·H·(1 − S(|x − ℓ|; 14, 31))` cent
+  (`H` = 40 cent, *Hysteresis*), con `ℓ` l'altezza a cui la si sta cantando (media esponenziale, 0.3 s; riparte a ogni nota
+  e a ogni pausa). Finché la voce resta dove la cantava la nota resta, anche a metà fra due semitoni con un'oscillazione
+  lenta di 15 cent (0.4.1: nessun cambio con Stabilizer 50–100 %; prima di questa regola la 0.5.0 ne faceva uno al
+  secondo); appena la voce si sposta di 30 cent l'isteresi sparisce e la nota cambia come senza.
+Un vibrato che supera la metà strada torna indietro prima di aver pagato. Con il ritardo di decodifica (il lookahead) il
+cammino sa che cosa viene dopo e mette il cambio dove avviene. Il cammino è poi seguito nota per nota dall'ultima
+suonata: una nota di meno di 30 ms è saltata, e con ≥ 30 ms di lookahead non si cambia mai contro il verso della voce.
+
+Note giuste (98 registrazioni con vibrato, note entro 35 cent dal semitono), 0.4.1 → 0.5.0: Live 0.860 → 0.990, Standard
+0.902 → 0.989, High 0.944 → 0.998; cambi di nota sbagliati al secondo 5.0 → 0.26, 3.3 → 0.23, 1.8 → 0.08.
+
+### 5.11 Osservatore del vibrato (v0.5.0) — `PitchCorrection/VibratoObserver`
+Nove osservatori (4–8 Hz, passo 0.5) modellano l'altezza come costante più fasore rotante e correggono entrambi con
+l'errore di predizione. I poli sono imposti: costante 12 ms, fasore 80 ms; alla velocità del vibrato il centro ha uno
+zero, quindi un vibrato noto sparisce dal centro qualunque sia l'estensione. Vince l'errore minore (memoria 80 ms).
+- `share` (severa) — `S(1 − E/E_gliss; 0.3, 0.7)·S(estensione; 8, 18)·S(durata; 0.4, 0.75)`: deve spiegare la voce meglio
+  di un glissato semplice e deve durare (il fasore risuona anche dopo un salto, ma si spegne);
+- `hint` (indulgente) — contro la nota ferma invece che contro il glissato, ma non peggio di quest'ultimo
+  (`S(1 − E/E_gliss; −0.4, 0.2)`): basta a non scambiare la prima oscillazione per una nota;
+- entrambe si annullano se negli ultimi 30 ms l'altezza è ferma (escursione sotto il 4–9 % dell'estensione): fra due note
+  veloci la voce riposa, un vibrato mai.
+
+### 5.12 Rescue: la nota intesa (v0.5.0) — `PitchCorrection/MelodyDecoder`
+Chi stona di solito sente bene e produce male ([RESEARCH.md](RESEARCH.md), «Chi stona di solito sente bene»): canta tutto troppo alto o basso, stringe gli
+intervalli, sbaglia ogni nota di una quantità diversa, e il suo riferimento interno si sposta piano. Modello di una nota
+cantata `y` rispetto a quella intesa `n`:
+`perno + (y − perno)·s − b = 100 n + ε`, `ε/(σ s) ~ t₃` (code larghe: anche un cantante preciso ogni tanto manca una nota).
+- Stato: scarto `b` (−200…200 cent, passo 20), allargamento `s` ∈ {1, 1.15, 1.3, 1.45}, errore tipico `σ` ∈ {18, 32, 58, 100}
+  cent; probabilità congiunta su 336 stati. *Perno* = media delle ultime ~24 note.
+- Prima di ogni nota `b` si diffonde di 10 cent; dopo, ogni stato è pesato con `(Σ_n π(n)·t₃(…) + 0.02)^w`, `w` = durata / 0.2 s
+  (≤ 1; note sotto 60 ms non insegnano).
+- Prior delle note `π(n)`: profilo tonale di Krumhansl–Kessler elevato a `2κ`, `κ = min(1, 0.4 + Amount)`; note dell'accordo
+  × `(1 + 4·Amount)`; scala cromatica ⇒ prior piatto. *Amount* allarga anche la credenza iniziale: scarto `30 + 50 A²` cent,
+  peso degli intervalli stretti e degli errori grandi.
+- Decisione: `argmax_n π(n) Σ p(b, s, σ)·t₃`, su tutto il tratto (sillaba) cantato finora più il lookahead; i primi 40 ms e i
+  frame in movimento contano il 15 %. Un tratto finisce a un cambio di nota del tracciatore (che riceve l'altezza già
+  *raddrizzata*), a una pausa o a un calo di livello di 6 dB che risale di 5 (una sillaba). Dentro un tratto la lettura cambia solo
+  se la nuova è `1.2·(1 + 10·Hold)^{S(età; 60, 500 ms)}` volte più probabile.
+- La memoria sopravvive allo stop del trasporto; *Forget Singer* la azzera. Nessun glissato naturale in Rescue: uno
+  scivolamento è una ricerca della nota.
+
+**Guida** (`rescueGuide`): il secondo ingresso è analizzato come il primo (55–1400 Hz) e seguito dal suo tracciatore. Le note
+possibili diventano quelle della guida negli ultimi 80 ms e, all'inizio di una sillaba, nei prossimi 60: chi entra un poco
+prima o dopo non prende la nota sbagliata. L'ottava è il multiplo di 1200 cent più vicino alla distanza media fra le
+due voci (memoria 5 s, isteresi 750 cent). La guida non si sente mai.
+
+Misure su 91 melodie vere stonate apposta (VALIDATION 8.10, Standard): quota di tempo sulla nota intesa, nota più vicina → Rescue →
+con guida: scarto costante 0.724 → 0.855 → 0.962; intervalli stretti 0.628 → 0.716 → 0.962; scarsi 0.514 → 0.589 → 0.961; disperati
+0.325 → 0.381 → 0.961; intonati 0.972 → 0.938 → 0.965.
+
+### 5.13 Out Of Control (v0.5.0)
+`outOfControl`: centro a media mobile, rilevamento del vibrato ad attraversamenti, isteresi e persistenza sul target,
+protezione dei glissati e guadagni negativi (−100 % inverte il vibrato) esattamente come nella 0.4.1 (1656 render del
+pianificatore identici bit per bit). È un effetto: i target si muovono dentro i vibrati larghi, le sbavature passano. Rescue
+non agisce.
 
 ## 6. Latenza — `ZviaProcessor.cpp`, `docs/LATENCY.md`
 `L = max(L_psola, D_an + Λ·hop + ⌈1.1 T0_max⌉ + hop)` per Standard/High/Ultra, dove
@@ -220,6 +318,15 @@ Standard 4/8, High 8/40, Ultra 16/80 frame.
   `max(1, Σw)` (i grani densi del pitch verso l'alto non alzano il livello; i vuoti verso il basso
   non vengono amplificati) e i grani sono moltiplicati per `1/√r` per `r < 1` (energia con
   sovrapposizione incoerente). Misurato: shift ±700 cent entro 8 cent, livello entro 1.7 dB.
+- **La catena resta sulla voce** (v0.5.0): la distanza fra due marker è limitata a `[0.25 min(T_a, T_b), 2 max(T_a, T_b)]`, lo stesso
+  numero per le due metà che la condividono (prima ogni metà usava il periodo del proprio marker, e fra i 5 ms di una consonante e il
+  periodo di una nota grave non coincidevano), e nei tratti senza voce il grano seguente torna sul marker di analisi
+  (`avanzamento = m_{i+1} − s`). Ogni nota parte in fase con l'ingresso, quindi con il segnale secco della consonante da cui è sfumata, e senza
+  correzione l'uscita è identica all'ingresso anche sulle voci vere (prima: stesso suono, spostato di una frazione di periodo).
+- **La correzione di un periodo è letta su quel periodo** (v0.5.0): `r` e `β` del grano vengono dalla traccia di shift a metà del
+  periodo che il grano ricostruisce (`m_i + right/2`), non all'istante di uscita del grano, che può distare mezzo periodo e più. Dentro un
+  vibrato di ±80 cent a 5.8 Hz quella mezza distanza valeva 5–10 cent: con Vibrato 0 % ne restavano 9.6 (0.4.1: 10.4), ora 1.8. Se il
+  punto è oltre l'ultimo frame pianificato si usa l'ultimo (mai più lontano di prima).
 - I due canali condividono i marker (immagine stereo invariata).
 
 ### 7.2 Motore Live — `Resynthesis/LiveShifter.cpp`
@@ -491,20 +598,15 @@ ritornano sono raddoppi veri per il laringografo). Bit di ablazione 1024 (`check
 
 - **Strategie**: Classic (Classic, Hard Tune, Robot: velocità e vibrato accoppiati, si corregge il pitch
   istantaneo), Manual (nessun adattamento automatico alla durata), Decoupled (tutte le altre modalità).
-- **Centro senza vibrato con poco lookahead**: quando il lookahead disponibile è inferiore a mezzo periodo di
-  vibrato, `x(k) = a + b·k/K + c·sin(ωk) + d·cos(ωk)` è stimato ai minimi quadrati sull'ultimo periodo
-  (ω = 2π·f_v·hop): centro `a`, vibrato `d` al frame deciso (Standard e Live).
-- **Melisma**: ≥ 3 cambi di nota in 600 ms; dentro un melisma isteresi × 0.5, persistenza × 0.3, retune × 0.4.
-- **Onset**: con lookahead il target nasce dalla parte stabile della nota; nei primi 80 ms la protezione glide
-  è sostituita da `scoopKeep = H·Expressiveness·(1 − age/80 ms)·smoothstep(|x − T|, 20, 60)`.
+- **Melisma**: ≥ 3 cambi di nota in 600 ms; dentro un melisma la prova richiesta per cambiare nota × 0.6, retune × 0.4.
+- **Onset**: con lookahead il target nasce dal cammino, che vede la parte stabile della nota; nei primi 80 ms `scoopKeep = H·Expressiveness·(1 − age/80 ms)·smoothstep(|x − T|, 20, 60)`.
 - **Humanize** come somma di componenti: Naturalness (note lunghe più morbide e tolleranza fino a 12 cent),
   Expressiveness (scoop mantenuti), Pitch Variation (micro-variazione 10–20 Hz solo dove manca), Transition
   Humanize (overshoot del 13 % dell'intervallo con picco a ~107 ms, Saitou et al. 2005).
 - **Dynamic Flex**: tolleranza `+ D·(8·(1−c) + 10·[nota non stabile nella triade/accordo])`.
 - **Accordi**: contesto da MIDI tenuto (MIDI Mode Off) o manuale; le note dell'accordo attraggono le altezze
   intermedie fino a 50 cent·Gravity.
-- **Vibrato**: rate naturale riscalato (stessa ampiezza istantanea, fase avanzata a scala·rate), rilascio prima
-  della fine nota, sincronizzazione al tempo dell'host `f = BPM/60 · cicli per battuta`.
+- **Vibrato**: rate naturale riscalato (stessa ampiezza istantanea, fase avanzata a scala·rate), sincronizzazione al tempo dell'host `f = BPM/60 · cicli per battuta`.
 - **MIDI**: filtro di canale, velocity → forza nelle modalità Target, note virtuali dalla tastiera.
 
 ## 12. Pitch Editing Studio — `Studio/StudioModel`, `Studio/StudioPlan`

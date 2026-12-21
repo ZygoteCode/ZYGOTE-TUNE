@@ -200,6 +200,59 @@ Tre famiglie di metodi si contendono la modifica dell'altezza: l'overlap-add nel
 | JND della lunghezza del tratto vocale | 1,73 semitoni (F0: 1,95) | Gaudrain & Başkent | errore d'inviluppo ≤0,25 semitoni |
 | Soglie di discriminazione delle formanti | 14 Hz in F1, 1,5% in F2 | Kewley-Port & Watson | soglie del monitor del timbro |
 
+## Chi stona di solito sente bene: la nota intesa si può stimare, fino a un punto
+
+Studio fatto per la modalità Rescue (v0.5.0). La domanda: un correttore manda ogni nota alla più vicina; quanto spesso è quella che il
+cantante voleva, e che cosa sappiamo di chi canta molto fuori tono per fare meglio?
+
+### Come sbaglia chi stona
+
+**Fra il 10 e il 15 % delle persone senza formazione canta in modo impreciso, e gli errori hanno forme diverse.** Berkowska e Dalla
+Bella hanno misurato 50 cantanti occasionali: errore assoluto mediano intorno a 88 cent, con casi fino a 522 e, in un altro compito, a 973;
+14 su 50 erano imprecisi oltre due deviazioni standard. Alcuni sbagliano solo l'altezza assoluta, altri solo gli intervalli, altri entrambe;
+50 cent è la soglia usata per l'errore accettabile. Cantare su una sillaba riesce meglio che con le parole
+([Berkowska e Dalla Bella 2013](https://www.frontiersin.org/articles/10.3389/fpsyg.2013.00714/full)).
+
+**Il problema è quasi sempre nella produzione, non nell'orecchio.** Chi stona percepisce le altezze quanto gli altri, ma stringe gli
+intervalli e non sa far corrispondere alla voce quello che sente ([Pfordresher e Brown 2007](https://www.acsu.buffalo.edu/~pqp/pdfs/Pfordresher&Brown_2007_MP.pdf);
+letto tramite il riassunto). Per il correttore è una buona notizia: l'intenzione c'è, e la deformazione è regolare.
+
+**Anche il riferimento interno si muove, piano.** Nel canto senza accompagnamento Mauch, Frieler e Dixon trovano un errore mediano di 19 cent per
+nota, circa 26 per intervallo e una deriva assoluta mediana di 11 cent in circa 50 secondi, significativa nel 22 % delle registrazioni. La
+spiegano con un modello causale in cui il riferimento è una variabile nascosta che cambia da nota a nota
+([Mauch et al. 2014](https://webspace.eecs.qmul.ac.uk/s.e.dixon/pub/2014/MauchFrielerDixon_IntonationInUnaccompaniedSinging.pdf)).
+
+### Che cosa ne viene per l'algoritmo
+
+Tre abitudini da imparare per ogni cantante (scarto, compressione degli intervalli, ampiezza dell'errore), un riferimento che si sposta
+piano, e la musica come prior: le note di una melodia non sono equiprobabili. Nelle melodie maggiori del corpus Essen il 18.4 % delle note è la
+tonica, il 21.4 % la dominante, il 5.5 % la sensibile ([Temperley 2006](https://archives.ismir.net/ismir2006/paper/000030.pdf), fig. 1). Il
+quadrato del profilo di Krumhansl e Kessler, già usato per la tonalità, recupera le melodie altrettanto bene ed è quello adottato. I
+priori sugli intervalli (passi piccoli, direzione) non hanno aggiunto nulla nelle prove. Il modello è in
+[MATHEMATICAL_MODEL.md](MATHEMATICAL_MODEL.md), 5.12. I sistemi pubblicati per questo compito usano reti neurali e la base musicale
+([Deep Autotuner](https://arxiv.org/abs/2002.05511), [KaraTuner](https://arxiv.org/abs/2110.09121)): qui non servono né l'una né le altre.
+
+**Il limite è l'informazione, non il metodo.** Con errori di una deviazione standard di 105 cent su note distanti 100–200, nemmeno la decodifica con
+segmentazione perfetta supera il 40 % di note intese. Per chi non ha alcun senso dell'altezza l'unica strada è dire la melodia al
+correttore: da qui la **guida**, con cui la quota sale al 96–97 % per chiunque.
+
+### Simulatore
+
+Non esistono registrazioni libere di canto stonato con la melodia intesa annotata. 91 melodie vere (20 brani vocadito, 71 esercizi e arie di
+VocalSet) sono state riportate in tono e poi stonate: scarto costante, intervalli moltiplicati per 0.7–1, un errore per nota, un vagare lento
+dentro le note, una deriva. Le note originali sono la verità. È canto vero nella voce e finto negli errori: numeri buoni per confrontare
+metodi, non per promettere risultati su una persona. Restano da fare prove con cantanti davvero stonati.
+
+### La guida e i brevetti
+
+Le rivendicazioni sono state lette il 21 dicembre 2026; non è un parere legale. Il brevetto Synchro Arts (ora LANDR) US 12,334,104 B2 richiede, in tutte le
+rivendicazioni indipendenti, di confrontare le caratteristiche dei due segnali per etichettare i tratti come "abbinabili" o no e di
+rietichettare quelli brevi ([testo](https://patents.google.com/patent/US12334104B2/en)); US 7,825,321 B2, attivo fino al 2029 secondo Google
+Patents, richiede dati di allineamento temporale ricavati dalle differenze di tempo fra i due segnali
+([testo](https://patents.google.com/patent/US7825321B2/en)). La guida di ZYGOTE TUNE non fa né l'una né l'altra cosa: non allinea, non confronta le
+due voci, non trasferisce il profilo d'altezza. Riconosce la **nota** della guida e la usa come bersaglio, come farebbe un tasto MIDI tenuto (bersaglio
+già rivendicato nel brevetto Antares del 1997, scaduto nel 2018). Prima di un'edizione commerciale resta valida la raccomandazione di una verifica legale.
+
 ## Il brevetto Auto-Tune è scaduto, la preservazione del vibrato no
 
 Queste informazioni servono a pianificare il lavoro tecnico e non sono un parere legale. Portata e validità dei brevetti, e la compatibilità delle licenze in un prodotto specifico, vanno confermate da un consulente in proprietà intellettuale prima di qualsiasi rilascio commerciale.
@@ -227,7 +280,7 @@ Queste informazioni servono a pianificare il lavoro tecnico e non sono un parere
 | EP 2 099 024 B1 / US 8,022,286: oggetti nota polifonici | Celemony / Neubäcker | attivo fino al 2029 circa | restare monofonici |
 | Famiglia Smule: correzione da partitura su dispositivi portatili e social | Smule | brevetti USA attivi | evitare quelle combinazioni |
 | US 10,283,099: armonie nella tonalità dell'accompagnamento | Sing Trix | non verificato | tonalità da sidechain solo per scegliere la scala, senza armonie |
-| US 12,334,104 B2: allineamento a un segnale guida | Synchro Arts | concesso nel 2025 | niente allineamento a una traccia guida senza revisione legale |
+| US 12,334,104 B2 e US 7,825,321 B2: modifica di un segnale rispetto a uno guida | Synchro Arts, ora LANDR | attivi (fino al 2043 e al 2029 secondo Google Patents) | niente allineamento né trasferimento del profilo; la guida di Rescue usa solo la nota, come un bersaglio MIDI (vedi sopra) |
 | US 11,756,530: stima del pitch auto-supervisionata | non verificato (probabilmente Google) | non verificato | restare su DSP documentato |
 | US 12,142,287: inviluppi formantici | non verificato | da trattare come attivo | usare stimatori classici documentati |
 | DVA: preservazione del vibrato | Antares | in attesa, non pubblicato | pubblicare metodo e prior art in anticipo |
@@ -298,7 +351,7 @@ Le sezioni precedenti si traducono in una tabella di corrispondenze tra le richi
 
 **I benchmark riproducibili sono il terreno su cui nessun concorrente compete.** Il protocollo dovrebbe combinare tre tipi di dati. Il primo sono segnali con F0 esatta: MDB-stem-synth, solo per la ricerca, e un generatore interno di canto con sorgente glottale e filtro formantico, che produca vibrato, glissati, jitter, respiro, vocal fry e fondamentale mancante da 44,1 a 192 kHz. Il secondo sono riferimenti con laringografo (PTDB-TUG), il terzo canto annotato (VocalSet, vocadito). Tutti vanno degradati con i rumori NOISEX-92, da 20 a −5 dB, e con risposte all'impulso con T60 da 100 a 500 ms. Le metriche coprono la precisione del tracking: RPA e RCA a 50, 25 e 10 cent, GPE, FPE, VDE, FFE ed errori d'ottava per classe di rapporto. Includono anche la curva accuratezza/lookahead che manca in letteratura, l'errore di calibrazione della confidenza, la latenza misurata contro quella dichiarata e la CPU per istanza. Si aggiungono le metriche di nota confrontate con il limite umano di vocadito, l'errore sulla frequenza e sull'estensione del vibrato preservato e la frequenza dei cambi di target sulle note tenute con vibrato. L'ultima è la distanza tra inviluppi. Test d'ascolto MUSHRA e il test adattivo MPT misurano la qualità e l'udibilità della stonatura residua. Le baseline (YIN, pYIN, SWIPE, RAPT, REAPER, Harvest, e CREPE solo come riferimento) vanno pubblicate con i parametri e con gli script nel repository.
 
-**Il rigore legale fa parte dell'architettura.** La build AGPL si limita a JUCE, al VST3 SDK e a componenti con licenza permissiva. La sostengono un registro di provenienza paper → equazione → file, un controllo SPDX in CI che fallisce se trova intestazioni copyleft esterne e un CLA per chi contribuisce. ZYGOTE resta monofonico ed evita le combinazioni coperte da Smule, le armonie nella tonalità dell'accompagnamento e l'allineamento a una traccia guida. Pubblica presto e con data certa il proprio metodo di preservazione del vibrato, con i riferimenti alla prior art. Ricontrolla le pubblicazioni di Antares a ogni release. Prima di qualsiasi edizione commerciale, commissiona una ricerca di libertà di attuazione (freedom to operate) e una verifica del marchio.
+**Il rigore legale fa parte dell'architettura.** La build AGPL si limita a JUCE, al VST3 SDK e a componenti con licenza permissiva. La sostengono un registro di provenienza paper → equazione → file, un controllo SPDX in CI che fallisce se trova intestazioni copyleft esterne e un CLA per chi contribuisce. ZYGOTE resta monofonico ed evita le combinazioni coperte da Smule, le armonie nella tonalità dell'accompagnamento e l'allineamento a una traccia guida (dalla 0.5.0 una guida può dire la nota, non il tempo né il profilo). Pubblica presto e con data certa il proprio metodo di preservazione del vibrato, con i riferimenti alla prior art. Ricontrolla le pubblicazioni di Antares a ogni release. Prima di qualsiasi edizione commerciale, commissiona una ricerca di libertà di attuazione (freedom to operate) e una verifica del marchio.
 
 ## Conclusione
 

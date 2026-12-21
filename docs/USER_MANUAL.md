@@ -2,52 +2,99 @@
 
 ## Avvio rapido
 1. Inserisci ZYGOTE TUNE sulla traccia vocale (mono o stereo).
-2. Scegli **Voice** in base all'estensione del cantante (riduce latenza ed errori d'ottava) e
-   **Quality** (Live per registrare, Standard/High in mix).
-3. Imposta **Key** e **Scale**, oppure lascia cantare qualche frase: il pannello **AUTO KEY** mostra
-   la tonalità più probabile con le alternative; **APPLY KEY** si attiva solo quando la stima è
-   affidabile (probabilità ≥ 60 %, margine ≥ 15 % sulle tonalità non imparentate, ≥ 16 note).
-4. Scegli una **modalità** o un preset e regola **Retune**.
+2. Scegli **Quality**: Live per cantarci dentro (≈ 3 ms), High per il mix.
+3. Imposta **Key** e **Scale**, oppure premi **FIND KEY** e lascia suonare la melodia (circa 16 note): tonalità e scala si
+   impostano da sole. È il passo che conta di più: con la scala giusta una nota cantata a metà strada non finisce
+   mai su una nota sbagliata.
+4. Scegli come deve suonare (NATURAL, STUDIO, MODERN…) e, se serve, regola **Retune** e **Strength**.
 
-## Modalità (impostazioni consigliate applicate con un clic; Ctrl+clic cambia solo l'etichetta)
+## Due viste: SIMPLE e ADVANCED
+**SIMPLE** mostra solo quello che serve per una ripresa, con una frase sotto ogni controllo: sei modi di suonare, la
+tonalità, cinque manopole (Retune, Strength, Vibrato, Formant, Humanize), l'interruttore del vibrato, **RESCUE** e **OUT OF
+CONTROL**. **ADVANCED** ha gli stessi comandi al loro posto e in più l'analisi, l'editor delle note (**EDIT NOTES**) e una
+scheda per ogni domanda:
+
+| Scheda | Risponde a |
+|---|---|
+| CORRECTION | Quanta tolleranza, quanta prova per cambiare nota, quanto in fretta sulle note brevi e lunghe |
+| VIBRATO | Che cosa fare del vibrato del cantante, e che vibrato aggiungere |
+| RESCUE | Come aiutare chi è molto stonato |
+| NATURALNESS | Che cosa resta di umano: tremolio, code, note tenute, di che cosa è fatto Humanize |
+| FORMANT | Il timbro: preservazione, contrasto, freeze, monitor |
+| MIDI & CHORDS | Note bersaglio dalla tastiera, accordi |
+| OUTPUT | Trasposizione, livelli, limitatore, motore |
+| VOICE RANGE | Dove cercare l'altezza, calibrazione della voce |
+
+La riga in basso spiega il controllo sotto il mouse. La vista scelta viene ricordata.
+
+## Modalità (impostazioni consigliate applicate con un clic; Ctrl+clic cambia solo la strategia)
 | Modalità | Definizione tecnica |
 |---|---|
-| Natural | Retune 60 ms Smooth, Strength 80 %, Flex 15 cent, vibrato e micro-variazioni intatti, Natural Sustain 60 %, Humanize 30 %, Quality High |
-| Studio | Retune 25 ms Smooth, Strength 100 %, Flex 5 cent, Pitch Sustain 30 %, Quality High |
-| Live | Retune 20 ms, Stabilizer 40 %, Quality Live (≈ 3 ms) |
-| Modern | Retune 10 ms, transizioni Quantize, vibrato 60 %, micro 50 %, Natural Sustain 50 %, Pitch Sustain 50 % |
+| Natural | Retune 50 ms Smooth, Strength 85 %, Flex 10 cent, vibrato e micro-variazioni intatti, Natural Sustain 40 %, Humanize 20 %, Release 50 %, Quality High |
+| Studio | Retune 15 ms Smooth, Strength 100 %, nessuna tolleranza: ogni nota arriva sulla sua altezza. Micro 80 %, Pitch Sustain 30 %, Quality High |
+| Live | Retune 15 ms, Strength 100 %, Quality Live (≈ 3 ms) |
+| Modern | Retune 8 ms, transizioni Quantize, vibrato 60 %, micro 50 %, Pitch Sustain 50 % |
 | Classic | Retune 5 ms Exponential, transizioni Quantize, vibrato e micro 30 % |
 | Hard Tune | Retune 0, Quantize, vibrato e micro 0, Pitch Sustain 100 %, Stabilizer 70 % |
 | Robot | come Hard Tune con Stabilizer 90 % |
-| Electronic | Retune 0, transizioni Steps 60 ms, vibrato artificiale quadro 35 cent, formanti +200 cent |
-| Natural Vibrato | Retune 30 ms, vibrato 100 %, Natural Sustain 100 %, Pitch Sustain 50 % (centro bloccato, vibrato vivo) |
+| Electronic | Retune 0, transizioni Steps 60 ms, vibrato artificiale quadro 35 cent |
+| Natural Vibrato | Retune 20 ms, vibrato 100 %, Natural Sustain 100 %, Pitch Sustain 50 % (centro bloccato, vibrato vivo) |
 | Manual | tutto neutro: nessuna intelligenza di durata, Stabilizer 0 |
+
+Una modalità decide *come* correggere: non tocca mai Formant, l'interruttore del vibrato, Rescue e Out Of Control.
 
 ## Controlli principali
 - **Retune** (−200…+1000 ms): positivo = tempo per arrivare al 90 % della nota; 0 = istantaneo;
   negativo = anticipazione (la correzione arriva esattamente all'attacco della nota successiva;
   limite: Standard −20, High −100, Ultra −200 ms, Live nessuno). Trascina con Shift per la
   regolazione fine, con Ctrl+Shift per la super-fine; doppio clic azzera; il valore si può digitare.
-- **Retune Curve**: Exponential, Smooth (nessuno scatto iniziale), Linear (tempo esatto).
-- **Strength**: percentuale dell'errore rimosso. **Flex Tune**: zona in cent lasciata intatta attorno
-  al target (con **Flex Knee** per il bordo morbido).
-- **Stabilizer**: isteresi e persistenza prima di cambiare nota; elimina il "flutter" tra due note.
-- **Transition** + stile: Natural (mantiene i glissandi), Quantize (gradino), Glide, Steps.
-- **Vibrato** e **Micro** (−100…200 %): quanto del vibrato e delle micro-variazioni originali
-  resta, indipendentemente dal Retune. 0 % appiattisce, valori negativi invertono, > 100 % esagera.
-- **Humanize**: correzione progressivamente più morbida sulle note lunghe e micro-variazione
-  naturale riproducibile dove è stata tolta.
-- **Nat. Sustain**: riporta vibrato e micro-variazioni sulle note sostenute.
-- **Pitch Sustain**: blocca il centro delle note sostenute sul target (meno deriva) senza toccare
-  il vibrato. Natural Sustain e Pitch Sustain sono indipendenti.
-- **Formant**: spostamento dei formanti in cent, indipendente dal pitch.
+- **Strength**: percentuale dell'errore rimosso. 100 % = sulla nota.
+- **Vibrato** (0…200 %) e **VIBRATO ON/OFF**: quanto del vibrato del cantante resta, qualunque sia il Retune. 100 % come cantato,
+  200 % il doppio, 0 % nessuno. Da 0 in giù è spento. Con l'interruttore su OFF non c'è alcun vibrato, né del cantante né
+  aggiunto, su nessuna nota, per quanto acuta o larga; nessun'altra manopola lo riporta.
+- **Formant**: colore della voce in cent, indipendente dall'altezza. Dalla 0.5.0 funziona in ogni qualità, Live compresa.
+- **Humanize**: allenta il risultato (note lunghe più morbide, scoop mantenuti, micro-variazione riproducibile). Le sue parti
+  sono nella scheda NATURALNESS.
+- **HOLD NOTE** (ADVANCED): congela la nota bersaglio.
 
-## Pannelli avanzati
-- **EXPRESSION**: Micro, Short Notes (correzione più rapida di attacchi e note brevi), Sustain
-  Threshold, Release (preserva le cadute di fine nota), Confidence Gate, Flex Knee.
-- **VIBRATO SYNTH**: vibrato artificiale (Depth, Rate, Delay, Attack, Variation riproducibile, forma).
-- **FORMANT & OUTPUT**: Preserve (100 % = formanti fermi quando il pitch si muove), Transpose, Fine,
-  riferimento A4, Input, Output, Mix (allineato in latenza).
+## Che cosa corregge e che cosa lascia
+ZYGOTE TUNE segue le **note**, non l'altezza istante per istante. Note calanti o crescenti, attacchi dal basso, scivolamenti
+che tornano indietro, note strascicate: tutto finisce sulla nota giusta. Restano il vibrato (nella misura scelta), il
+tremolio fine (**Micro**) e i passaggi veri fra due note: con stile di transizione *Natural* un glissato rapido resta un
+glissato, ma parte e atterra netto; uno scivolamento lento passa da nota a nota.
+
+## RESCUE: per chi è molto stonato
+Un correttore normale manda ogni nota alla **più vicina**; chi stona di più di un quarto di tono finisce spesso su quella
+sbagliata. Rescue cerca la nota **intesa**: impara mentre canti se sei sempre calante o crescente, se stringi gli intervalli e
+quanto sbagli, e legge ogni sillaba attraverso queste abitudini e la tonalità del brano.
+1. Imposta Key e Scale **a mano** (una voce stonata non fa trovare la tonalità).
+2. Accendi **RESCUE** e regola **Amount**: basso = si fida della voce, alto = si fida della tonalità.
+3. Fai suonare la traccia una volta: le abitudini del cantante restano in memoria anche dopo lo stop. **FORGET SINGER**
+   (scheda RESCUE) le cancella quando entra un'altra voce.
+
+- **Syllable Hold**: una sillaba, una nota, per quanto la voce vaghi. **Learn**: quanto contano le abitudini imparate.
+- **FOLLOW GUIDE**: quando la voce da sola non basta. Canta o suona la melodia una volta su un'altra traccia (una voce, un
+  piano, un synth, una nota per volta) e mandala all'ingresso *Guide* (side-chain) del plugin: chi canta segue quella melodia,
+  nella propria ottava. La guida non si sente. In FL Studio: instrada la traccia guida verso quella della voce come
+  side-chain, poi nella finestra del plugin (ingranaggio → Processing) assegna il secondo ingresso.
+
+Che cosa aspettarsi (91 melodie vere stonate apposta, quota di tempo sulla nota intesa, Standard): sempre calante 72 % → 86 %; scarso
+51 % → 59 %; disperato 32 % → 38 %. Con la guida 96–97 % per tutti. Chi è intonato non ne ha bisogno: con Rescue acceso scende dal 97 al 94 %.
+
+## OUT OF CONTROL
+Il motore indomito delle versioni fino alla 0.4: i bersagli si muovono dentro i vibrati larghi, le sbavature passano, Vibrato
+sotto lo 0 % capovolge il vibrato. È un effetto. Rescue non agisce finché è acceso.
+
+## Schede ADVANCED
+- **CORRECTION** — *Flex Tune*: zona in cent lasciata intatta attorno al target (*Knee* = bordo morbido; *Dynamic* la allarga su note di
+  passaggio e altezze incerte). *Stabilizer*: quanta prova serve per passare a una nuova nota (*Hysteresis* e *Persistence* ne sono le
+  due parti). *Transition* + *Trans. Time*: Natural, Quantize (gradino), Glide, Steps. *Retune Curve*: Exponential, Smooth, Linear.
+  *Short Notes*: correzione più rapida di attacchi e note brevi. *Long Notes*: più lenta sulle note tenute. *Conf. Gate*.
+- **VIBRATO** — del cantante: *Nat. Sustain* ne restituisce un po' sulle note tenute se lo hai ridotto, *Rate* ne cambia la velocità. Da
+  aggiungere: *Depth*, *Rate*, *Delay*, *Attack*, *Release*, *Variation* (60 % = irregolare come un cantante allenato, 0 % = macchina),
+  forma e sincronizzazione al tempo (1/1 … 1/16T). Se il cantante ha già un vibrato, viene approfondito il suo: mai due insieme.
+- **NATURALNESS** — *Micro*, *Pitch Sustain* (blocca il centro delle note tenute senza toccare il vibrato), *Release* (code naturali), quando una
+  nota conta come tenuta, e le quattro parti di Humanize: *Long Notes*, *Scoops*, *Variation*, *Overshoot*.
 
 ## Tastiera e scale
 La tastiera mostra le note consentite (scala sulla tonalità), la nota cantata (contorno blu), il
@@ -65,9 +112,9 @@ fase della nota e durata, vibrato (frequenza ed estensione), correzione applicat
 
 ## Scorciatoie e interfaccia
 Tab/Shift+Tab tra i controlli, frecce per regolare, Ctrl+Z / Ctrl+Y annulla e ripeti, finestra
-ridimensionabile (interfaccia vettoriale scalata), tooltip su ogni controllo.
+ridimensionabile (interfaccia vettoriale scalata), spiegazione di ogni controllo nella riga in basso.
 
-## Motore di risintesi (scheda FORMANT & OUTPUT)
+## Motore di risintesi (scheda OUTPUT)
 - **Auto (Hybrid)** (default): PSOLA sulla voce pulita, vocoder di fase sui passaggi con respiro, rumore,
   rientri o più voci, con dissolvenza frame per frame. Nessuna latenza in più in Standard con Wide.
 - **Voice (PSOLA)**: solo il motore a periodi (il più leggero).
@@ -76,7 +123,7 @@ ridimensionabile (interfaccia vettoriale scalata), tooltip su ogni controllo.
   in più in Standard e più CPU.
 - In qualità Live si usa sempre il motore a bassa latenza. Cambiare motore ri-prepara il motore audio.
 
-## Formanti: Contrast e Freeze (scheda FORMANT & OUTPUT, v0.2.0)
+## Formanti: Contrast e Freeze (scheda FORMANT)
 - **Contrast** (−100…+100 %): valori negativi appiattiscono i picchi formantici (suono più neutro, al limite
   sussurrato/robotico), positivi li accentuano (voce più presente e articolata).
 - **FREEZE**: blocca il timbro della prossima vocale stabile; la melodia continua a muoversi con quel timbro.
@@ -88,31 +135,24 @@ ridimensionabile (interfaccia vettoriale scalata), tooltip su ogni controllo.
   restano al loro posto anche trasponendo. Sotto i 40 cent di correzione il filtro resta spento (lo spostamento
   dei formanti non si sentirebbe) e la correzione è una pura linea di ritardo.
 
-## Limitatore di sicurezza (scheda FORMANT & OUTPUT, v0.3.0)
+## Limitatore di sicurezza (scheda OUTPUT)
 - **LIMITER** (attivo di default) e **Ceiling** (−12…0 dB, default −0.3 dB): dalla 0.4.0 è un limitatore
   **true peak** (picchi tra i campioni stimati con sovracampionamento 4×) con lookahead: attacco a rampa morbida,
   rilascio 50 ms, guadagno comune ai canali. Costa 31 campioni di latenza fissa (0.65 ms a 48 kHz), sempre inclusi
   nella latenza riportata all'host. Sotto il ceiling l'uscita è identica bit per bit. Riduzione nel pannello analisi.
 
-## Schede HUMANIZE e MIDI & CHORDS
-- **HUMANIZE**: quote della manopola Humanize — Naturalness (note lunghe più morbide e libere fino a 12 cent),
-  Expressiveness (mantiene gli scoop d'attacco), Pitch Variation (micro-variazione naturale solo dove manca),
-  Transition Humanize (overshoot naturale sulle transizioni artificiali); isteresi e persistenza del Note
-  Stabilizer al 100 %.
-- **EXPRESSION**: anche Dynamic Flex, Long Notes (correzione più lenta delle note lunghe) e Duration Sensitivity.
-- **VIBRATO SYNTH**: Release (sfuma prima della fine nota), Nat. Rate (velocità del vibrato del cantante, con la
-  sua profondità) e Sync al tempo dell'host (1/1 … 1/16T).
-- **MIDI & CHORDS**: Chord Mode (Off, MIDI = le note tenute sono l'accordo con MIDI Mode Off, Manual = radice e
-  tipo scelti), Chord Gravity, canale MIDI (Omni = tutti), VELOCITY (la velocity scala la forza nelle modalità
-  Target). Clic destro su un tasto della tastiera: nota bersaglio virtuale. **HOLD** congela la nota bersaglio.
+## MIDI e accordi (scheda MIDI & CHORDS)
+- *Chord Mode*: Off, MIDI (le note tenute sono l'accordo, con MIDI Mode Off), Manual (radice e tipo scelti). *Chord Gravity*:
+  quanto le note dell'accordo attirano le altezze intermedie. Canale MIDI (Omni = tutti). VELOCITY: la velocity scala la
+  forza nelle modalità Target. Clic destro su un tasto della tastiera: nota bersaglio virtuale.
 
-## Voce: calibrazione (scheda VOICE)
+## Voce: calibrazione (scheda VOICE RANGE)
 Premi CALIBRATE e canta ~8 secondi nella tua estensione abituale: range (5–95 %), altezza tipica, intonazione
 mediana, vibrato, brillantezza e formanti medi. APPLY RANGE imposta Voice = Custom (Calibrated) con l'intervallo
 di ricerca suggerito (meno latenza, meno errori d'ottava). SAVE/LOAD PROFILE salva e richiama profili JSON in
 Documenti/ZYGOTE TUNE/Voices. Il range calibrato non viene salvato nei preset.
 
-## Pitch Editing Studio (pulsante STUDIO)
+## Pitch Editing Studio (ADVANCED, pulsante EDIT NOTES)
 1. Premi **CAPTURE** e avvia l'host: l'altezza della traccia viene registrata sulla timeline dell'host (una
    nuova cattura dello stesso tratto lo sostituisce). Le note vengono segmentate mentre canti.
 2. **SELECT**: clic, Shift-clic o riquadro per selezionare; trascina in verticale per cambiare il target

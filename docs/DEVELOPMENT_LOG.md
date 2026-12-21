@@ -124,3 +124,40 @@ Registro cronologico delle decisioni tecniche, dei risultati misurati e dei prob
   forti di 2 dB trasponendo, clic quando il filtro serviva di nuovo durante la dissolvenza. Tutti corretti, con test.
 - Metodo: simulazione esatta sui dump (0 frame di differenza dal motore), griglie sotto il minuto, test in 5 parti in
   parallelo.
+
+### Le segnalazioni di un produttore, nella stessa release
+
+Un produttore professionista ha provato la 0.4.1: il vibrato torna anche a 0 % o −100 % e sulle note alte le note si spezzano; Formant
+non fa nulla se non con un preset; la correzione è precisa ma non decisa, le sbavature restano; troppi comandi; niente per chi è
+davvero stonato. Ogni punto è stato prima riprodotto con una misura.
+- **Vibrato**: vero. A 0 % un vibrato di ±93 cent usciva a ±61–91, a −100 % capovolto fino a ±137, e la nota bersaglio cambiava 4–11 volte al
+  secondo. Cause: Natural Sustain lo riportava sulle note tenute, i valori negativi lo invertono, il target era la nota più vicina a
+  una media mobile. Rifatto il nucleo: un tracciatore di note (cammino di costo minimo) e un osservatore del vibrato a poli imposti. Provati e
+  scartati: costo di cambio uguale per tutti gli intervalli, finestra di fit per il vibrato (centri sbagliati), compensazione della
+  deriva (peggiorava la nota giusta).
+- **Due difetti trovati dai test vecchi** sul nucleo nuovo: le note veloci di un melisma facevano "suonare" l'osservatore come un vibrato, e dopo una
+  scivolata rapida la nota arrivava 25 ms tardi. Corretti: nota giusta 0.986 → 0.991, arrivo sulla nota nuova p90 25 → 8–10 ms.
+- **Formant**: vero solo in Live, dove fino alla 0.4.1 la manopola non aveva alcun effetto (0 cent misurati); i preset cambiano la
+  qualità, e per questo "funzionava coi preset". Il filtro della 0.5.0 lo aveva già risolto; ora c'è un test per ogni qualità e motore, e le
+  modalità non azzerano più la manopola.
+- **Decisione**: la modalità Studio lasciava apposta tolleranza, sustain naturale e code. Nuova tabella; i glissati partono e atterrano netti, quelli
+  lenti vanno da nota a nota. Il comportamento di prima è *Out Of Control*, identico bit per bit su 1656 render.
+- **Rescue**: studio, simulatore (91 melodie vere stonate; 109 prima di togliere i doppioni), decodificatore bayesiano. Il primo modello imparava troppo piano: mancava la
+  precisione del cantante fra le cose da imparare. La decisione presa nei primi 60 ms restava incollata: ora è provvisoria.
+  Senza guida il limite è l'informazione; con la guida la quota sale al 96–97 % per tutti.
+- **Interfaccia**: SIMPLE e ADVANCED. FIND KEY al posto di APPLY KEY e RESET.
+- I quattro processi dei test usavano un ordine casuale diverso, quindi non si dividevano davvero i casi: ora l'ordine è fisso.
+- **Il report di correzione rifatto alla fine** ha mostrato tre difetti del nucleo nuovo, tutti corretti con test:
+  - Vibrato 50 % ne lasciava un quarto: il guadagno era applicato due volte (dalla miscela dei due percorsi e dall'espressione). A 100 % ne
+    restava il 95 %: un vibrato fra due osservatori era ruotato alla velocità della griglia, non alla sua, e visto dall'osservatore un po'
+    in ritardo e attenuato. Ora la velocità si misura dai fasori e ogni osservazione è divisa per la risposta del suo osservatore (forma
+    chiusa); senza lookahead questa divisione peggiorava il Live ed è tolta.
+  - Una nota tenuta a metà fra due semitoni con un'oscillazione lenta di 15 cent cambiava una volta al secondo (la 0.4.1 no, con Stabilizer
+    50–100 %). Provati: fattore di permanenza sul prezzo del cambio (o fermava l'ondeggiamento o costava note giuste), più prova solo dove
+    l'altezza è ambigua (non bastava). Tenuto: isteresi solo sulla nota tenuta e solo finché la voce resta dove la cantava (14–31 cent).
+  - Il PSOLA leggeva la correzione all'istante di uscita del grano, fino a mezzo periodo e più lontano dal periodo che ricostruisce: dentro
+    un vibrato erano 5–10 cent. Letta a metà del periodo, il residuo di un vibrato spento scende da 9.6 a 1.8 cent (0.4.1: 10.4).
+- **Provato e scartato**: rendere più economico il cambio di nota quando la voce si è allontanata di 45–80 cent dalla nota tenuta. Gli
+  attacchi legati lenti arrivavano prima (Standard, p90 8 → 2–5 ms), ma i cambi di nota sbagliati sul vibrato crescevano da 0.23 a 0.31–0.45
+  al secondo: proprio il difetto segnalato. Resta il prezzo: su vocadito in Standard il 4.1 % delle note arriva alla sua altezza più di 50 ms
+  dopo l'inizio della parte ferma, contro il 2.5 % della 0.4.1, mentre il tempo sulla nota giusta sale da 0.974 a 0.985.

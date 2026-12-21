@@ -9,7 +9,8 @@ promising a result on a person.
     .venv\\Scripts\\python.exe -I Research\\Python\\run_rescue_benchmark.py [--modes live,standard,high] [--workers 6]
         renderer.exe ["renderer.exe::rescue=1" "renderer.exe::rescue=1 rescueGuide=1" ...]
 
-The first run analyses the recordings and caches the tracks (Research/Output/rescue); the planner alone is then run on them
+The first run analyses the recordings with the LAST renderer given and caches the tracks (Research/Signals/generated/real/rescue,
+gitignored; --fresh to redo it); the planner alone is then run on them
 (--plan), a few seconds for each configuration. With rescueGuide=1 the guide is the same melody sung in tune, up to 40 ms early
 or late and possibly an octave away.
 

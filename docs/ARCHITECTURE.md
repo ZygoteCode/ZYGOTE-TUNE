@@ -8,7 +8,9 @@
 | — Core | `Core/` | convenzioni (`MathUtils.h`), FFT radix-2, filtri TPT e decimatore, FIFO SPSC e triple buffer |
 | — Analisi | `PitchDetection/PitchAnalyzer` | MEPC: decimazione, YIN/NCCF via FFT, evidenza armonica, candidati, Viterbi a ritardo fisso, voicing, confidenza |
 | — Contesto armonico | `HarmonicContext/` | libreria di scale, Auto Key (profili tonali, posteriore, ambiguità) |
-| — Correzione | `PitchCorrection/CorrectionPlanner` | ZAPTE: centro, vibrato, target e stabilizzatore, traiettoria, retune, espressione, durata, humanize, vibrato artificiale, formanti, MIDI |
+| — Correzione | `PitchCorrection/CorrectionPlanner` | ZAPTE: scomposizione, target, glissati, retune, espressione, durata, humanize, vibrato da aggiungere, formanti, MIDI |
+| — Note e vibrato | `PitchCorrection/NoteTracker`, `VibratoObserver` | quale nota si canta (cammino di costo minimo), vibrato e centro senza guardare avanti (0.5.0) |
+| — Rescue | `PitchCorrection/MelodyDecoder` | la nota intesa da chi stona: scarto, compressione e precisione imparati nota per nota (0.5.0) |
 | — Risintesi | `Resynthesis/` | `PsolaShifter` (formant-preserving), `LiveShifter` (bassa latenza), tracce temporali analisi→risintesi |
 | — Orchestrazione | `ZviaProcessor` | catena completa, budget di latenza per modalità, telemetria lock-free |
 | Plugin (JUCE) | `Source/PluginProcessor`, `Parameters`, `Presets`, `PluginEditor`, `UI` | parametri, MIDI, stato, preset, interfaccia |
@@ -41,12 +43,17 @@ dell'audio che il motore sta per leggere, misurata su un periodo dei campioni pi
   usano generatori con seme fisso); l'uscita non dipende dalla suddivisione in blocchi
   (test di invarianza con blocchi da 64 e 1000 campioni: differenza esattamente 0).
 
+### Ingresso Guide (0.5.0)
+Secondo bus d'ingresso, spento finché l'host non lo collega. `ZviaProcessor::process` lo riceve come puntatore a parte, lo analizza
+con un secondo `PitchAnalyzer` solo quando Rescue e *Follow Guide* sono attivi e non lo scrive mai in uscita. Le abitudini imparate del
+cantante vivono nel pianificatore e sopravvivono a `reset()`; *Forget Singer* passa per un flag atomico.
+
 ## 4. Stereo
 Analisi sul segnale mid; i marker PSOLA (o il ritardo del motore Live) sono condivisi dai due
 canali, quindi l'immagine stereo non cambia e i canali non possono decidere note diverse.
 
 ## 5. Parametri e stato
-49 parametri con ID stabili (`Parameters/ParameterLayout.h`), tra cui 12 interruttori di nota per
+83 parametri con ID stabili (`Parameters/ParameterLayout.h`), tra cui 12 interruttori di nota per
 le scale personalizzate. Lo stato salva l'albero dei parametri con `stateVersion` e versione del
 plugin; i preset sono JSON versionati (`zygote-tune-preset` v1) incorporati nel binario
 (`Presets/Factory`) più i preset utente in `Documenti\ZYGOTE TUNE\Presets\User`.
@@ -81,6 +88,7 @@ precedenti documentati in Melodyne, VariAudio e Waves Tune.
 | Calibrazione | `DSP/Analysis/VoiceCalibration.h` | statistiche della voce dai frame del motore |
 | Studio (GUI) | `UI/StudioView`, `UI/StudioInspector` | editor sulla timeline, inspector per nota |
 | Voce (GUI) | `UI/VoicePanel` | calibrazione, profili JSON |
+| Viste (GUI) | `PluginEditor`, `UI/Cards` | SIMPLE e ADVANCED sono due disposizioni degli stessi controlli; la scelta è in `Documenti/ZYGOTE TUNE/interface.json` (0.5.0) |
 
 Thread: lo Studio vive sul message thread (timer a 10 Hz del processore: drena la FIFO di cattura, segmenta,
 pubblica il piano in un `SnapshotBuffer` senza copia per il lettore); il thread audio legge il piano una volta

@@ -1,6 +1,6 @@
 # Pitch detection benchmark (generated)
 
-Generated 2026-12-20 by `Research/Python/run_pitch_benchmark.py` on the synthetic suite of `zt/signals.py` (48 kHz, search range 65-1200 Hz (50-1200 Hz for the vocal-fry case), hop 2.5 ms). Ground truth is exact by construction; frames within 30 ms of voicing edges and the first/last 50 ms are excluded from accuracy metrics. **Synthetic material only**: real recordings (with annotated F0) are still needed before claiming real-world accuracy.
+Generated 2026-12-21 by `Research/Python/run_pitch_benchmark.py` on the synthetic suite of `zt/signals.py` (48 kHz, search range 65-1200 Hz (50-1200 Hz for the vocal-fry case), hop 2.5 ms). Ground truth is exact by construction; frames within 30 ms of voicing edges and the first/last 50 ms are excluded from accuracy metrics. **Synthetic material only**: real recordings (with annotated F0) are still needed before claiming real-world accuracy.
 
 ## Raw pitch accuracy (fraction of voiced reference frames within 50 cents)
 

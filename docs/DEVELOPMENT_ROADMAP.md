@@ -40,4 +40,6 @@ difetti trovati corretti; 199 preset.
    canto); restano gli attacchi un'ottava sotto e i raddoppi puliti delle voci acute.
 8. ~~Live: correzione dell'audio in uscita e formanti al loro posto~~ (0.5.0). Idea aperta: la stessa finestra corta,
    centrata, anche in Standard/High/Ultra, dove oggi il Live segue meglio i movimenti veloci.
-9. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).
+9. ~~Note seguite come note, vibrato davvero spento, Rescue per chi è molto stonato, vista semplice~~ (0.5.0, segnalazioni di un
+   produttore). Da fare con persone vere: prove d'ascolto di Rescue con cantanti stonati e confronto con i correttori commerciali.
+10. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).

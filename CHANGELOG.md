@@ -4,6 +4,90 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-21
+
+A professional producer tried 0.4.1 and told us what was wrong with it. Every point was reproduced with a measurement
+first; this release is the answer. Compared with 0.4.1 on the same real recordings, measured on the audio output.
+
+### Added
+- **Rescue**, for singers who are far off key (off by default): corrects to the note that was *meant* instead of the nearest
+  one. It learns, note by note, how flat or sharp the singer is, how squeezed the intervals and how large the errors are, and
+  reads every syllable through those habits and the key. Amount, Syllable Hold, Learn; what it learned survives a stop and
+  can be forgotten.
+- **Follow Guide**: a second input (side-chain) for a voice or an instrument that plays the melody. The singer follows it in
+  their own octave; the guide is never heard, and may be up to 80 ms early or late.
+
+  | time on the note that was meant (91 real melodies, sung badly on purpose; Standard) | 0.4.1 | Rescue | with a guide |
+  |---|---|---|---|
+  | always flat or sharp | 70 % | **86 %** | **96 %** |
+  | squeezed intervals | 62 % | **72 %** | **96 %** |
+  | poor singer | 50 % | **59 %** | **96 %** |
+  | hopeless singer | 32 % | **38 %** | **96 %** |
+
+- **Vibrato On/Off**: off means no vibrato at all, neither the singer's nor an added one, on any note.
+- **Simple and Advanced views.** Simple has what a take needs, with a caption under every control; Advanced has one page per
+  question. The bottom line explains the control under the mouse.
+- **FIND KEY** sets key and scale once, as soon as the detection is sure.
+- **Out Of Control**: the note logic of 0.4.1, bit for bit, as an effect.
+- **Live keeps the formants in place**, and Formant, Preserve, Contrast and Freeze work in Live too, without added latency.
+- 13 presets (214 in all) and a *Rescue & Off-Key Singers* category.
+
+### Changed
+- **Notes are tracked as notes.** The target used to be the note nearest to a moving average of the pitch: a wide vibrato on a
+  high note changed it 4 to 11 times a second. It is now the cheapest path over the allowed notes. Right note on singing
+  with vibrato 86 % → 99 % in Live, 90 % → 99 % in Standard, 94 % → 99.8 % in High; wrong changes per second 5.0 → 0.26, 3.3 → 0.23
+  and 1.8 → 0.08. A note held half-way between two semitones still does not flutter (Stabilizer).
+- **Vibrato at 0 % (and below) removes it.** Of a real ±68-cent vibrato 0.4.1 left 51, 22 and 28 cents in Live, Standard and High, brought
+  it back on held notes and turned it upside down below 0 %; 3.5, 2.4 and 2.2 cents are left now (medians on the audio output, 25 VocalSet
+  singers, default settings of each version). Wrong changes of note inside a vibrato: 3.7, 2.7, 1.1 → 0.34, 0.21, 0.14 per second; on high
+  notes 6.8 and 7.4 → 1.2 and 0.6 in Live and Standard, 0.6 → 0 in High. Vibrato 50 % keeps half of it.
+- **An added vibrato sounds sung**: it opens up, varies from swing to swing as much as that of trained singers, never jumps at a
+  note change, and deepens the singer's own vibrato instead of beating against it.
+- **Studio corrects to the end**: retune 15 ms, no tolerance, no natural sustain, no release exception. Natural stays gentle. A mode no
+  longer touches Formant.
+- **Glides and slurs**: a quick glide to another note stays, but leaves and lands cleanly; a slur goes from note to note; a slide that comes
+  back is corrected.
+- **Live corrects the audio being played** instead of the audio of 15-20 ms earlier. Same latency.
+
+  | distance from the nearest semitone, real singing | 0.4.1 | 0.5.0 |
+  |---|---|---|
+  | Live, hard settings: median / 90 % of steady frames | 9.3 / 27.6 ct | **0.8 / 5.4 ct** |
+  | Live, natural settings: frames off by more than 25 ct | 33 % | **4 %** |
+  | Standard, hard settings: median / 90 % of steady frames | 1.6 / 8.5 ct | **0.9 / 4.0 ct** |
+  | Standard, natural: note centres, median / frames off by more than 25 ct | 3.6 ct / 7.8 % | **1.3 ct / 3.0 %** |
+  | High, natural: note centres, median / frames off by more than 25 ct | 4.5 ct / 10.3 % | **1.1 ct / 4.3 %** |
+
+- **Octave errors on singing down by 63 %** (Standard): the octave is held through moments in which the voice really doubles its
+  period.
+- 76 → 83 parameters.
+
+### Fixed
+- **The Formant knob did nothing in Live** (0 cents measured): presets change the quality, which is why it seemed to work only
+  with a preset. It moves the formants in every quality and with every engine, and has a test for each.
+- **Note starts in Standard, High and Ultra** (Auto and Voice engines) were slightly out of phase with the dry consonant they are
+  crossfaded from, and lost level. They start in phase now: voiced frames lost in the output fall by more than half.
+- With Strength at 0 the output is identical to the input in every quality, on real voices too. Until 0.4.1 that held for synthetic
+  signals only: Standard and High returned the voice moved by a fraction of a period, Live was not transparent above about 600 Hz.
+- Inside a fast movement of the pitch (a vibrato, a slide) Standard, High and Ultra applied the correction of every period up to half a
+  period early or late. It is now read on the period it is applied to: of a synthetic ±80-cent vibrato turned off, 10.4 cents were left
+  (0.4.1), 1.8 are left now.
+- Distortion and noise of Live at rest −109 → −148 dB, DC artefacts −113 → −162 dB.
+
+### Good to know
+- Sessions saved with 0.4.1 open with the new note logic, and a Vibrato below 0 % is now off; Out Of Control brings the old
+  behaviour back.
+- Live, transposing by ±300 cents: the shift error grows from 0.8-0.9 to 1.3-1.6 cents and the CPU from 5.9 to 7.8 % of a core: the price of
+  formants that stay in place. Live without transposition: 4.9 → 5.8 %; with a strong correction (hard tune) the formant filter works all the
+  time and Live needs up to about twice the CPU of 0.4.1 (5.9 → 10.8 % of a core, measured on a busy machine). The other qualities are unchanged.
+- With Vibrato at 100 % the singer's vibrato is kept as in 0.4.1 by median (61, 63, 66 of 68 cents in Live, Standard, High); on average
+  it comes out 3 cents smaller in Standard and High (62 and 64 against 65 and 67), where 0.4.1 also added jumps of note.
+- On slow legato steps of a semitone the new note is sometimes reached a little later than in 0.4.1 (Standard, vocadito: notes on their
+  pitch more than 50 ms into their steady part, 2.5 % → 4.1 %): the price of never jumping on a vibrato. The time spent on the right note
+  still rises (97.4 → 98.5 %).
+- Rescue is for singers who need it: on a singer in tune it costs a little (97 → 94 % of the time on the right note), and when it guesses wrong
+  it can be far off (more than two semitones away 0.5 % → 2.7 % of the time for an unsteady singer). It is measured on real voices with
+  simulated errors; it still has to be tried with singers who are really off key.
+
 ## [0.4.1] - 2026-12-21
 
 ### Added

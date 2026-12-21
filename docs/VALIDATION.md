@@ -212,3 +212,119 @@ alla 0.3.0, sul canto e sul parlato. Metodo: dump per frame delle grandezze usat
 - 107 casi DSP e 8 del plug-in. I nuovi test confrontano le regole nuove con quelle della 0.4.0 (`checks 0xF`) sulla
   stessa consonante sonora (100 % contro 67 % di frame voiced) e sullo stesso respiro (4.8 % contro 5.1 %).
 
+### 8.10 v0.5.0 — le note, il vibrato, Rescue, il Live
+
+Tutto è confrontato con la 0.4.1 (`Research/Tools/zygote_tune_render_v0.4.1.exe`) sulle stesse registrazioni. L'**uscita audio** è misurata con un
+analizzatore fisso (quello della 0.4.1, centrato) qualunque sia il motore sotto esame, e i frame che contano sono scelti solo
+sull'ingresso.
+
+#### Uscita su canto vero (`run_real_output_benchmark.py`)
+
+| registrazioni | qualità | impostazioni *hard*: mediana / p90 dal semitono | *natural*: centri delle note, mediana / p90 | *natural*: frame oltre 25 cent |
+|---|---|---|---|---|
+| vocadito (40) | Live | 9.28 / 27.6 → **0.82 / 5.4** | 8.54 / 35.4 → **2.53** / 38.3 | 32.8 % → **4.0 %** |
+| | Standard | 1.55 / 8.5 → **0.88 / 4.0** | 3.63 / 35.1 → **1.33 / 33.8** | 7.8 % → **3.0 %** |
+| (20) | High | 1.61 / 8.9 → **0.92 / 4.6** | 4.49 / 30.6 → **1.08 / 21.2** | 10.3 % → **4.3 %** |
+| VocalSet (104) | Live | 10.49 / 33.2 → **0.52 / 2.8** | 9.50 / 39.9 → **2.43 / 34.8** | 36.9 % → **13.5 %** |
+| | Standard | 1.28 / 10.0 → **0.68 / 2.4** | 6.94 / 35.9 → **1.61 / 32.8** | 23.5 % → **15.2 %** |
+| | High | 1.21 / 7.6 → **0.69 / 2.6** | 4.70 / 30.8 → **1.53 / 22.5** | 25.5 % → **17.7 %** |
+
+- L'unico numero più alto è il p90 dei centri in Live su vocadito (35.4 → 38.3). È un difetto della misura: i 88 tratti oltre 25 cent (97 con la
+  0.4.1) sono tutti scivolate lente su due note, e la media di un tratto "metà su una nota, metà sull'altra" cade in mezzo anche se
+  ogni istante è intonato. Istante per istante il p90 scende da 41.2 a 14.3 cent.
+- Su VocalSet i frame oltre 25 cent restanti sono il vibrato, che a 100 % resta com'è.
+- **Attacchi in fase** (Standard e High, PSOLA e Auto): la catena dei grani scivolava fuori dalla voce dove una consonante incontra una nota
+  grave e ci restava, quindi ogni nota partiva sfasata dal segnale secco con cui viene sfumata. Ora in assenza di voce i grani tornano sui
+  marker: il voicing perso nell'uscita scende (vocadito, *natural*: Standard 0.0035 → 0.0016, High 0.0027 → 0.0019), le variazioni di livello si stringono e a
+  Strength 0 l'uscita è identica all'ingresso **anche sulle voci vere** (residuo da +4 dB a −262 dB). Il README lo affermava già, ma era vero
+  solo per i segnali sintetici.
+- **Correzione letta sul periodo** (Standard, High, Ultra): il PSOLA leggeva la correzione all'istante di uscita del grano, fino a mezzo periodo
+  dal periodo che ricostruisce. Sulle stesse registrazioni, impostazioni *hard*: Standard 1.41 / 5.9 → 0.88 / 4.0 cent, High 1.47 / 6.3 → 0.92 / 4.6.
+- Trasposizione di ±300 cent: in Standard e High come nella 0.4.1 (errore di shift entro 0.01–0.1 cent, inviluppo entro 0.02 dB) con meno
+  voicing perso (Standard 0.0104 / 0.0124 → 0.0086 / 0.0105, High 0.0091 / 0.0105 → 0.0083 / 0.0094). In Live i formanti restano al loro posto (spostati di +18 / −16 cent
+  invece di ±300; distanza dell'inviluppo 6.1–6.6 → 2.3–2.4 dB), con un errore di shift di 1.26 / 1.59 cent invece di 0.77 / 0.91 e una
+  periodicità di −0.012 invece di −0.003 verso il basso. Strength 0 in Live: residuo −261 dB (era +2.3 dB sopra i 600 Hz).
+
+#### Vibrato (`run_vibrato_benchmark.py --every 4 --mode engine --cases off,minus,keep`, 25 registrazioni VocalSet con vibrato, impostazioni predefinite di ogni versione)
+
+54 note sotto i 440 Hz (estensione cantata ±68 cent) e 4 acute (±100 cent).
+
+| Vibrato 0 % | rimasta 0.4.1 → 0.5.0 (mediana) | note acute | cambi di nota sbagliati al secondo (acute) | scatti al secondo | centro della nota |
+|---|---|---|---|---|---|
+| Live | 50.8 → **3.5** cent | 82.3 → **7.5** | 3.70 → **0.34** (6.82 → **1.24**) | 0.89 → **0.31** | 10.8 → **0.4** cent |
+| Standard | 22.4 → **2.4** | 36.0 → **3.5** | 2.74 → **0.21** (7.44 → **0.62**) | 1.37 → **0.14** | 4.0 → **0.4** |
+| High | 28.4 → **2.2** | 38.2 → **2.4** | 1.06 → **0.14** (0.62 → **0**) | 0.62 → **0.10** | 2.0 → **0.3** |
+
+- A −100 % la 0.4.1 lasciava 83, 57 e 22 cent (note acute 144 in Live), capovolti; ora è come 0 %.
+- Con Vibrato 100 % il vibrato resta: mediane 60.9, 63.2, 65.5 cent su 68 (0.4.1: 61.3, 63.9, 65.6), centro a 2.4–3.8 cent dal semitono invece
+  di 4.8–11.0, scatti 1.13 / 1.54 / 0.58 → 0.41 / 0.17 / 0.21 al secondo. In media Standard e High lo rendono 3 cent più piccolo (62.0 e 64.1
+  contro 65.2 e 66.9), anche perché nella 0.4.1 i salti di nota allargavano la misura; sulle note acute Standard 105.8 → 92.4 su 100.5.
+- Le medie a 0 % sono più alte delle mediane (13.8, 5.6, 4.5) per pochi abbagli d'ottava dell'analizzatore di misura su singoli frame,
+  verificati a mano; restano movimenti veri nelle note cantate quasi a metà fra due semitoni.
+- Vibrato 50 % ne lascia la metà (piano: 29–32 cent su 65–68; report di correzione: 39.9 su 80). Il PSOLA ora legge la correzione sul periodo
+  che ricostruisce: sul vibrato sintetico di ±80 cent spento restano 1.8 cent (0.4.1: 10.4).
+- Vibrato aggiunto: chiesti 60 cent, misurati 60; periodo e profondità variano del 5 e del 13 % da ciclo a ciclo (cantanti veri: 4.6 e 11 %).
+
+#### Nota giusta (pianificatore da solo, 98 registrazioni con vibrato, 46 senza, 40 brani vocadito; note entro 35 cent dal semitono)
+
+| | Live | Standard | High |
+|---|---|---|---|
+| con vibrato largo | 0.860 → **0.990** | 0.902 → **0.989** | 0.944 → **0.998** |
+| VocalSet, senza tecnica di vibrato | 0.949 → **0.990** | 0.964 → **0.990** | 0.983 → **0.994** |
+| vocadito | 0.965 → **0.980** | 0.974 → **0.985** | 0.981 → **0.994** |
+
+- Una nota tenuta a metà fra due semitoni con un'oscillazione lenta di 15 cent non cambia (Stabilizer 50 e 100 %, come la 0.4.1).
+- **Arrivo sulla nota** dopo l'inizio della sua parte ferma, quota di note oltre 50 ms, 0.4.1 → 0.5.0: vocadito Live 3.6 → 3.8 %, Standard 2.5 → **4.1 %**;
+  VocalSet Live 5.1 → 4.8 %, Standard 4.4 → **5.1 %**; in High nessuna nota oltre 0 ms. Sono passaggi legati lenti di un semitono, o note nuove
+  cantate a 30 cent e più dal semitono: il tracciatore chiede più prova prima di lasciare la nota. Provato e scartato un cambio più economico
+  quando la voce si allontana: gli attacchi arrivavano prima, ma i cambi sbagliati sul vibrato crescevano (Standard 0.23 → 0.31–0.45 al secondo).
+
+#### Rescue (`run_rescue_benchmark.py --modes live,standard,high`, Standard, 91 melodie vere stonate apposta)
+
+20 brani vocadito e 71 esercizi e arie VocalSet, riportati in tono e poi stonati (scarto, intervalli, errore per nota, vagare, deriva). Quota del
+tempo cantato sulla nota intesa; fra parentesi il tempo a più di due semitoni. La colonna 0.4.1 è *Out Of Control*, identico bit per bit (il
+renderer 0.4.1 non ha il modo `--plan`).
+
+| cantante | 0.4.1 | 0.5.0 senza Rescue | Rescue 60 % | Rescue 100 % | con guida |
+|---|---|---|---|---|---|
+| intonato | 0.951 | **0.972** | 0.938 | 0.911 | 0.965 |
+| sempre calante o crescente (~70 cent) | 0.704 | 0.724 | **0.855** | 0.830 | **0.962** |
+| intervalli stretti (75 %) | 0.623 | 0.628 | 0.716 | **0.759** | **0.962** |
+| irregolare (75 cent per nota) | 0.571 (0.010) | 0.591 (0.005) | 0.613 (0.027) | 0.615 (0.049) | **0.962** (0) |
+| scarso (tutto insieme) | 0.499 (0.024) | 0.514 (0.019) | 0.589 (0.025) | **0.632** (0.037) | **0.961** (0) |
+| disperato (105 cent per nota, intervalli al 70 %) | 0.320 (0.181) | 0.325 (0.174) | 0.381 (0.194) | **0.414** (0.210) | **0.961** (0) |
+
+- Cambi di nota dentro una nota, al secondo: 0.4.1 1.2–2.9, 0.5.0 0.2–1.8, Rescue 0.3–1.4, con la guida 0.3.
+- Live e High danno gli stessi valori entro 0.02 (con la guida High 0.973–0.975). Chi è intonato perde un po' con Rescue acceso: serve a chi
+  stona. Quando sbaglia può sbagliare di molto: con il cantante irregolare il tempo a più di due semitoni sale da 0.5 a 2.7 %. **Errori simulati
+  su voci vere**: con cantanti davvero stonati resta da provare.
+
+#### Altezza, ottave, voicing (motore vero, ritardo di Standard)
+
+| | RPA | errori d'ottava | voicing |
+|---|---|---|---|
+| vocadito (40 file) | 0.9798 → **0.9828** | 1104 → **406** frame (0.51 → 0.19 %) | identico |
+| PTDB-TUG (4718 file, parlato) | 0.7977 → **0.7978** (+291 frame entro 50 cent) | quota 0.0174 → **0.0173** | identico (2 916 921 trovati, 424 088 falsi allarmi) |
+
+#### Qualità, CPU, test
+
+- Suoni sintetici: THD+N del Live a riposo −109 → −148 dB, artefatti con DC −113 → −162 dB; THD+N in media 1.1 dB meglio, con due casi peggiori di
+  oltre 1 dB (Live +500 cent −71.8 → −70.1 dB, Standard a riposo −114.2 → −112.6 dB). Rumore fra le armoniche +0.7 dB in media (+0.4 dalla lettura
+  della correzione sul periodo), ogni scarto sotto −100 dB tranne Live −500 cent (−83 → −78 dB); IMD e stereo invariati; nessun clic che non sia
+  già nell'ingresso (0 eventi in più in ogni caso).
+- Un ingresso a fondo scala trasposto in Live esce 2–3 dB più basso: rimettendo i formanti i picchi crescono e il limitatore li tiene.
+- Stop digitale improvviso in Live trasposto di ±500 cent: il filtro dei formanti si spegne in ~35 ms (−23 dBFS nei primi 2 ms, poi da −41 a
+  −66 dBFS, sotto −100 dBFS entro 38 ms); la 0.4.1 si fermava subito, ma spostava i formanti. Campioni NaN/Inf in ingresso in Live +500 cent:
+  l'uscita resta finita e uguale a quella senza errori, spostata di 3.4 ms (cambia il punto di giunzione).
+- Latenza invariata in ogni modalità. CPU, stereo a 48 kHz, un core, migliore di 3 esecuzioni alternate, WAV inclusi (`cpu_dev.py`). A macchina
+  libera, sul motore prima delle correzioni finali (che non aggiungono lavoro misurabile): Live 4.9 → 5.8 %, Live con ±300 cent 5.9 → 7.8 %,
+  Standard 9.9 → 9.6 %, High 9.7 → 10.1 %, Ultra 9.9 → 10.3 %. Sulla build finale, con la macchina occupata al 96 % da altri processi (numeri gonfiati
+  per entrambe le versioni): Live naturale 5.9 → 6.5 %, **Live hard tune 5.9 → 10.8 %** (il filtro dei formanti lavora quando la correzione è
+  grande), Live +300 cent 9.3 → 13.8 %, Standard 16.5 → 16.6 %, High 15.2 → 16.3 %, Ultra 14.6 → 13.6 %. Rescue non si misura; la guida aggiunge
+  un secondo analizzatore quando è accesa.
+- *Out Of Control*: 1656 render del pianificatore identici bit per bit alla 0.4.1.
+- 131 casi DSP e 11 del plug-in, tutti verdi. I nuovi: trasparenza attraverso le consonanti con ogni motore, vibrato largo e acuto che non cambia mai nota,
+  nota a metà fra due semitoni che non ondeggia, Vibrato 50 % che ne lascia metà, vibrato spento in tre modi, vibrato aggiunto,
+  sbavature, glissati e slur, Rescue, guida (mai udibile: uscita identica bit per bit), Formant in ogni qualità e motore, manopole trascinate col mouse
+  nelle due viste, FIND KEY.
+- Ancora da fare: prove d'ascolto, prove con cantanti stonati veri, DAW e pluginval.
