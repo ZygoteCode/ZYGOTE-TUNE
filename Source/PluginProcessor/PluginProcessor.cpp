@@ -8,6 +8,7 @@ namespace zygote
 ZygoteTuneProcessor::ZygoteTuneProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Guide", juce::AudioChannelSet::stereo(), false) // Rescue: the melody to follow
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       state (*this, &undoManager, "ZYGOTE_TUNE", params::createLayout()),
       reader (state)
@@ -42,7 +43,7 @@ void ZygoteTuneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     currentBlock = samplesPerBlock;
     activeConfig = reader.configuration();
     zvia.setParameters (reader.read());
-    zvia.prepare (sampleRate, samplesPerBlock, std::max (1, getTotalNumInputChannels()), activeConfig);
+    zvia.prepare (sampleRate, samplesPerBlock, std::max (1, getMainBusNumInputChannels()), activeConfig);
     setLatencySamples (zvia.getLatencySamples());
     preparedOnce = true;
 }
@@ -52,7 +53,7 @@ void ZygoteTuneProcessor::reconfigure (const tune::ZviaConfiguration& c)
     suspendProcessing (true);
     activeConfig = c;
     zvia.setParameters (reader.read());
-    zvia.prepare (currentRate, currentBlock, std::max (1, getTotalNumInputChannels()), c);
+    zvia.prepare (currentRate, currentBlock, std::max (1, getMainBusNumInputChannels()), c);
     setLatencySamples (zvia.getLatencySamples());
     suspendProcessing (false);
 }
@@ -73,6 +74,9 @@ bool ZygoteTuneProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
     const auto out = layouts.getMainOutputChannelSet();
     if (in != out)
         return false;
+    if (layouts.inputBuses.size() > 1)
+        if (const auto& guide = layouts.inputBuses.getReference (1); ! guide.isDisabled() && guide != juce::AudioChannelSet::mono() && guide != juce::AudioChannelSet::stereo())
+            return false;
     return in == juce::AudioChannelSet::mono() || in == juce::AudioChannelSet::stereo();
 }
 
@@ -131,14 +135,19 @@ void ZygoteTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     hostSeconds.store (seconds, std::memory_order_relaxed);
     zvia.setTimeline (playing, seconds);
 
-    const int numCh = std::min (buffer.getNumChannels(), getTotalNumInputChannels());
-    for (int c = getTotalNumInputChannels(); c < getTotalNumOutputChannels(); ++c)
+    const int mainIn = getMainBusNumInputChannels();
+    const int numCh = std::min (buffer.getNumChannels(), mainIn);
+    for (int c = mainIn; c < std::min (getMainBusNumOutputChannels(), buffer.getNumChannels()); ++c)
         buffer.clear (c, 0, buffer.getNumSamples());
+    // The guide sits behind the main channels; the engine reads it and never writes to it.
+    const int guideChannels = getBusCount (true) > 1 ? std::min (getChannelCountOfBus (true, 1), buffer.getNumChannels() - mainIn) : 0;
+    guideConnected.store (guideChannels > 0, std::memory_order_relaxed);
 
     zvia.setHeldNotes (targets);
     zvia.setHeldVelocity (targets.any() ? maxVelocity : 1.0);
     zvia.setParameters (reader.read (bpm));
-    zvia.process (buffer.getArrayOfWritePointers(), numCh, buffer.getNumSamples());
+    zvia.process (buffer.getArrayOfWritePointers(), numCh, buffer.getNumSamples(),
+                  guideChannels > 0 ? buffer.getArrayOfReadPointers() + mainIn : nullptr, guideChannels);
 }
 
 std::bitset<128> ZygoteTuneProcessor::getHeldNotes() const noexcept

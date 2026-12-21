@@ -75,6 +75,13 @@ namespace id
     inline constexpr const char* midiChannel = "midiChannel";
     inline constexpr const char* customMinHz = "customMinHz";
     inline constexpr const char* customMaxHz = "customMaxHz";
+    inline constexpr const char* vibratoOn = "vibratoOn";
+    inline constexpr const char* outOfControl = "outOfControl";
+    inline constexpr const char* rescue = "rescue";
+    inline constexpr const char* rescueAmount = "rescueAmount";
+    inline constexpr const char* rescueHold = "rescueHold";
+    inline constexpr const char* rescueLearn = "rescueLearn";
+    inline constexpr const char* rescueGuide = "rescueGuide";
     inline constexpr std::array<const char*, 12> notes { "note0", "note1", "note2", "note3", "note4", "note5",
                                                          "note6", "note7", "note8", "note9", "note10", "note11" };
 } // namespace id
@@ -122,7 +129,8 @@ inline constexpr std::array<std::pair<const char*, double>, 9> kVibratoSync {{
 /** Correction strategy implied by each mode (docs/MATHEMATICAL_MODEL.md section 5.10). */
 tune::Strategy strategyFor (Mode mode) noexcept;
 
-/** Recommended settings of a mode, written as host-visible parameter changes (message thread). */
+/** Recommended settings of a mode, written as host-visible parameter changes (message thread). A mode is a way
+    to correct: it never touches the Formant shift, the vibrato switch, Rescue or Out Of Control. */
 void applyModeDefaults (juce::AudioProcessorValueTreeState& state, Mode mode);
 
 /** Selects a named scale: writes its notes into the twelve note toggles. */
@@ -149,7 +157,8 @@ private:
         *midiMode, *inputGain, *outputGain, *mix, *bypass, *mode, *dynamicFlex, *stabHysteresis, *stabPersistence,
         *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
         *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
-        *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice, *formantContrast, *formantFreeze, *limiterOn, *limiterCeiling;
+        *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice, *formantContrast, *formantFreeze, *limiterOn, *limiterCeiling,
+        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide;
     std::array<std::atomic<float>*, 12> notes {};
 };
 

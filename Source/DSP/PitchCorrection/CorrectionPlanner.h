@@ -2,6 +2,7 @@
 
 #include "DSP/Core/MathUtils.h"
 #include "DSP/HarmonicContext/KeyDetector.h"
+#include "DSP/PitchCorrection/MelodyDecoder.h"
 #include "DSP/PitchCorrection/NoteTracker.h"
 #include "DSP/PitchCorrection/VibratoObserver.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
@@ -98,7 +99,6 @@ struct CorrectionSettings
     // Out Of Control: the note logic of 0.4.1 and earlier, with its wandering targets and inverted vibratos,
     // as an effect. Off: notes are tracked as notes (NoteTracker), smears are corrected, vibrato is separated.
     bool outOfControl = false;
-    std::array<double, 10> lab {}; // LAB: tuning only, removed before release
 
     // Musical context
     int keyRoot = 0;                      // 0 = C
@@ -109,6 +109,13 @@ struct CorrectionSettings
     int chordRoot = 0;
     int chordType = 0;                    // index into kChordMasks
     double chordGravity = 0.5;            // 0..1: chord tones attract ambiguous pitches (up to 50 cents)
+
+    // Rescue: for singers who are far off key. The note is not the nearest one but the one that was meant.
+    bool rescue = false;
+    double rescueAmount = 0.6;            // 0..1: how far off key: how much key, chord and habit decide against the pitch sung
+    double rescueLearn = 1.0;             // 0..1: learns how sharp or flat the singer is and how squeezed the intervals
+    double rescueHold = 0.6;              // 0..1: one note per syllable, however much the voice wanders in it
+    bool rescueGuide = false;             // the melody is the one of the guide input (setGuide), in the singer's octave
 
     // Speed, strength, tolerance
     double retuneMs = 20.0;               // > 0 lag (90 % time), 0 instant, < 0 anticipation (needs lookahead)
@@ -149,7 +156,8 @@ struct CorrectionSettings
     double pitchVariation = 1.0;          // seeded micro-variation where the natural one is missing
     double transitionHumanize = 0.5;      // natural overshoot added to artificial transitions
 
-    // Artificial vibrato
+    // Vibrato to add: the depth wanted on held notes. Where the singer already has a vibrato that one is
+    // deepened instead: there are never two at the same time.
     double vibratoDepthCents = 0.0;       // 0 = off
     double vibratoRateHz = 5.5;
     double vibratoRateSyncHz = 0.0;       // > 0: tempo-synced rate (computed by the host side)
@@ -157,7 +165,7 @@ struct CorrectionSettings
     double vibratoDelayMs = 250.0;
     double vibratoAttackMs = 350.0;
     double vibratoReleaseMs = 80.0;
-    double vibratoVariation = 0.0;        // 0..1 seeded rate/depth variation
+    double vibratoVariation = 0.6;        // 0..1 seeded variation of rate and depth, from note to note and inside a note
 
     // Formants
     double formantShiftCents = 0.0;       // independent formant offset
@@ -195,6 +203,9 @@ struct CorrectionFrame
     double h1h2Db = 0.0, hnrDb = 0.0;
     bool polyphonic = false, ensemble = false;
     int notes = 1;
+    // Rescue: what has been learned about the singer (cents sharp, intervals sung / meant, typical note error)
+    double singerOffsetCents = 0.0, singerIntervals = 1.0, singerErrorCents = 0.0;
+    int guideNote = -1; // note of the guide in the singer's octave (-1: none)
 };
 
 /** ZYGOTE Adaptive Pitch Trajectory Engine (docs/MATHEMATICAL_MODEL.md section 5).
@@ -232,6 +243,14 @@ public:
     void setHeldNotes (const std::bitset<128>& notes) noexcept { held = notes; }
     void setHeldVelocity (double maxVelocity01) noexcept { heldVelocity = clamp01 (maxVelocity01); }
 
+    /** Pitch of the guide input at the frame of the next push() (Rescue with a guide). */
+    void setGuide (double cents, double confidence, bool voiced) noexcept
+    {
+        guideCents = cents;
+        guideConfidence = confidence;
+        guideVoiced = voiced;
+    }
+
     /** Feeds one analysis frame with its Pitch Editing Studio override (inactive by default);
         returns true and fills out when a frame is decided. */
     bool push (const PitchFrame& in, CorrectionFrame& out, const NoteOverride& edit = NoteOverride {}) noexcept;
@@ -240,6 +259,12 @@ public:
     [[nodiscard]] double getMaxAnticipationMs() const noexcept { return lookahead * hop * 1000.0; }
     [[nodiscard]] KeyDetector::Result getKeyEstimate() const noexcept { return keyDetector.evaluate(); }
     void resetKeyDetection() noexcept { keyDetector.reset(); }
+    /** Rescue: forgets what it has learned about the singer. */
+    void forgetSinger() noexcept
+    {
+        decoder.reset();
+        stretchSum = stretchFrames = 0.0;
+    }
 
     /** Nearest allowed note (cents) to p under the current scale/MIDI/chord context. */
     [[nodiscard]] double nearestAllowed (double cents) const noexcept;
@@ -257,6 +282,7 @@ private:
         std::complex<double> phasor; // vibrato seen at this frame (VibratoObserver)
         double vibratoRate = 0.0, share = 0.0;
         double evidence = 0.0; // pitch without the known vibrato, on the note grid
+        int guide = -1;        // note of the guide input (-1: silent)
         bool valid = false;
     };
 
@@ -306,6 +332,22 @@ private:
     double slowOffset = 0.0;                  // offset of the note body, smoothed over ~80 ms, carried across a glide
     long long trackedRunStart = 0;            // start of the voiced run at the newest frame
     double flat = 0.0, flat2 = 0.0;           // retune response of the vibrato-free path
+    MelodyDecoder decoder;                    // Rescue: what the singer meant; it survives reset() (a stop)
+    bool decoderReady = false;
+    [[nodiscard]] int meantNote (long long i) noexcept;
+    void trackGuide() noexcept;               // newest guide frame -> its note path
+    [[nodiscard]] NoteTracker::NoteSet guideNotes (long long i, bool entering) const noexcept; // what the guide allows at a frame
+    NoteTracker guideTracker;
+    VibratoObserver guideObserver;
+    double guideCents = 0.0, guideConfidence = 0.0;
+    bool guideVoiced = false, guideWasVoiced = false;
+    double octaveSum = 0.0, octaveWeight = 0.0; // singer minus guide, in cents
+    int octave = 0;                           // of the singer against the guide
+    int meant = -1, stretchNote = -1;         // decoded note and tracked note of the stretch being decided
+    long long stretchStart = 0;
+    double stretchSum = 0.0, stretchFrames = 0.0;
+    double loud = -200.0, quiet = -200.0;     // level before and inside a dip (syllables)
+    bool inDip = false;
     bool wasGliding = false;                  // the previous decided frame was between two notes
     double lastNote = 0.0;                    // its note
 
@@ -314,7 +356,7 @@ private:
     long long runStart = 0, noteStart = 0, noteIndex = 0;
     double target = 0.0, candidate = 0.0;
     int candidateFrames = 0;
-    double delta = 0.0, delta2 = 0.0, linearSlope = 0.0, lastGoalTarget = 0.0;
+    double delta = 0.0, delta2 = 0.0, linearSlope = 0.0, lastGoalTarget = 0.0, lastGoal = 0.0;
     double prevShift = 0.0, wet = 0.0;
     double transitionFrom = 0.0;
     long long transitionStart = -1, lastSwitchFrame = -1;
@@ -339,6 +381,8 @@ private:
 
     // Artificial vibrato and humanisation
     double vibPhase = 0.0, vibRateJitter = 0.0, vibDepthJitter = 0.0, vibReleaseEnv = 1.0;
+    [[nodiscard]] double addedVibrato (double ageMs, double remainingMs, double naturalShare) noexcept;
+    double vibLevel = 0.0, slowRate = 0.0, slowDepth = 0.0, slowGain = 1.0; // depth reached (cents), wandering of rate and depth
     std::uint64_t noiseState = 0x5DEECE66Dull;
     double humanA = 0.0, humanB = 0.0, humanGain = 1.0;
     double microRms = 0.0;

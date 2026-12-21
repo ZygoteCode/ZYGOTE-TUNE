@@ -2,7 +2,7 @@
 //
 //   zygote_tune_render <in.wav> <out.wav> [options]      process with the ZVIA engine
 //   zygote_tune_render --analyze <in.wav> <frames.csv>   pitch analysis only (MEPC frames)
-//   zygote_tune_render --plan <dir> <out dir> [--lookahead frames] [--set key=value]
+//   zygote_tune_render --plan <dir> <out dir> [--lookahead frames] [--guide dir] [--set key=value]
 //                                        correction planner alone on every track in <dir> (*.trk, float32 rows of the
 //                                        kTrackColumns below): float32 rows time, voiced, input, centre, target, shift,
 //                                        vibrato, phase
@@ -47,7 +47,11 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     else if (key == "micro") c.microAmount = v;
     else if (key == "vibOn") c.vibratoEnabled = v != 0.0;
     else if (key == "wild") c.outOfControl = v != 0.0;
-    else if (key.size() == 4 && key.compare (0, 3, "lab") == 0 && key[3] >= '0' && key[3] <= '9') c.lab[(std::size_t) (key[3] - '0')] = v; // LAB
+    else if (key == "rescue") c.rescue = v != 0.0;
+    else if (key == "rescueAmount") c.rescueAmount = v;
+    else if (key == "rescueLearn") c.rescueLearn = v;
+    else if (key == "rescueHold") c.rescueHold = v;
+    else if (key == "rescueGuide") c.rescueGuide = v != 0.0;
     else if (key == "sustainThr") c.sustainThresholdMs = v;
     else if (key == "shortResp") c.shortNoteResponse = v;
     else if (key == "natSustain") c.naturalSustain = v;
@@ -80,7 +84,7 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
 constexpr int kTrackColumns = 9; // time_s, voiced, f0_hz, cents, confidence, voicing, periodicity, level_db, voice_state
 
 /** The correction planner alone, on analyses written by --analyze: seconds for hours of singing. */
-int planFolder (const std::string& inDir, const std::string& outDir, int lookahead, const ZviaParameters& params)
+int planFolder (const std::string& inDir, const std::string& outDir, int lookahead, const ZviaParameters& params, const std::string& guideDir)
 {
     namespace fs = std::filesystem;
     fs::create_directories (outDir);
@@ -93,6 +97,14 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
         std::vector<float> data ((std::size_t) in.tellg() / sizeof (float));
         in.seekg (0);
         in.read (reinterpret_cast<char*> (data.data()), (std::streamsize) (data.size() * sizeof (float)));
+        std::vector<float> guide; // the melody to follow, analysed like the voice (Rescue with a guide)
+        if (! guideDir.empty())
+            if (std::ifstream g (fs::path (guideDir) / entry.path().filename(), std::ios::binary | std::ios::ate); g)
+            {
+                guide.resize ((std::size_t) g.tellg() / sizeof (float));
+                g.seekg (0);
+                g.read (reinterpret_cast<char*> (guide.data()), (std::streamsize) (guide.size() * sizeof (float)));
+            }
         const auto owned = std::make_unique<CorrectionPlanner>();
         auto& planner = *owned;
         planner.prepare (48000.0, 0.0025, lookahead);
@@ -100,8 +112,10 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
         std::vector<float> rows;
         rows.reserve (data.size());
         CorrectionFrame f;
-        auto store = [&rows] (const CorrectionFrame& c) {
-            for (double x : { (double) c.time / 48000.0, c.voiced ? 1.0 : 0.0, c.inputCents, c.centreCents, c.targetCents, c.shiftCents, c.vibratoDepthCents, (double) c.phase })
+        const bool rescue = params.correction.rescue; // its last two columns: what was learned about the singer
+        auto store = [&rows, rescue] (const CorrectionFrame& c) {
+            for (double x : { (double) c.time / 48000.0, c.voiced ? 1.0 : 0.0, c.inputCents, c.centreCents, c.targetCents, c.shiftCents,
+                              rescue ? c.singerOffsetCents : c.vibratoDepthCents, rescue ? c.singerErrorCents : (double) c.phase })
                 rows.push_back ((float) x);
         };
         PitchFrame p;
@@ -118,6 +132,10 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
             p.periodicity = v[6];
             p.levelDb = v[7];
             p.voiceState = (VoiceState) (int) v[8];
+            if (const float* g = guide.data() + i; i + kTrackColumns <= guide.size())
+                planner.setGuide (g[3], g[4], g[1] > 0.5f);
+            else
+                planner.setGuide (0.0, 0.0, false);
             if (planner.push (p, f))
                 store (f);
         }
@@ -211,18 +229,20 @@ int main (int argc, char** argv)
     {
         ZviaParameters p;
         int lookahead = 8;
+        std::string guideDir;
         for (int i = 4; i + 1 < argc; i += 2)
         {
             const std::string k = argv[i], val = argv[i + 1];
             const auto eq = val.find ('=');
             if (k == "--lookahead") lookahead = std::atoi (val.c_str());
+            else if (k == "--guide") guideDir = val;
             else if (k != "--set" || eq == std::string::npos || ! applySetting (p, val.substr (0, eq), std::atof (val.substr (eq + 1).c_str())))
             {
                 std::fprintf (stderr, "unknown option %s %s\n", k.c_str(), val.c_str());
                 return 2;
             }
         }
-        return planFolder (argv[2], argv[3], lookahead, p);
+        return planFolder (argv[2], argv[3], lookahead, p, guideDir);
     }
     if (std::string (argv[1]) == "--analyze")
     {

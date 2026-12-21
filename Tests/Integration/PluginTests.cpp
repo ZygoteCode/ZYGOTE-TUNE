@@ -59,13 +59,15 @@ double renderVowel (ZygoteTuneProcessor& p, double seconds = 1.0, double* inRms 
 }
 } // namespace
 
-TEST_CASE ("The plug-in exposes 76 parameters with stable identifiers", "[plugin]")
+TEST_CASE ("The plug-in exposes 83 parameters with stable identifiers", "[plugin]")
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
     ZygoteTuneProcessor p;
-    CHECK (p.getParameters().size() == 76);
+    CHECK (p.getParameters().size() == 83);
     for (const char* id : { params::id::mode, params::id::quality, params::id::voice, params::id::retune, params::id::flex,
-                            params::id::stabilizer, params::id::vibrato, params::id::formantShift, params::id::midiMode, params::id::bypass })
+                            params::id::stabilizer, params::id::vibrato, params::id::formantShift, params::id::midiMode, params::id::bypass,
+                            params::id::vibratoOn, params::id::outOfControl, params::id::rescue, params::id::rescueAmount, params::id::rescueHold,
+                            params::id::rescueLearn, params::id::rescueGuide })
         CHECK (p.getState().getParameter (id) != nullptr);
     CHECK (p.getBypassParameter() == p.getState().getParameter (params::id::bypass));
 }

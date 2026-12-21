@@ -84,6 +84,14 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     a.live.enabled = config.quality == QualityMode::Live && config.liveTracking;
     analyzer.prepare (fs, a);
 
+    a.minHz = 55.0; // the guide may be another voice or an instrument
+    a.maxHz = 1400.0;
+    a.live.enabled = false;
+    if (guideAnalyzer == nullptr)
+        guideAnalyzer = std::make_unique<PitchAnalyzer>();
+    guideAnalyzer->prepare (fs, a);
+    guideHp.setParameters (30.0, 0.7071, fs);
+
     const int hopIn = analyzer.getHopInputSamples();
     const int plannerLookahead = lookaheadFrames (config.quality);
     planner.prepare (fs, hopIn / fs, plannerLookahead);
@@ -174,6 +182,11 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
 void ZviaProcessor::reset() noexcept
 {
     analyzer.reset();
+    if (guideAnalyzer != nullptr)
+        guideAnalyzer->reset();
+    guideHp.reset();
+    guideFrame = PitchFrame {};
+    guideRunning = false;
     planner.reset();
     psola.reset();
     live.reset();
@@ -218,7 +231,7 @@ void ZviaProcessor::reset() noexcept
     sumIn = sumOut = 0.0;
     levelCount = 0;
     statusCounter = 0;
-    frames.clear();
+    frames->clear();
 }
 
 void ZviaProcessor::setParameters (const ZviaParameters& p) noexcept
@@ -239,7 +252,7 @@ void ZviaProcessor::setParameters (const ZviaParameters& p) noexcept
     }
 }
 
-void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) noexcept
+void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, const float* const* guide, int guideChannels) noexcept
 {
     if (! prepared || numSamples <= 0)
         return;
@@ -251,6 +264,17 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         planner.resetKeyDetection();
         resetKeyRequested = false;
     }
+    if (forgetSingerRequested.exchange (false, std::memory_order_relaxed))
+        planner.forgetSinger();
+    const bool guided = guide != nullptr && guideChannels > 0 && params.correction.rescue && params.correction.rescueGuide;
+    if (guided && ! guideRunning)
+    {
+        guideAnalyzer->reset();
+        guideHp.reset();
+    }
+    if (! guided)
+        guideFrame = PitchFrame {};
+    guideRunning = guided;
     if (const double req = calibrationRequest.exchange (0.0); req != 0.0)
     {
         if (req > 0.0)
@@ -314,6 +338,15 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         const bool tracking = useLive && config.liveTracking;
         if (tracking) // the audio read during the next hop, on average
             analyzer.setLiveTarget (live.currentDelay() / fs - 0.5 * hopSeconds);
+        if (guided) // read before the output overwrites a shared buffer
+        {
+            double g = 0.0;
+            for (int c = 0; c < guideChannels; ++c)
+                g += sanitise ((double) guide[c][n]);
+            guideAnalyzer->pushSample (guideHp.process (g / guideChannels).hp);
+            for (PitchFrame gf; guideAnalyzer->popFrame (gf);)
+                guideFrame = gf;
+        }
         analyzer.pushSample (analysisHp.process (mono).hp);
         while (analyzer.popFrame (frame))
         {
@@ -321,7 +354,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             double hostTime = 0.0;
             // The Studio capture keeps the analysis as measured, at the time it describes.
             if (capturing && timeline.hostTime (frame.centreSample, fs, hostTime))
-                capture.push ({ hostTime, (float) frame.cents, (float) frame.confidence, (float) frame.levelDb, frame.voiced });
+                capture->push ({ hostTime, (float) frame.cents, (float) frame.confidence, (float) frame.levelDb, frame.voiced });
             if (tracking)
             {
                 // Live corrects the audio it is about to play, not the audio its analysis window is
@@ -336,12 +369,13 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
             f0Track.push ((double) frame.centreSample, { frame.voiced ? frame.f0Hz : 0.0, frame.voicing });
             if (plan != nullptr && timeline.hostTime (frame.centreSample, fs, hostTime))
                 edit = plan->query (hostTime);
+            planner.setGuide (guideFrame.cents, guideFrame.confidence, guideFrame.voiced && guideFrame.f0Hz > 0.0);
             if (planner.push (frame, planned, edit))
             {
                 shiftTrack.push ((double) planned.time, { planned.shiftCents, planned.formantRatio, planned.wet });
                 engineTrack.push ((double) planned.time, { config.engine == ResynthesisEngine::Auto ? planned.engineWeight
                                                            : config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
-                frames.push (planned);
+                frames->push (planned);
                 calibration.addFrame (planned, hopSeconds);
             }
         }

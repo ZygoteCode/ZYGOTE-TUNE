@@ -50,6 +50,7 @@ private:
     double still = 0.0, stillError = 0.0;                // ... and for a held note
     double lasting = 0.0;                                // slow lower envelope of the extent
     double lastingPole = 0.0, glidePole = 0.0;
+    std::array<double, 12> recent {};                    // the last 30 ms: a vibrato is never still that long
     int frames = 0, best = 3;
     State state;
 };

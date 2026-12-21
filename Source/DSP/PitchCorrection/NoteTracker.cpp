@@ -9,6 +9,8 @@ namespace
 {
     constexpr double kNever = 1.0e6; // cost of a note outside the set
     constexpr double kTone = 0.45, kWider = 0.33; // cost of two and of three or more semitones against one
+
+    double reach (int semitones) noexcept { return semitones <= 1 ? 1.0 : semitones == 2 ? kTone : kWider; }
 }
 
 void NoteTracker::prepare (double hopSeconds, int lagFrames) noexcept
@@ -67,16 +69,19 @@ void NoteTracker::pushVoiced (double cents, double weight, double switchCost, co
             c = kNever;
             continue;
         }
-        // The cheapest way in: from the best note, or from a neighbour one or two semitones away.
-        const int apart = std::abs (n - lowest);
-        double way = low + semitone * (apart <= 1 ? 1.0 : apart == 2 ? kTone : kWider);
+        // The cheapest way in: from the best note, or from a neighbour one or two semitones away. A wide interval
+        // is cheap only if the voice has really gone that far: a tone is never taken for a third on its way.
+        const auto price = [cents, semitone, n] (int m) {
+            return semitone * std::max (reach (std::abs (n - m)), reach ((int) std::lround (std::abs (cents - 100.0 * m) / 100.0)));
+        };
+        double way = low + price (lowest);
         int origin = lowest;
         for (int step : { -2, -1, 1, 2 })
         {
             const int m = n + step;
             if (m < 0 || m >= kNotes)
                 continue;
-            const double x = before[(std::size_t) m] + semitone * (std::abs (step) == 1 ? 1.0 : kTone);
+            const double x = before[(std::size_t) m] + price (m);
             if (x < way)
             {
                 way = x;

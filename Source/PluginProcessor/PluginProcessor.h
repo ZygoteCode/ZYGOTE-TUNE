@@ -75,6 +75,8 @@ public:
     void setCaptureArmed (bool on);
     [[nodiscard]] double getHostSeconds() const noexcept { return hostSeconds.load (std::memory_order_relaxed); }
     [[nodiscard]] bool isHostPlaying() const noexcept { return hostPlaying.load (std::memory_order_relaxed); }
+    /** The host feeds the Guide input. */
+    [[nodiscard]] bool isGuideConnected() const noexcept { return guideConnected.load (std::memory_order_relaxed); }
     /** Drains the capture, segments and publishes (the 10 Hz timer; public for tools and tests). */
     void pollStudio();
 
@@ -108,7 +110,7 @@ private:
     juce::MemoryBlock pendingStudio;          // state restored off the message thread, applied by the timer
     bool pendingStudioValid = false, pendingStudioEnabled = true;
     std::atomic<double> hostSeconds { 0.0 };
-    std::atomic<bool> hostPlaying { false };
+    std::atomic<bool> hostPlaying { false }, guideConnected { false };
 
     std::bitset<128> held;
     std::array<float, 128> velocities {};

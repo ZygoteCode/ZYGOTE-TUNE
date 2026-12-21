@@ -293,3 +293,35 @@ TEST_CASE ("Live passes DC, and a sudden silence leaves no tail", "[live][forman
         CHECK (std::abs (mean - 0.05) < 5.0e-4);
     }
 }
+
+TEST_CASE ("The Formant knob works in every quality and with every engine, in tune or not", "[formant][knob]")
+{
+    struct Case
+    {
+        QualityMode quality;
+        ResynthesisEngine engine;
+    };
+    for (const auto& c : { Case { QualityMode::Live, ResynthesisEngine::Auto }, Case { QualityMode::Standard, ResynthesisEngine::Auto },
+                           Case { QualityMode::Standard, ResynthesisEngine::Voice }, Case { QualityMode::Standard, ResynthesisEngine::Spectral },
+                           Case { QualityMode::Standard, ResynthesisEngine::Hnm }, Case { QualityMode::High, ResynthesisEngine::Auto },
+                           Case { QualityMode::Ultra, ResynthesisEngine::Auto } })
+        for (double f0 : { 196.0, 199.5 }) // G3, and 31 cents above it: with and without a correction to make
+            for (double knob : { -300.0, 300.0 })
+            {
+                CAPTURE ((int) c.quality, (int) c.engine, f0, knob);
+                auto x = voice (2.0, f0);
+                auto z = std::make_unique<ZviaProcessor>();
+                ZviaParameters p;
+                p.correction.formantShiftCents = knob;
+                z->setParameters (p);
+                z->prepare (kFs, 512, 1, { c.quality, 65.0, 1100.0, c.engine });
+                for (std::size_t pos = 0; pos < x.size(); pos += 512)
+                {
+                    float* ch[1] { x.data() + pos };
+                    z->process (ch, 1, (int) std::min<std::size_t> (512, x.size() - pos));
+                }
+                const double moved = envelopeError (x, 196.0, centsToRatio (knob), 1.2), still = envelopeError (x, 196.0, 1.0, 1.2);
+                CHECK (moved < 2.5);
+                CHECK (still > 2.0 * moved);
+            }
+}

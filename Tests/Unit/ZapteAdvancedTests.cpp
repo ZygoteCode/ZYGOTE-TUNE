@@ -140,16 +140,36 @@ TEST_CASE ("Melismas are corrected note by note while glides keep the singer's p
     CHECK (onNote >= (int) (0.9 * checked));
     CHECK (std::any_of (v.begin(), v.end(), [] (const CorrectionFrame& f) { return f.melisma; }));
 
-    // A 300 ms glide between two long notes keeps its shape in the Natural style when the lookahead shows
-    // where it leads, and lands in tune.
-    auto glide = [] (double t) { return t < 0.6 ? 5730.0 : (t < 0.9 ? 5730.0 + 400.0 * (t - 0.6) / 0.3 : 6130.0); };
+    // A glide of 90 ms between two long notes stays a glide in the Natural style when the lookahead shows where
+    // it leads: same middle, but it leaves the first note and lands on the second one cleanly, and in tune.
+    auto glide = [] (double t) { return t < 0.6 ? 5730.0 : (t < 0.69 ? 5730.0 + 300.0 * (t - 0.6) / 0.09 : 6030.0); };
     const auto g = run (s, 40, 1.6, glide);
-    double worst = 0.0;
-    for (double t = 0.66; t < 0.85; t += 0.01)
-        worst = std::max (worst, std::abs (valueAt (g, t, &CorrectionFrame::outputCents) - (glide (t) - 30.0)));
-    INFO ("largest distance from the singer's glide, moved in tune: " << worst);
-    CHECK (worst < 45.0);
-    CHECK (std::abs (valueAt (g, 1.1, &CorrectionFrame::outputCents) - 6100.0) < 3.0);
+    auto out = [&] (const std::vector<CorrectionFrame>& f, double t) { return valueAt (f, t, &CorrectionFrame::outputCents); };
+    CHECK (std::abs (out (g, 0.645) - 5850.0) < 40.0); // half-way when the singer is
+    CHECK (std::abs (out (g, 0.612) - 5700.0) < 15.0); // still on the first note
+    CHECK (std::abs (out (g, 0.685) - 6000.0) < 15.0); // already on the second one
+    double steepest = 0.0, back = 0.0;
+    for (double t = 0.59; t < 0.71; t += kHop)
+    {
+        steepest = std::max (steepest, out (g, t + kHop) - out (g, t));
+        back = std::min (back, out (g, t + kHop) - out (g, t));
+    }
+    CHECK (steepest < 30.0); // no jump: at most a little over three times as fast as it was sung
+    CHECK (back > -3.0);
+    CHECK (std::abs (out (g, 1.1) - 6000.0) < 3.0);
+
+    // A slur of 300 ms over a third is not a portamento: it moves from note to note.
+    auto slur = [] (double t) { return t < 0.6 ? 5730.0 : (t < 0.9 ? 5730.0 + 400.0 * (t - 0.6) / 0.3 : 6130.0); };
+    const auto h = run (s, 40, 1.6, slur);
+    int resting = 0, frames = 0;
+    for (double t = 0.6; t < 0.9; t += kHop)
+    {
+        const double y = out (h, t);
+        resting += std::abs (y - 100.0 * std::round (y / 100.0)) < 15.0;
+        ++frames;
+    }
+    CHECK (resting > (int) (0.7 * frames));
+    CHECK (std::abs (out (h, 1.1) - 6100.0) < 3.0);
 }
 
 TEST_CASE ("With lookahead the onset target comes from the stable part, so scoops are corrected", "[zapte][onset]")

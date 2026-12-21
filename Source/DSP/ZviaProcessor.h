@@ -15,6 +15,7 @@
 #include "DSP/Resynthesis/Tracks.h"
 
 #include <bitset>
+#include <memory>
 
 namespace zygote::tune
 {
@@ -99,8 +100,12 @@ public:
     void setHeldNotes (const std::bitset<128>& notes) noexcept { planner.setHeldNotes (notes); }
     void setHeldVelocity (double maxVelocity01) noexcept { planner.setHeldVelocity (maxVelocity01); }
     void resetKeyDetection() noexcept { resetKeyRequested = true; }
+    /** Rescue: forgets what it has learned about the singer (any thread). */
+    void forgetSinger() noexcept { forgetSingerRequested.store (true, std::memory_order_relaxed); }
 
-    void process (float* const* channels, int numChannels, int numSamples) noexcept;
+    /** guide: the melody to follow in Rescue (a voice or an instrument, same length), or nullptr. It is only
+        analysed while Rescue uses it, and never heard. */
+    void process (float* const* channels, int numChannels, int numSamples, const float* const* guide = nullptr, int guideChannels = 0) noexcept;
 
     /** Latency reported to the host: the engine latency plus the fixed output stage (true-peak
         lookahead), identical whatever the limiter setting. */
@@ -115,7 +120,7 @@ public:
     [[nodiscard]] double getSampleRate() const noexcept { return fs; }
 
     /** GUI side (one consumer thread). */
-    bool popFrame (CorrectionFrame& f) noexcept { return frames.pop (f); }
+    bool popFrame (CorrectionFrame& f) noexcept { return frames->pop (f); }
 
     /** Pitch Editing Studio. The edit plans are published by the message thread and owned by the
         caller (set once, before processing starts). setTimeline() gives the host transport for
@@ -128,7 +133,7 @@ public:
         transportSeconds = hostSeconds;
     }
     void setCaptureEnabled (bool on) noexcept { captureOn.store (on, std::memory_order_relaxed); }
-    bool popCapture (CaptureFrame& f) noexcept { return capture.pop (f); }
+    bool popCapture (CaptureFrame& f) noexcept { return capture->pop (f); }
     void readStatus (ZviaStatus& s) noexcept { status.read (s); }
     void readFormants (FormantSnapshot& s) noexcept { formantStatus.read (s); }
 
@@ -149,6 +154,10 @@ private:
 
     PitchAnalyzer analyzer;
     CorrectionPlanner planner;
+    std::unique_ptr<PitchAnalyzer> guideAnalyzer; // Rescue with a guide (made by prepare)
+    Svf guideHp;
+    PitchFrame guideFrame;
+    bool guideRunning = false;
     PsolaShifter psola;
     LiveShifter live;
     bool useLive = false;
@@ -189,9 +198,11 @@ private:
     double sumIn = 0.0, sumOut = 0.0;
     int statusCounter = 0, statusInterval = 4800, levelCount = 0;
     bool resetKeyRequested = false;
+    std::atomic<bool> forgetSingerRequested { false };
 
-    SpscFifo<CorrectionFrame, 512> frames; // 1.3 s of frames for a GUI polling at 30 Hz
-    SpscFifo<CaptureFrame, 8192> capture;  // ~20 s of capture for a message thread polling at 10 Hz
+    // On the heap: together they are a third of a megabyte.
+    const std::unique_ptr<SpscFifo<CorrectionFrame, 512>> frames = std::make_unique<SpscFifo<CorrectionFrame, 512>>(); // 1.3 s of frames for a GUI polling at 30 Hz
+    const std::unique_ptr<SpscFifo<CaptureFrame, 8192>> capture = std::make_unique<SpscFifo<CaptureFrame, 8192>>();    // ~20 s of capture for a message thread polling at 10 Hz
     SnapshotBuffer<StudioPlan>* studioPlans = nullptr;
     TimelineMap timeline;
     bool transportPlaying = false;

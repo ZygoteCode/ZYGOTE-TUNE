@@ -118,7 +118,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                                            juce::AudioParameterIntAttributes().withLabel ("st")));
     layout.add (std::make_unique<F> (pid (id::fineTune), "Fine Tune", R (-100.0f, 100.0f, 0.1f), 0.0f, unit ("ct", 1)));
 
-    layout.add (std::make_unique<F> (pid (id::retune), "Retune Speed", retuneRange(), 20.0f,
+    layout.add (std::make_unique<F> (pid (id::retune), "Retune Speed", retuneRange(), 15.0f,
                                      juce::AudioParameterFloatAttributes().withStringFromValueFunction (msText).withLabel ("ms")));
     layout.add (std::make_unique<C> (pid (id::retuneCurve), "Retune Curve", juce::StringArray { "Exponential", "Smooth", "Linear" }, 1));
     layout.add (std::make_unique<F> (pid (id::strength), "Strength", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
@@ -129,20 +129,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (std::make_unique<F> (pid (id::transitionTime), "Transition Time", R (0.0f, 500.0f, 0.1f, 0.5f), 80.0f, unit ("ms", 1)));
     layout.add (std::make_unique<F> (pid (id::stabilizer), "Note Stabilizer", R (0.0f, 100.0f, 0.1f), 50.0f, percent()));
     layout.add (std::make_unique<F> (pid (id::vibrato), "Vibrato", R (-100.0f, 200.0f, 0.1f), 100.0f, percent()));
-    layout.add (std::make_unique<F> (pid (id::micro), "Micro Variation", R (-100.0f, 200.0f, 0.1f), 100.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::micro), "Micro Variation", R (-100.0f, 200.0f, 0.1f), 80.0f, percent()));
     layout.add (std::make_unique<F> (pid (id::sustainThreshold), "Sustain Threshold", R (100.0f, 2000.0f, 1.0f, 0.5f), 400.0f, unit ("ms", 0)));
-    layout.add (std::make_unique<F> (pid (id::shortNoteResponse), "Short Note Response", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::shortNoteResponse), "Short Note Response", R (0.0f, 100.0f, 0.1f), 50.0f, percent()));
     layout.add (std::make_unique<F> (pid (id::naturalSustain), "Natural Sustain", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
-    layout.add (std::make_unique<F> (pid (id::pitchSustain), "Pitch Sustain", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::pitchSustain), "Pitch Sustain", R (0.0f, 100.0f, 0.1f), 30.0f, percent()));
     layout.add (std::make_unique<F> (pid (id::humanize), "Humanize", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
-    layout.add (std::make_unique<F> (pid (id::releasePreservation), "Release Preservation", R (0.0f, 100.0f, 0.1f), 50.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::releasePreservation), "Release Preservation", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
 
     layout.add (std::make_unique<F> (pid (id::vibDepth), "Vibrato Depth", R (0.0f, 200.0f, 0.1f, 0.6f), 0.0f, unit ("ct", 1)));
     layout.add (std::make_unique<F> (pid (id::vibRate), "Vibrato Rate", R (1.0f, 10.0f, 0.01f), 5.5f, unit ("Hz", 2)));
     layout.add (std::make_unique<C> (pid (id::vibShape), "Vibrato Shape", juce::StringArray { "Sine", "Triangle", "Square" }, 0));
     layout.add (std::make_unique<F> (pid (id::vibDelay), "Vibrato Delay", R (0.0f, 2000.0f, 1.0f, 0.5f), 250.0f, unit ("ms", 0)));
     layout.add (std::make_unique<F> (pid (id::vibAttack), "Vibrato Attack", R (0.0f, 2000.0f, 1.0f, 0.5f), 350.0f, unit ("ms", 0)));
-    layout.add (std::make_unique<F> (pid (id::vibVariation), "Vibrato Variation", R (0.0f, 100.0f, 0.1f), 0.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::vibVariation), "Vibrato Variation", R (0.0f, 100.0f, 0.1f), 60.0f, percent()));
 
     layout.add (std::make_unique<F> (pid (id::formantShift), "Formant Shift", R (-1200.0f, 1200.0f, 0.1f), 0.0f, unit ("ct", 1)));
     layout.add (std::make_unique<F> (pid (id::formantPreserve), "Formant Preserve", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
@@ -192,6 +192,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
                                      unit ("Hz", 1).withAutomatable (false)));
     layout.add (std::make_unique<F> (pid (id::customMaxHz), "Custom Range Max", R (100.0f, 2500.0f, 0.1f, 0.5f), 1000.0f,
                                      unit ("Hz", 1).withAutomatable (false)));
+
+    // Version 0.5 additions
+    layout.add (std::make_unique<B> (pid (id::vibratoOn), "Vibrato On", true));
+    layout.add (std::make_unique<B> (pid (id::outOfControl), "Out Of Control", false));
+    layout.add (std::make_unique<B> (pid (id::rescue), "Rescue", false));
+    layout.add (std::make_unique<F> (pid (id::rescueAmount), "Rescue Amount", R (0.0f, 100.0f, 0.1f), 60.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::rescueHold), "Rescue Syllable Hold", R (0.0f, 100.0f, 0.1f), 60.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::rescueLearn), "Rescue Learn", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
+    layout.add (std::make_unique<B> (pid (id::rescueGuide), "Rescue Guide", false));
     return layout;
 }
 
@@ -215,21 +224,21 @@ void applyModeDefaults (juce::AudioProcessorValueTreeState& state, Mode mode)
     struct Values
     {
         float retune, curve, strength, flex, stabilizer, transition, transitionTime, vibrato, micro, shortResp,
-            naturalSustain, pitchSustain, humanize, release, vibDepth, vibShape, formantShift;
+            naturalSustain, pitchSustain, humanize, release, vibDepth, vibShape, vibVariation;
     };
-    // retune curve stab trans tTime vib  micro short natS pitS  hum  rel  vDep vShp formant
+    // retune curve str flex stab trans tTime vib  micro short natS pitS  hum  rel  vDep vShp vVar
     Values v {};
     switch (mode)
     {
-        case Mode::Natural:        v = { 60, 1, 80, 15, 60, 0, 80, 100, 100, 30, 60, 0, 30, 70, 0, 0, 0 }; break;
-        case Mode::Studio:         v = { 25, 1, 100, 5, 50, 0, 80, 100, 80, 40, 40, 30, 10, 50, 0, 0, 0 }; break;
-        case Mode::Live:           v = { 20, 0, 100, 5, 40, 0, 60, 100, 90, 30, 30, 0, 0, 40, 0, 0, 0 }; break;
-        case Mode::Modern:         v = { 10, 1, 100, 0, 60, 1, 0, 60, 50, 60, 50, 50, 0, 30, 0, 0, 0 }; break;
+        case Mode::Natural:        v = { 50, 1, 85, 10, 50, 0, 80, 100, 100, 30, 40, 0, 20, 50, 0, 0, 60 }; break;
+        case Mode::Studio:         v = { 15, 1, 100, 0, 50, 0, 80, 100, 80, 50, 0, 30, 0, 0, 0, 0, 60 }; break;
+        case Mode::Live:           v = { 15, 0, 100, 0, 50, 0, 60, 100, 80, 50, 0, 0, 0, 0, 0, 0, 60 }; break;
+        case Mode::Modern:         v = { 8, 1, 100, 0, 60, 1, 0, 60, 50, 60, 0, 50, 0, 0, 0, 0, 60 }; break;
         case Mode::Classic:        v = { 5, 0, 100, 0, 50, 1, 0, 30, 30, 0, 0, 0, 0, 0, 0, 0, 0 }; break;
         case Mode::HardTune:       v = { 0, 0, 100, 0, 70, 1, 0, 0, 0, 100, 0, 100, 0, 0, 0, 0, 0 }; break;
         case Mode::Robot:          v = { 0, 0, 100, 0, 90, 1, 0, 0, 0, 100, 0, 100, 0, 0, 0, 0, 0 }; break;
-        case Mode::Electronic:     v = { 0, 0, 100, 0, 80, 3, 60, 0, 0, 100, 0, 100, 0, 0, 35, 2, 200 }; break;
-        case Mode::NaturalVibrato: v = { 30, 1, 100, 5, 60, 0, 80, 100, 100, 30, 100, 50, 20, 60, 0, 0, 0 }; break;
+        case Mode::Electronic:     v = { 0, 0, 100, 0, 80, 3, 60, 0, 0, 100, 0, 100, 0, 0, 35, 2, 0 }; break;
+        case Mode::NaturalVibrato: v = { 20, 1, 100, 0, 50, 0, 80, 100, 100, 40, 100, 50, 10, 30, 0, 0, 60 }; break;
         case Mode::Manual:         v = { 20, 0, 100, 0, 0, 0, 80, 100, 100, 0, 0, 0, 0, 0, 0, 0, 0 }; break;
         case Mode::Count:          return;
     }
@@ -249,7 +258,7 @@ void applyModeDefaults (juce::AudioProcessorValueTreeState& state, Mode mode)
     set (state, id::releasePreservation, v.release);
     set (state, id::vibDepth, v.vibDepth);
     set (state, id::vibShape, v.vibShape);
-    set (state, id::formantShift, v.formantShift);
+    set (state, id::vibVariation, v.vibVariation);
     set (state, id::formantPreserve, 100.0f);
     if (mode == Mode::Live)
         set (state, id::quality, 0.0f);
@@ -289,7 +298,10 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
       chordGravity (get (s, id::chordGravity)), midiVelocity (get (s, id::midiVelocity)), midiChannelValue (get (s, id::midiChannel)),
       customMinHz (get (s, id::customMinHz)), customMaxHz (get (s, id::customMaxHz)), engineChoice (get (s, id::engine)),
       formantContrast (get (s, id::formantContrast)), formantFreeze (get (s, id::formantFreeze)),
-      limiterOn (get (s, id::limiter)), limiterCeiling (get (s, id::limiterCeiling))
+      limiterOn (get (s, id::limiter)), limiterCeiling (get (s, id::limiterCeiling)),
+      vibratoOn (get (s, id::vibratoOn)), outOfControl (get (s, id::outOfControl)), rescue (get (s, id::rescue)),
+      rescueAmount (get (s, id::rescueAmount)), rescueHold (get (s, id::rescueHold)), rescueLearn (get (s, id::rescueLearn)),
+      rescueGuide (get (s, id::rescueGuide))
 {
     for (int n = 0; n < 12; ++n)
         notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
@@ -378,6 +390,13 @@ tune::ZviaParameters ParameterReader::read (double bpm) const noexcept
     c.formantShiftCents = formantShift->load();
     c.formantPreserve = formantPreserve->load() * 0.01;
     c.midiMode = (tune::MidiMode) juce::jlimit (0, 3, juce::roundToInt (midiMode->load()));
+    c.vibratoEnabled = vibratoOn->load() > 0.5f;
+    c.outOfControl = outOfControl->load() > 0.5f;
+    c.rescue = rescue->load() > 0.5f;
+    c.rescueAmount = rescueAmount->load() * 0.01;
+    c.rescueHold = rescueHold->load() * 0.01;
+    c.rescueLearn = rescueLearn->load() * 0.01;
+    c.rescueGuide = rescueGuide->load() > 0.5f;
     p.inputGainDb = inputGain->load();
     p.outputGainDb = outputGain->load();
     p.mix = mix->load() * 0.01;

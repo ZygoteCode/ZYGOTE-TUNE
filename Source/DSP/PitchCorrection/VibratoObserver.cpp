@@ -84,11 +84,21 @@ const VibratoObserver::State& VibratoObserver::push (double cents) noexcept
     state.phasor = r.phasor * std::conj (r.turn); // the prediction, turned back to this frame
     state.vibrato = 2.0 * state.phasor.real();
     state.centre = r.centre;
+    // Quick runs of notes ring in the observers like a vibrato, but between two notes the pitch stands still;
+    // the flattest 30 ms of a vibrato still move by a tenth of its extent.
+    recent[(std::size_t) (frames % (int) recent.size())] = cents;
+    double moving = 1.0;
+    if (frames > (int) recent.size())
+    {
+        const auto [lo, hi] = std::minmax_element (recent.begin(), recent.end());
+        moving = smoothstep ((*hi - *lo) / std::max (state.extent, 1.0), 0.04, 0.09);
+    }
     const double explained = 1.0 - r.error / std::max (plainError, 1.0e-6);
     state.hint = smoothstep (1.0 - r.error / std::max (stillError, 1.0e-6), 0.35, 0.7) * smoothstep (state.extent, 8.0, 18.0)
-                 * smoothstep ((double) frames, 30.0, 60.0);
+                 * smoothstep ((double) frames, 30.0, 60.0) * moving
+                 * smoothstep (explained, -0.4, 0.2); // after a quick slide the observers ring: a plain glide explains it better
     lasting = state.extent < lasting ? state.extent : state.extent + lastingPole * (lasting - state.extent);
-    state.share = smoothstep (explained, 0.3, 0.7) * smoothstep (state.extent, 8.0, 18.0) * smoothstep (lasting / std::max (state.extent, 1.0), 0.4, 0.75);
+    state.share = smoothstep (explained, 0.3, 0.7) * smoothstep (state.extent, 8.0, 18.0) * smoothstep (lasting / std::max (state.extent, 1.0), 0.4, 0.75) * moving;
     return state;
 }
 } // namespace zygote::tune
