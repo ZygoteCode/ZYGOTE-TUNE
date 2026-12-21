@@ -1,9 +1,11 @@
 #include "DSP/Formants/EnvelopeFilter.h"
 
-#include "DSP/Core/Dot.h"
+#include "DSP/Core/SimdKernels.h"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
+#include <cstring>
 
 namespace zygote::tune
 {
@@ -28,6 +30,15 @@ namespace
 void EnvelopeFilter::prepareLive (double sampleRate, int numChannels, const LiveFormants& constants)
 {
     prepare (sampleRate, numChannels, 0);
+    liveMode = true;
+    // Live: everything goes through the filter (a 20 Hz split let the fundamental of a voice through at -40 dB, to ring
+    // on for 35 ms after a sudden silence), and each design passes DC with gain 1 exactly: what the 256 taps leave of
+    // the sum is added back as a broad Hann over all of them, which moves nothing above a few hundred Hz.
+    double sum = 0.0;
+    for (int i = 0; i < taps; ++i)
+        sum += dcShape[(std::size_t) i] = 0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / taps);
+    for (int i = 0; i < taps; ++i)
+        dcShape[(std::size_t) i] /= sum;
     tuning = constants;
     hop = std::clamp (constants.hop, 32, kHop) * std::max (1, (int) std::lround (fs / 48000.0));
     settleUpdates = std::max (1, (int) std::lround (0.032 * fs / hop));
@@ -38,6 +49,7 @@ void EnvelopeFilter::prepare (double sampleRate, int numChannels, int latencySam
 {
     hop = kHop;
     settleUpdates = 6;
+    liveMode = false;
     fs = sampleRate > 0.0 ? sampleRate : 48000.0;
     taps = fs > 100000.0 ? kMaxTaps : kMaxTaps / 2; // the formants need the same resolution in Hz
     grid = 2 * taps;
@@ -98,11 +110,11 @@ void EnvelopeFilter::prepare (double sampleRate, int numChannels, int latencySam
     for (int i = 0; i < kHarmonicFft; ++i)
         harmonicCos[(std::size_t) i] = std::cos (kTwoPi * i / kHarmonicFft);
     harmonicFft.prepare (kHarmonicFft);
-    harmonicWork.assign ((std::size_t) kHarmonicFft, {});
+    for (int i = 0; i < 32; ++i)
+        tailTaper[(std::size_t) i] = 0.5 + 0.5 * std::cos (kPi * i / 32.0);
     for (auto& f : subsonic)
         f.setParameters (20.0, 0.7071, fs);
     fft.prepare (grid);
-    work.assign ((std::size_t) grid, {});
     reset();
 }
 
@@ -121,9 +133,12 @@ void EnvelopeFilter::reset() noexcept
     trimRatio = 1.0;
     frozenValid = false;
     voicedUpdates = 0;
-    hCurrent.fill (0.0);
-    hCurrent[0] = 1.0;
-    hTarget = hCurrent;
+    hTarget.fill (0.0);
+    hTarget[0] = 1.0;
+    hNow.fill (0.0f);
+    hNow[0] = 1.0f;
+    hStart = hNow;
+    hDiff.fill (0.0f);
     interpStep = hop;
     identity = true;
     hopCounter = 0;
@@ -146,9 +161,9 @@ void EnvelopeFilter::pushInput (double monoIn) noexcept
     }
 }
 
-double EnvelopeFilter::warped (const std::array<double, kMaxGrid / 2 + 1>& env, int k, double beta) const noexcept
+double EnvelopeFilter::warped (const std::array<double, kMaxGrid / 2 + 1>& env, int k, double inverseBeta) const noexcept
 {
-    const double x = std::clamp (k / std::max (beta, 1.0e-3), 0.0, (double) (grid / 2));
+    const double x = std::clamp (k * inverseBeta, 0.0, (double) (grid / 2));
     const int i = std::min ((int) x, grid / 2 - 1);
     const double fr = x - i;
     return env[(std::size_t) i] + fr * (env[(std::size_t) i + 1] - env[(std::size_t) i]);
@@ -174,23 +189,31 @@ bool EnvelopeFilter::harmonicEnvelope (double f0Hz) noexcept
         const double* t1 = t0 + kInterpTaps;
         const long long first = (long long) whole - (kInterpTaps / 2 - 1);
         double v = 0.0;
-        for (int k = 0; k < kInterpTaps; ++k)
-            v += (t0[k] + fr * (t1[k] - t0[k])) * ring[(std::size_t) ((first + k) & ringMask)];
+        if (const auto at = (std::size_t) (first & ringMask); at + kInterpTaps <= ring.size())
+        {
+            v = simd::interpolate12 (t0, t1, fr, ring.data() + at);
+        }
+        else
+        {
+            for (int k = 0; k < kInterpTaps; ++k)
+                v += (t0[k] + fr * (t1[k] - t0[k])) * ring[(std::size_t) ((first + k) & ringMask)];
+        }
         v *= 0.5 - 0.5 * harmonicCos[(std::size_t) i];
         energy += v * v;
-        harmonicWork[(std::size_t) i] = { v, 0.0 };
+        harmonicIn[(std::size_t) i] = v;
     }
     if (energy < 1.0e-12)
         return false;
-    harmonicFft.forward (harmonicWork.data());
+    harmonicFft.forward (harmonicIn.data(), harmonicSpec.data());
 
     const int count = std::clamp ((int) std::floor (0.42 * period), 1, kMaxHarmonics);
     std::array<double, kMaxHarmonics + 1> level {};
     double first = 0.0, others = 0.0;
     for (int h = 1; h <= count; ++h)
     {
-        const double m = std::norm (harmonicWork[(std::size_t) (2 * h)]) * 16.0 / ((double) kHarmonicFft * kHarmonicFft); // amplitude squared
+        const double m = std::norm (harmonicSpec[(std::size_t) (2 * h)]) * 16.0 / ((double) kHarmonicFft * kHarmonicFft); // amplitude squared
         level[(std::size_t) h] = 0.5 * std::log (m + 1.0e-14);
+        harmonicPower[(std::size_t) h] = m + 1.0e-14;
         (h == 1 ? first : others) += m;
     }
     harmonicLevel = level;
@@ -232,7 +255,8 @@ void EnvelopeFilter::design (double beta, double engineBeta, bool voiced, bool w
     }
     if (! (f0Hz > 0.0 ? harmonicEnvelope (f0Hz) : lpcEnvelope()))
     {
-        hTarget = hCurrent; // not enough input yet, or silence: keep the current filter
+        for (int i = 0; i < taps; ++i) // not enough input yet, or silence: keep the current filter
+            hTarget[(std::size_t) i] = hNow[(std::size_t) i];
         trimRatio = 1.0;
         return;
     }
@@ -249,13 +273,14 @@ void EnvelopeFilter::design (double beta, double engineBeta, bool voiced, bool w
 
     // 3. Target and gain.
     std::array<double, kMaxGrid / 2 + 1> target {}, out {}, base {}; // base: E(f / beta), out: what the engine made
+    const double inverseBeta = 1.0 / std::max (beta, 1.0e-3), inverseEngine = 1.0 / std::max (engineBeta, 1.0e-3);
     double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
     int n = 0;
     for (int k = 0; k <= grid / 2; ++k)
     {
-        base[(std::size_t) k] = warped (logEnv, k, beta);
-        out[(std::size_t) k] = beta == engineBeta ? base[(std::size_t) k] : warped (logEnv, k, engineBeta);
-        target[(std::size_t) k] = (envFreeze && frozenValid) ? warped (logFrozen, k, beta) : base[(std::size_t) k];
+        base[(std::size_t) k] = warped (logEnv, k, inverseBeta);
+        out[(std::size_t) k] = beta == engineBeta ? base[(std::size_t) k] : warped (logEnv, k, inverseEngine);
+        target[(std::size_t) k] = (envFreeze && frozenValid) ? warped (logFrozen, k, inverseBeta) : base[(std::size_t) k];
         const double f = k * binHz;
         if (envContrast != 0.0 && f >= 150.0 && f <= 6000.0)
         {
@@ -299,48 +324,49 @@ void EnvelopeFilter::design (double beta, double engineBeta, bool voiced, bool w
     // when the filter has already faded out for a consonant.
     if (envHarmonic)
     {
+        std::array<double, kMaxHarmonics + 1> twice {};
         double before = 0.0, after = 0.0;
         for (int h = 1; h <= harmonicCount; ++h)
         {
             const double x = std::min (h * f0Hz * engineBeta / binHz, (double) (grid / 2) - 1.0e-6);
             const int i = (int) x;
-            const double gain = logGain[(std::size_t) i] + (x - i) * (logGain[(std::size_t) i + 1] - logGain[(std::size_t) i]);
-            before += std::exp (2.0 * harmonicLevel[(std::size_t) h]);
-            after += std::exp (2.0 * (harmonicLevel[(std::size_t) h] + gain));
+            twice[(std::size_t) h - 1] = 2.0 * (logGain[(std::size_t) i] + (x - i) * (logGain[(std::size_t) i + 1] - logGain[(std::size_t) i]));
+            before += harmonicPower[(std::size_t) h];
         }
+        simd::exp (twice.data(), twice.data(), harmonicCount);
+        for (int h = 1; h <= harmonicCount; ++h)
+            after += harmonicPower[(std::size_t) h] * twice[(std::size_t) h - 1];
         const double match = after > 0.0 ? std::clamp (0.5 * std::log (before / after), -1.0, 1.0) : 0.0;
-        for (auto& g : logGain)
-            g += match;
+        for (int k = 0; k <= grid / 2; ++k)
+            logGain[(std::size_t) k] += match * gainBand[(std::size_t) k];
     }
 
-    // 4. Minimum-phase FIR: folded real cepstrum of ln G, exp, inverse transform, 256 taps.
-    for (int k = 0; k < grid; ++k)
-        work[(std::size_t) k] = { logGain[(std::size_t) (k <= grid / 2 ? k : grid - k)], 0.0 };
-    fft.inverse (work.data()); // real, even cepstrum (the inverse is 1/N-normalised)
-    for (int i = 0; i < grid; ++i)
-    {
-        const double c = work[(std::size_t) i].real();
-        double folded = 0.0;
-        if (i == 0 || i == grid / 2)
-            folded = c;
-        else if (i < grid / 2)
-            folded = 2.0 * c;
-        work[(std::size_t) i] = { folded, 0.0 };
-    }
-    fft.forward (work.data());
-    if (envHarmonic)
+    // 4. Minimum-phase FIR: folded real cepstrum of ln G, exp, inverse transform, 256 taps. Every sequence is real, so
+    // each transform is a real one (half the work of a complex transform of the same length).
+    for (int k = 0; k <= grid / 2; ++k)
+        spectrum[(std::size_t) k] = { logGain[(std::size_t) k], 0.0 };
+    fft.inverse (spectrum.data(), cepstrum.data()); // real, even cepstrum (the inverse is 1/N-normalised)
+    for (int i = 1; i < grid / 2; ++i)
+        cepstrum[(std::size_t) i] *= 2.0;
+    for (int i = grid / 2 + 1; i < grid; ++i)
+        cepstrum[(std::size_t) i] = 0.0;
+    fft.forward (cepstrum.data(), spectrum.data());
+    if (envHarmonic && tuning.trim != 0.0)
         updateTrim (f0Hz * engineBeta, true); // the phase is the imaginary part of the log spectrum
-    for (int k = 0; k <= grid / 2; ++k) // a real sequence: conjugate-symmetric spectrum
-    {
-        work[(std::size_t) k] = std::exp (work[(std::size_t) k]);
-        if (k > 0 && k < grid / 2)
-            work[(std::size_t) (grid - k)] = std::conj (work[(std::size_t) k]);
-    }
-    fft.inverse (work.data());
+    simd::exp (spectrum.data(), grid / 2 + 1);
+    fft.inverse (spectrum.data(), cepstrum.data());
     for (int i = 0; i < taps; ++i)
     {
-        const double taper = i < taps - 32 ? 1.0 : 0.5 + 0.5 * std::cos (kPi * (i - (taps - 32)) / 32.0);
-        hTarget[(std::size_t) i] = work[(std::size_t) i].real() * taper;
+        hTarget[(std::size_t) i] = cepstrum[(std::size_t) i] * (i < taps - 32 ? 1.0 : tailTaper[(std::size_t) (i - (taps - 32))]);
+    }
+    if (liveMode)
+    {
+        double sum = 0.0;
+        for (int i = 0; i < taps; ++i)
+            sum += hTarget[(std::size_t) i];
+        const double missing = std::exp (logGain[0]) - sum;
+        for (int i = 0; i < taps; ++i)
+            hTarget[(std::size_t) i] += missing * dcShape[(std::size_t) i];
     }
     identity = false;
 }
@@ -364,7 +390,7 @@ void EnvelopeFilter::updateTrim (double outputHz, bool wanted) noexcept
         if (wanted && h <= harmonicCount && i < grid / 2)
         {
             const double fr = x - i;
-            phase = work[(std::size_t) i].imag() + fr * (work[(std::size_t) i + 1].imag() - work[(std::size_t) i].imag());
+            phase = spectrum[(std::size_t) i].imag() + fr * (spectrum[(std::size_t) i + 1].imag() - spectrum[(std::size_t) i].imag());
             gain = logGain[(std::size_t) i] + fr * (logGain[(std::size_t) i + 1] - logGain[(std::size_t) i]);
         }
         if (h <= harmonicCount)
@@ -453,11 +479,12 @@ void EnvelopeFilter::run (double* io, int numChannels, double beta, double engin
 {
     const int C = std::min (numChannels, channels);
     historyPos = (historyPos + taps - 1) & (taps - 1);
-    // DC and anything below 20 Hz pass as they are: the FIR has no exact gain there.
+    // PSOLA / HNM: DC and anything below 20 Hz pass as they are (the LPC designs have no exact gain there). Live: its
+    // designs are neutral below 60 Hz and exact at DC, so everything goes through and a silence ends with the taps.
     for (int c = 0; c < C; ++c)
     {
-        low[(std::size_t) c] = subsonic[(std::size_t) c].process (io[c]).lp;
-        history[(std::size_t) c][(std::size_t) historyPos] = history[(std::size_t) c][(std::size_t) (historyPos + taps)] = io[c] - low[(std::size_t) c];
+        low[(std::size_t) c] = liveMode ? 0.0 : subsonic[(std::size_t) c].process (io[c]).lp;
+        history[(std::size_t) c][(std::size_t) historyPos] = history[(std::size_t) c][(std::size_t) (historyPos + taps)] = (float) (io[c] - low[(std::size_t) c]);
     }
     if (++hopCounter >= hop)
     {
@@ -467,18 +494,22 @@ void EnvelopeFilter::run (double* io, int numChannels, double beta, double engin
             toIdentity = ! wanted;
             design (beta, engineBeta, voiced, wanted, f0Hz);
             interpStep = 0;
+            hStart = hNow;
             for (int i = 0; i < taps; ++i)
-                hDelta[(std::size_t) i] = (hTarget[(std::size_t) i] - hCurrent[(std::size_t) i]) / hop;
+                hDiff[(std::size_t) i] = (float) hTarget[(std::size_t) i] - hNow[(std::size_t) i];
         }
     }
     if (interpStep < hop)
     {
-        ++interpStep; // the coefficients move a little at every sample: no steps in the output
-        for (int i = 0; i < taps; ++i)
-            hCurrent[(std::size_t) i] += hDelta[(std::size_t) i];
-        if (interpStep == hop)
+        // The taps move a little at every sample (no steps in the output), each straight from where the move began.
+        if (++interpStep < hop)
         {
-            hCurrent = hTarget;
+            simd::lerp (hNow.data(), hStart.data(), hDiff.data(), (float) interpStep / (float) hop, taps);
+        }
+        else
+        {
+            for (int i = 0; i < taps; ++i)
+                hNow[(std::size_t) i] = (float) hTarget[(std::size_t) i];
             if (toIdentity) // what the design was made for, whatever is wanted by now
             {
                 identity = true;
@@ -489,7 +520,7 @@ void EnvelopeFilter::run (double* io, int numChannels, double beta, double engin
     if (! identity)
     {
         for (int c = 0; c < C; ++c)
-            io[c] = low[(std::size_t) c] + dotProduct (hCurrent.data(), history[(std::size_t) c].data() + historyPos, taps);
+            io[c] = low[(std::size_t) c] + (double) simd::dot (hNow.data(), history[(std::size_t) c].data() + historyPos, taps);
     }
 }
 

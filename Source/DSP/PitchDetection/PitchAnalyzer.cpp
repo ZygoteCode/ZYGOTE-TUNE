@@ -1,5 +1,7 @@
 #include "DSP/PitchDetection/PitchAnalyzer.h"
 
+#include "DSP/Core/SimdKernels.h"
+
 #include "DSP/Core/Dot.h"
 
 #include <algorithm>
@@ -935,8 +937,8 @@ void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
     for (int j = 0; j < need; ++j)
         nowBuffer[(std::size_t) j] = ring[(std::size_t) ((ringWrite - 1 - j) & ringMask)];
     const double* x = nowBuffer.data();
-    double eb = dotProduct (x + lo, x + lo, W);
-    const double ea = dotProduct (x, x, W) + part * x[W] * x[W];
+    double eb = simd::dot (x + lo, x + lo, W);
+    const double ea = simd::dot (x, x, W) + part * x[W] * x[W];
     // d(tau) = sum (x_j - x_{j+tau})^2 / sum (x_j^2 + x_{j+tau}^2): 0 for a periodic signal, 1 for noise
     std::array<double, 3> around {};
     double best = 1.0e9, bestD = 1.0;
@@ -945,7 +947,7 @@ void PitchAnalyzer::trackNow (PitchFrame& out, double decisionHz) noexcept
     bool wantNext = false;
     for (int tau = lo; tau <= hi; ++tau)
     {
-        const double c = dotProduct (x, x + tau, W) + part * x[W] * x[W + tau];
+        const double c = simd::dot (x, x + tau, W) + part * x[W] * x[W + tau];
         const double d = 1.0 - 2.0 * c / (ea + eb + part * x[tau + W] * x[tau + W] + 1.0e-20);
         eb += x[tau + W] * x[tau + W] - x[tau] * x[tau];
         if (wantNext)

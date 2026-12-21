@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -275,11 +276,13 @@ TEST_CASE ("Live passes DC, and a sudden silence leaves no tail", "[live][forman
         auto p = neutral();
         p.correction.transposeCents = cents;
         const auto y = renderLive (x, p).out;
+        // Nothing but the engine's delay (which grows while it lowers the pitch) and the filter's own taps: silence
+        // within 20 ms, like any EQ.
         double tail = 0.0;
-        for (std::size_t i = cut + (std::size_t) (0.08 * kFs); i < y.size(); ++i)
+        for (std::size_t i = cut + (std::size_t) (0.020 * kFs); i < y.size(); ++i)
             tail = std::max (tail, std::abs ((double) y[i]));
-        INFO (cents << " cents: largest sample from 80 ms after the cut " << tail);
-        CHECK (tail < 1.0e-5);
+        INFO (cents << " cents: largest sample from 20 ms after the cut " << tail);
+        CHECK (tail < 1.0e-9);
 
         auto offset = voice (1.2, 220.0);
         for (auto& v : offset)
@@ -291,6 +294,48 @@ TEST_CASE ("Live passes DC, and a sudden silence leaves no tail", "[live][forman
             mean += z[i] / (double) n;
         INFO (cents << " cents: DC out " << mean);
         CHECK (std::abs (mean - 0.05) < 5.0e-4);
+    }
+}
+
+TEST_CASE ("A few samples that are not numbers leave the output finite and the voice as it was", "[live][robust]")
+{
+    // A broken host or plug-in before this one: NaN and infinity in the input. They continue the last good sample, so
+    // the output stays finite and, once the engine has passed them, it is the output of the clean input - the same
+    // waveform, at most a splice or two away (a resampling engine may splice at another period: 0.5.0 turned the bad
+    // samples into zeros, which did that more often and left a larger difference).
+    const auto clean = voice (1.2, 220.0);
+    auto bad = clean;
+    bad[12000] = std::numeric_limits<float>::quiet_NaN();
+    bad[24000] = std::numeric_limits<float>::infinity();
+    bad[36001] = -std::numeric_limits<float>::infinity();
+    for (double cents : { 0.0, 500.0, -300.0 })
+    {
+        auto p = neutral();
+        p.correction.transposeCents = cents;
+        const auto a = renderLive (clean, p).out, b = renderLive (bad, p).out;
+        for (const float v : b)
+            REQUIRE (std::isfinite (v));
+        // 40000 - 56000: well after the last bad sample. The best alignment within two periods of 220 Hz.
+        double best = 1.0e30, energy = 0.0;
+        int lag = 0;
+        for (int L = -436; L <= 436; ++L)
+        {
+            double e = 0.0;
+            for (std::size_t i = 40000; i < 56000; ++i)
+                e += std::pow ((double) a[i] - (double) b[(std::size_t) ((long long) i + L)], 2.0);
+            if (e < best)
+            {
+                best = e;
+                lag = L;
+            }
+        }
+        for (std::size_t i = 40000; i < 56000; ++i)
+            energy += (double) a[i] * a[i];
+        const double residualDb = 10.0 * std::log10 (best / energy + 1.0e-30);
+        INFO (cents << " cents: shift " << lag << " samples, residual " << residualDb << " dB");
+        CHECK (residualDb < -25.0);
+        if (cents == 0.0)
+            CHECK (lag == 0);
     }
 }
 

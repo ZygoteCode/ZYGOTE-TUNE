@@ -3,6 +3,8 @@
 #include "DSP/HarmonicContext/Scales.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 
 namespace zygote::tune
 {
@@ -45,6 +47,8 @@ void CorrectionPlanner::prepare (double sampleRate, double hopSeconds, int looka
     fs = sampleRate > 0.0 ? sampleRate : 48000.0;
     hop = std::clamp (hopSeconds, 0.0005, 0.02);
     frameRate = 1.0 / hop;
+    settleFrames = std::max (4, (int) std::lround (0.030 * frameRate));
+    leftFrames = std::max (8, (int) std::lround (0.300 * frameRate));
     lookahead = std::clamp (lookaheadFrames, 0, kMaxLookahead);
 
     // Calibrate the humanisation band-pass so that its output has unit RMS at this frame rate.
@@ -393,8 +397,31 @@ void CorrectionPlanner::track() noexcept
         // ... unless the lookahead shows where the onset leads: then a scoop is one note, not two.
         const double early = 0.35 + 0.65 * smoothstep ((double) lookahead * hop * 1000.0, 20.0, 80.0);
         if (settings.rescue)
-            cost *= 1.0 + 3.0 * clamp01 (settings.rescueHold);
+            cost *= 1.0 + 3.0 * clamp01 (settings.rescueHold) * rescueNeed();
         cost *= (melisma ? 0.6 : 1.0) * (early + (1.0 - early) * smoothstep (ageMs, 40.0, 100.0));
+        // A voice that has left the note it held and come to rest elsewhere, with no vibrato in sight, has changed note:
+        // half the evidence will do. At rest means within 12 cents for 30 ms, which a vibrato never is (its peaks stay
+        // that long only within ~35 cents); left means more than 45 cents away now and within 25 cents of the held note
+        // in the 300 ms before (a voice that rests half-way between two notes, or wanders there, has left nothing). A
+        // slow legato step otherwise waited for the voice to go a long way.
+        if (const int heldNote = tracker.noteAt (0); heldNote >= 0 && seen.hint < 0.3 && k - trackedRunStart >= settleFrames)
+        {
+            double lo = 1.0e9, hi = -1.0e9;
+            for (long long j = k - settleFrames + 1; j <= k; ++j)
+            {
+                lo = std::min (lo, slot (j).in.cents);
+                hi = std::max (hi, slot (j).in.cents);
+            }
+            const double heldCents = 100.0 * heldNote + offset;
+            if (hi - lo < 12.0 && std::abs (0.5 * (lo + hi) - heldCents) > 45.0)
+            {
+                bool left = false;
+                for (long long j = k - settleFrames; j >= std::max (trackedRunStart, k - settleFrames - leftFrames) && ! left; --j)
+                    left = std::abs (slot (j).in.cents - heldCents) < 25.0;
+                if (left)
+                    cost *= 0.5;
+            }
+        }
         // A pitch that rests says more than one that moves.
         double speed = 0.0;
         if (voicedAt (k - 3) && voicedAt (k - 6))
@@ -402,7 +429,7 @@ void CorrectionPlanner::track() noexcept
         const double rest = 1.0 + 1.5 * (1.0 - smoothstep (speed, 200.0, 600.0));
         s.evidence = s.in.cents - offset - seen.hint * seen.vibrato;
         if (settings.rescue)
-            s.evidence = decoder.straighten (s.evidence);
+            s.evidence += rescueNeed() * (decoder.straighten (s.evidence) - s.evidence);
         tracker.pushVoiced (s.evidence, rest * std::clamp (s.in.confidence / 0.6, 0.25, 1.0), cost,
                             clamp01 (settings.stabilizer) * std::max (0.0, settings.stabilizerHysteresisMax), allowedNotes(),
                             chord != 0 ? attraction.data() : nullptr);
@@ -627,6 +654,17 @@ CorrectionPlanner::Separation CorrectionPlanner::separate (long long i) const no
     r.share = 0.5 * (share / weight + most);
     r.extent = 2.0 * std::abs (r.phasor);
     return r;
+}
+
+double CorrectionPlanner::rescueNeed() const noexcept
+{
+    // Rescue Auto: how far off key this singer has shown to be, from what Rescue has learned (0: in tune, 1: off).
+    // A singer who stays within ~20 cents of the notes, with true intervals and small errors, gets no Rescue at all.
+    if (! settings.rescueAuto)
+        return 1.0;
+    const double off = std::max ({ std::abs (decoder.getOffset()) / 40.0, (1.0 / std::max (decoder.getSqueeze(), 0.1) - 1.0) / 0.12,
+                                   (decoder.getError() - 22.0) / 25.0 });
+    return smoothstep (off, 0.5, 0.95);
 }
 
 double CorrectionPlanner::fastCentre (long long i, const Separation& vibrato, double share, double& speed) const noexcept
@@ -1078,8 +1116,14 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     // The note to correct to: the one being sung, or in Rescue the one that was meant.
     double sungNote = slot (i).note;
     const bool followMidi = (settings.midiMode == MidiMode::Target || settings.midiMode == MidiMode::TargetOctave) && held.any();
-    if (settings.rescue && ! wild && ! edited && ! followMidi && slot (i).noteNumber >= 0)
-        sungNote = 100.0 * meantNote (i) + referenceOffset (settings.referenceHz);
+    // The singer is learned whether or not Rescue is on (its read-out tells how sharp or flat they sing); the note
+    // that was meant is the target only with Rescue, and with Rescue Auto only while the singer has shown to need it.
+    if (! wild && ! edited && ! followMidi && slot (i).noteNumber >= 0)
+    {
+        const int meantNow = meantNote (i);
+        if (settings.rescue && (settings.rescueGuide || rescueNeed() >= 0.5))
+            sungNote = 100.0 * meantNow + referenceOffset (settings.referenceHz);
+    }
     const double stab = clamp01 (settings.stabilizer);
     double hysteresis = std::max (0.0, settings.stabilizerHysteresisMax) * stab;
     int persist = (int) std::lround (std::max (0.0, settings.stabilizerPersistenceMax) * 1.0e-3 * stab * frameRate);
@@ -1528,11 +1572,12 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     out.melisma = melisma;
     out.engineWeight = engineW;
     out.wild = wild;
-    if (settings.rescue && ! wild)
+    if (! wild)
     {
         out.singerOffsetCents = decoder.getOffset();
         out.singerIntervals = decoder.getSqueeze();
         out.singerErrorCents = decoder.getError();
+        out.rescueNeed = rescueNeed();
         if (settings.rescueGuide && slot (i).guide >= 0)
             out.guideNote = slot (i).guide + 12 * octave;
     }

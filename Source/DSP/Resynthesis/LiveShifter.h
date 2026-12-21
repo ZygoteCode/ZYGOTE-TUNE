@@ -31,6 +31,9 @@ public:
     void process (const double* input, double* output, double ratio, double periodSamples, bool voiced) noexcept;
 
     [[nodiscard]] int getLatencySamples() const noexcept { return latency; }
+
+    /** The splice rule of 0.4.1 (a held note of a low voice also spliced at rest): sessions saved before 0.5.0. */
+    void setLegacy (bool on) noexcept { legacy = on; }
     [[nodiscard]] double delayedInput (int channel) const noexcept;
     [[nodiscard]] double currentDelay() const noexcept { return delay; }
 
@@ -47,6 +50,7 @@ private:
 
     double delay = 0.0, oldDelay = 0.0;
     int fadePos = -1;
+    bool legacy = false;
 };
 
 } // namespace zygote::tune

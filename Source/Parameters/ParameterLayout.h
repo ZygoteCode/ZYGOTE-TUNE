@@ -82,6 +82,7 @@ namespace id
     inline constexpr const char* rescueHold = "rescueHold";
     inline constexpr const char* rescueLearn = "rescueLearn";
     inline constexpr const char* rescueGuide = "rescueGuide";
+    inline constexpr const char* rescueAuto = "rescueAuto";
     inline constexpr std::array<const char*, 12> notes { "note0", "note1", "note2", "note3", "note4", "note5",
                                                          "note6", "note7", "note8", "note9", "note10", "note11" };
 } // namespace id
@@ -158,7 +159,7 @@ private:
         *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
         *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
         *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice, *formantContrast, *formantFreeze, *limiterOn, *limiterCeiling,
-        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide;
+        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide, *rescueAuto;
     std::array<std::atomic<float>*, 12> notes {};
 };
 

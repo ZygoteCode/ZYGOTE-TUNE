@@ -235,21 +235,37 @@ bool PsolaShifter::synthesise (const ShiftTrack& shift, long long outputTime) no
     // so the engine is transparent when no correction is applied.
     // The distance between two marks is limited by the longer of their periods: the same number for the two
     // halves that share it, also where a consonant (5 ms) meets a low voice.
-    const auto gap = [this] (const Mark& a, const Mark& b) {
+    const auto gap = [this, &m] (const Mark& a, const Mark& b) {
+        if (legacy)
+            return std::clamp (b.pos - a.pos, 0.25 * m.period, 2.0 * m.period);
         return std::clamp (b.pos - a.pos, 0.25 * std::min (a.period, b.period), 2.0 * std::max (a.period, b.period));
     };
     const double left = idx > oldest ? gap (mark (idx - 1), m) : m.period;
     const double right = gap (m, mark (idx + 1));
-    // The correction belongs to the period it is applied to, the one from this mark to the next: read there, not
-    // at the output time of the grain (up to half a period away: several cents inside a vibrato).
-    const auto tr = shift.at (m.pos + 0.5 * right);
+    // The correction belongs to the period it is applied to, the one from this mark to the next: its mean over that
+    // period. Read at the output time of the grain it was up to half a period away (several cents inside a vibrato);
+    // read at one point of the period, every wiggle of the frame-rate plan went into the grain chain.
+    ShiftTrack::Values tr {};
+    if (legacy)
+    {
+        tr = shift.at (s);
+    }
+    else
+    {
+        for (int q = 0; q < 4; ++q)
+        {
+            const auto v = shift.at (m.pos + (q + 0.5) * 0.25 * right);
+            for (std::size_t f = 0; f < tr.size(); ++f)
+                tr[f] += 0.25 * v[f];
+        }
+    }
     const bool voiced = m.voiced;
     const double r = voiced ? centsToRatio (std::clamp (tr[0], -2400.0, 2400.0)) : 1.0;
     const double beta = voiced ? std::clamp (tr[1], 0.5, 2.0) : 1.0;
     // Without voice the grains go back onto the analysis marks: the next note starts in phase with the input,
     // and with the dry consonant it is crossfaded from.
-    const double advance = voiced ? right / r : std::clamp (mark (idx + 1).pos - s, 0.5 * right, 2.0 * right);
-    const double leftOut = left / beta, rightOut = voiced ? right / beta : advance; // grain halves at the output
+    const double advance = voiced || legacy ? right / r : std::clamp (mark (idx + 1).pos - s, 0.5 * right, 2.0 * right);
+    const double leftOut = left / beta, rightOut = voiced || legacy ? right / beta : advance; // grain halves at the output
 
     double dMin = 0.0, dMax = 0.0;
     for (int c = 0; c < channels; ++c)

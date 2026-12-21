@@ -52,6 +52,7 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     else if (key == "rescueLearn") c.rescueLearn = v;
     else if (key == "rescueHold") c.rescueHold = v;
     else if (key == "rescueGuide") c.rescueGuide = v != 0.0;
+    else if (key == "rescueAuto") c.rescueAuto = v != 0.0;
     else if (key == "sustainThr") c.sustainThresholdMs = v;
     else if (key == "shortResp") c.shortNoteResponse = v;
     else if (key == "natSustain") c.naturalSustain = v;
@@ -273,6 +274,8 @@ int main (int argc, char** argv)
         else if (k == "--min") config.minHz = std::atof (v.c_str());
         else if (k == "--max") config.maxHz = std::atof (v.c_str());
         else if (k == "--frames") framesPath = v;
+        else if (k == "--legacy") // 1: the engine of 0.4.1, as for a session saved before 0.5.0
+            config.legacy041 = v != "0";
         else if (k == "--live-formants") // research: off, or hop,smoothMs,dipDb,fromCents,fullCents,trim
         {
             config.liveFormants.enabled = v != "off";

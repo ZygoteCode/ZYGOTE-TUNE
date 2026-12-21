@@ -84,6 +84,15 @@ public:
     [[nodiscard]] bool isHostPlaying() const noexcept { return hostPlaying.load (std::memory_order_relaxed); }
     /** The host feeds the Guide input. */
     [[nodiscard]] bool isGuideConnected() const noexcept { return guideConnected.load (std::memory_order_relaxed); }
+
+    /** A session saved before 0.5.0 plays with the engine of 0.4.1 until the user moves it to the new core
+        (message thread; the engine is prepared again by the timer). */
+    [[nodiscard]] bool isLegacyCore() const noexcept { return legacyCore.load (std::memory_order_relaxed); }
+    [[nodiscard]] juce::String getLegacyVersion() const { return legacyVersion; }
+    void useNewCore() noexcept { legacyCore.store (false, std::memory_order_relaxed); }
+
+    /** True when a state saved by this plug-in version predates 0.5.0 (an empty version is older still). */
+    static bool isBefore050 (const juce::String& version);
     /** Drains the capture, segments and publishes (the 10 Hz timer; public for tools and tests). */
     void pollStudio();
 
@@ -120,6 +129,8 @@ private:
     bool pendingStudioValid = false, pendingStudioEnabled = true;
     std::atomic<double> hostSeconds { 0.0 };
     std::atomic<bool> hostPlaying { false }, guideConnected { false };
+    std::atomic<bool> legacyCore { false };
+    juce::String legacyVersion;
 
     std::bitset<128> held;
     std::array<float, 128> velocities {};

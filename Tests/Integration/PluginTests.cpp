@@ -59,15 +59,15 @@ double renderVowel (ZygoteTuneProcessor& p, double seconds = 1.0, double* inRms 
 }
 } // namespace
 
-TEST_CASE ("The plug-in exposes 83 parameters with stable identifiers", "[plugin]")
+TEST_CASE ("The plug-in exposes 84 parameters with stable identifiers", "[plugin]")
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
     ZygoteTuneProcessor p;
-    CHECK (p.getParameters().size() == 83);
+    CHECK (p.getParameters().size() == 84);
     for (const char* id : { params::id::mode, params::id::quality, params::id::voice, params::id::retune, params::id::flex,
                             params::id::stabilizer, params::id::vibrato, params::id::formantShift, params::id::midiMode, params::id::bypass,
                             params::id::vibratoOn, params::id::outOfControl, params::id::rescue, params::id::rescueAmount, params::id::rescueHold,
-                            params::id::rescueLearn, params::id::rescueGuide })
+                            params::id::rescueLearn, params::id::rescueGuide, params::id::rescueAuto })
         CHECK (p.getState().getParameter (id) != nullptr);
     CHECK (p.getBypassParameter() == p.getState().getParameter (params::id::bypass));
 }
@@ -105,6 +105,72 @@ TEST_CASE ("State round-trips through the host chunk", "[plugin][state]")
     CHECK (std::abs (b.getState().getRawParameterValue (params::id::vibrato)->load() - 35.0f) < 0.01f);
     CHECK (juce::roundToInt (b.getState().getRawParameterValue (params::id::scale)->load()) == 3);
     CHECK (b.getState().getRawParameterValue (params::id::notes[3])->load() < 0.5f);
+}
+
+TEST_CASE ("A session saved before 0.5.0 keeps the engine of 0.4.1 until it is moved to the new core", "[plugin][state][legacy]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    // The chunk of a session as 0.4.1 saved it: its version, no word about the core.
+    auto chunkFrom = [] (ZygoteTuneProcessor& p, const char* version, bool dropCore) {
+        juce::MemoryBlock chunk;
+        p.getStateInformation (chunk);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (chunk.getData(), (int) chunk.getSize());
+        REQUIRE (xml != nullptr);
+        xml->setAttribute ("pluginVersion", version);
+        if (dropCore)
+        {
+            xml->removeAttribute ("legacyCore");
+            xml->removeAttribute ("legacyVersion");
+        }
+        juce::MemoryBlock out;
+        juce::AudioProcessor::copyXmlToBinary (*xml, out);
+        return out;
+    };
+    // The processors live on the heap: several of them do not fit on the stack.
+    auto freshOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& fresh = *freshOwner;
+    CHECK (! fresh.isLegacyCore());
+
+    const auto old = chunkFrom (fresh, "0.4.1", true);
+    auto aOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& a = *aOwner;
+    a.setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (a.isLegacyCore());
+    CHECK (a.getLegacyVersion() == "0.4.1");
+    a.setPlayConfigDetails (2, 2, 48000.0, 256);
+    a.prepareToPlay (48000.0, 256);
+    CHECK (a.getEngine().getConfiguration().legacy041);
+
+    // Saved again by this version, it still opens with the old engine.
+    juce::MemoryBlock again;
+    a.getStateInformation (again);
+    auto bOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& b = *bOwner;
+    b.setStateInformation (again.getData(), (int) again.getSize());
+    CHECK (b.isLegacyCore());
+    CHECK (b.getLegacyVersion() == "0.4.1");
+
+    // Moved to the new core and saved: it stays there.
+    b.useNewCore();
+    CHECK (! b.isLegacyCore());
+    juce::MemoryBlock moved;
+    b.getStateInformation (moved);
+    auto cOwner = std::make_unique<ZygoteTuneProcessor>();
+    cOwner->setStateInformation (moved.getData(), (int) moved.getSize());
+    CHECK (! cOwner->isLegacyCore());
+
+    // Sessions of 0.5.0 and later never get the old engine, nor do 1.x ones.
+    for (const char* version : { "0.5.0", "0.6.0", "1.0.0" })
+    {
+        const auto chunk = chunkFrom (fresh, version, true);
+        auto d = std::make_unique<ZygoteTuneProcessor>();
+        d->setStateInformation (chunk.getData(), (int) chunk.getSize());
+        INFO (version);
+        CHECK (! d->isLegacyCore());
+    }
+    CHECK (ZygoteTuneProcessor::isBefore050 ("0.4.9"));
+    CHECK (ZygoteTuneProcessor::isBefore050 (""));
+    CHECK (! ZygoteTuneProcessor::isBefore050 ("0.10.0"));
 }
 
 TEST_CASE ("MIDI notes are tracked as held notes", "[plugin][midi]")

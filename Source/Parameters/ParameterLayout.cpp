@@ -201,6 +201,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (std::make_unique<F> (pid (id::rescueHold), "Rescue Syllable Hold", R (0.0f, 100.0f, 0.1f), 60.0f, percent()));
     layout.add (std::make_unique<F> (pid (id::rescueLearn), "Rescue Learn", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
     layout.add (std::make_unique<B> (pid (id::rescueGuide), "Rescue Guide", false));
+    layout.add (std::make_unique<B> (pid (id::rescueAuto), "Rescue Auto", false));
     return layout;
 }
 
@@ -301,7 +302,7 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
       limiterOn (get (s, id::limiter)), limiterCeiling (get (s, id::limiterCeiling)),
       vibratoOn (get (s, id::vibratoOn)), outOfControl (get (s, id::outOfControl)), rescue (get (s, id::rescue)),
       rescueAmount (get (s, id::rescueAmount)), rescueHold (get (s, id::rescueHold)), rescueLearn (get (s, id::rescueLearn)),
-      rescueGuide (get (s, id::rescueGuide))
+      rescueGuide (get (s, id::rescueGuide)), rescueAuto (get (s, id::rescueAuto))
 {
     for (int n = 0; n < 12; ++n)
         notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
@@ -397,6 +398,7 @@ tune::ZviaParameters ParameterReader::read (double bpm) const noexcept
     c.rescueHold = rescueHold->load() * 0.01;
     c.rescueLearn = rescueLearn->load() * 0.01;
     c.rescueGuide = rescueGuide->load() > 0.5f;
+    c.rescueAuto = rescueAuto->load() > 0.5f;
     p.inputGainDb = inputGain->load();
     p.outputGainDb = outputGain->load();
     p.mix = mix->load() * 0.01;

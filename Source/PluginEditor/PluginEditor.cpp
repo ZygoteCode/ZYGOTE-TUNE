@@ -58,10 +58,14 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
 
     for (juce::Component* c : std::initializer_list<juce::Component*> { &presetBar, &modes, &viewSwitch, &bypass, &aboutButton, &display, &keyboard, &findKey, &rescueCard, &wildCard, &hint })
         canvas.addAndMakeVisible (c);
-    for (juce::Component* c : std::initializer_list<juce::Component*> { &noteReadout, &keyHelp, &analysis, &studioButton, &tabs })
+    for (juce::Component* c : std::initializer_list<juce::Component*> { &noteReadout, &keyHelp, &analysis, &studioButton, &tabs, &legacyBanner })
         canvas.addChildComponent (c);
     aboutButton.setTooltip ("Version, licence and credits");
     aboutButton.onClick = [this] { showAbout(); };
+    legacyBanner.button.onClick = [this] {
+        processor.useNewCore(); // the engine is prepared again by the processor's timer
+        legacyBanner.setVisible (false);
+    };
     viewSwitch.onChange = [this] (bool on) {
         saveViewPreference (on);
         setAdvanced (on);
@@ -165,7 +169,9 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     // RESCUE
     rescueToggle = std::make_unique<ui::Toggle> (s, pid::rescue, "RESCUE", "Rescue, for singers who are far off key: every syllable goes to the note that was meant, not to the nearest one");
     guideToggle = std::make_unique<ui::Toggle> (s, pid::rescueGuide, "FOLLOW GUIDE", "Follow the melody of the Guide input: route a voice or an instrument that plays the melody to the plug-in's second input (side-chain). It is never heard. The octave is found by itself.");
+    autoToggle = std::make_unique<ui::Toggle> (s, pid::rescueAuto, "AUTO", "Rescue Auto: Rescue waits while the singer shows to be in tune (within about 20 cents, true intervals) and steps in as soon as they are not. For takes where you do not know the singer yet.");
     rescuePage.addAndMakeVisible (*rescueToggle);
+    rescuePage.addAndMakeVisible (*autoToggle);
     rescuePage.addAndMakeVisible (*guideToggle);
     addKnob (rescueKnobs, rescuePage, pid::rescueAmount, "Amount", col::plosive, "How far off key the singer is: low trusts the pitch, high trusts the key, the chords and what was learned");
     addKnob (rescueKnobs, rescuePage, pid::rescueHold, "Syllable Hold", col::plosive, "One syllable, one note: how firmly a note is held while the voice wanders inside a syllable");
@@ -296,6 +302,35 @@ void ZygoteTuneEditor::paint (juce::Graphics& g)
     g.fillAll (col::background);
 }
 
+ZygoteTuneEditor::LegacyBanner::LegacyBanner()
+{
+    text.setFont (ui::font (14.0f));
+    text.setColour (juce::Label::textColourId, ui::colours::textPrimary);
+    text.setJustificationType (juce::Justification::centredLeft);
+    button.setTooltip ("Plays this session with the core of this version: decisive notes, a vibrato that stays off when it is off, formants kept in Live. "
+                       "It will sound different from before. To go back, reload the session without saving it.");
+    addAndMakeVisible (text);
+    addAndMakeVisible (button);
+    setInterceptsMouseClicks (false, true);
+}
+
+void ZygoteTuneEditor::LegacyBanner::paint (juce::Graphics& g)
+{
+    const auto r = getLocalBounds().toFloat().reduced (0.5f);
+    g.setColour (ui::colours::panelRaised.withAlpha (0.94f));
+    g.fillRoundedRectangle (r, 6.0f);
+    g.setColour (ui::colours::confidence);
+    g.drawRoundedRectangle (r, 6.0f, 1.0f);
+}
+
+void ZygoteTuneEditor::LegacyBanner::resized()
+{
+    auto r = getLocalBounds().reduced (10, 4);
+    button.setBounds (r.removeFromRight (170));
+    r.removeFromRight (10);
+    text.setBounds (r);
+}
+
 void ZygoteTuneEditor::resized()
 {
     const float sx = (float) getWidth() / kBaseWidth, sy = (float) getHeight() / kBaseHeight;
@@ -375,8 +410,10 @@ void ZygoteTuneEditor::layoutCanvas()
         rescueCard.setBounds (752, 570, 416, 168);
         wildCard.setBounds (752, 748, 416, 78);
         hint.setBounds (m, 830, W - 2 * m, 24);
+        legacyBanner.setBounds (m + 10, 130, 760, 36);
         return;
     }
+    legacyBanner.setBounds (m + 10, 110, 760, 36);
 
     modes.setBounds (m, 62, W - 2 * m, 32);
     display.setBounds (m, 102, 820, 328);
@@ -425,9 +462,10 @@ void ZygoteTuneEditor::layoutPages()
     vibSync->setBounds (1028, box, 116, 24);
     vibratoPage.groups = { { "THE SINGER'S VIBRATO", { 0, 0, 330, h } }, { "VIBRATO TO ADD", { 344, 0, 800, h } } };
     // Rescue
-    rescueToggle->setBounds (8, 22, 130, 24);
-    guideToggle->setBounds (8, 52, 140, 24);
-    forgetSinger.setBounds (8, 88, 132, 26);
+    rescueToggle->setBounds (8, 12, 130, 24);
+    autoToggle->setBounds (8, 42, 130, 24);
+    guideToggle->setBounds (8, 72, 140, 24);
+    forgetSinger.setBounds (8, 104, 132, 26);
     row (rescueKnobs, 0, 3, 160, 104);
     rescueStatus.setBounds (490, 10, 650, 124);
     rescuePage.groups = { { "FOR SINGERS WHO ARE FAR OFF KEY", { 0, 0, 470, h } }, { {}, { 486, 0, 660, h } } };
@@ -579,6 +617,19 @@ void ZygoteTuneEditor::timerCallback()
         analysis.setFrame (lastFrame);
         noteReadout.setFrame (lastFrame);
     }
+    if (const bool legacy = processor.isLegacyCore(); legacy != legacyBanner.isVisible())
+    {
+        if (legacy)
+        {
+            const auto made = processor.getLegacyVersion();
+            legacyBanner.text.setText ("Saved with ZYGOTE TUNE " + (made.isNotEmpty() ? made : juce::String ("0.4 or older"))
+                                           + ": it plays as it did then (the old note logic, no formants in Live).",
+                                       juce::dontSendNotification);
+        }
+        legacyBanner.setVisible (legacy);
+        if (legacy)
+            legacyBanner.toFront (false);
+    }
 
     tune::ZviaStatus st;
     engine.readStatus (st);
@@ -604,7 +655,8 @@ void ZygoteTuneEditor::timerCallback()
         {
             bool warning = false;
             const bool on = state.getRawParameterValue (pid::rescue)->load() > 0.5f;
-            const auto status = ui::RescueCard::describe (lastFrame, on, state.getRawParameterValue (pid::rescueGuide)->load() > 0.5f, processor.isGuideConnected(), keyIsSet, warning);
+            const auto status = ui::RescueCard::describe (lastFrame, on, state.getRawParameterValue (pid::rescueAuto)->load() > 0.5f,
+                                                          state.getRawParameterValue (pid::rescueGuide)->load() > 0.5f, processor.isGuideConnected(), keyIsSet, warning);
             rescueStatus.setText (status
                                       + "\n\nThe nearest note is often not the one an off-key singer meant. Rescue reads every syllable through the habits of the singer and the key of the song."
                                         " When the voice alone is not enough, a guide is: sing or play the melody once on another track and send it to the plug-in's side-chain input.",

@@ -18,11 +18,14 @@ public:
     void resized() override;
 
     /** One line for the state of Rescue; warning: something is missing. */
-    static juce::String describe (const tune::CorrectionFrame& frame, bool on, bool guideOn, bool guideConnected, bool keyIsSet, bool& warning);
+    static juce::String describe (const tune::CorrectionFrame& frame, bool on, bool autoOn, bool guideOn, bool guideConnected, bool keyIsSet, bool& warning);
+
+    /** What has been learned about the singer, in a few words (learned with Rescue on or off). */
+    static juce::String singer (const tune::CorrectionFrame& frame);
 
 private:
     juce::AudioProcessorValueTreeState& state;
-    Toggle power, guide;
+    Toggle power, guide, autoMode;
     Knob amount;
     bool small = false, warning = false;
     juce::String status;

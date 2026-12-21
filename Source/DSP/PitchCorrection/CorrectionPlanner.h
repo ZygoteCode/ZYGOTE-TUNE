@@ -116,6 +116,7 @@ struct CorrectionSettings
     double rescueLearn = 1.0;             // 0..1: learns how sharp or flat the singer is and how squeezed the intervals
     double rescueHold = 0.6;              // 0..1: one note per syllable, however much the voice wanders in it
     bool rescueGuide = false;             // the melody is the one of the guide input (setGuide), in the singer's octave
+    bool rescueAuto = false;              // Rescue steps back while the singer shows to be in tune (rescueNeed)
 
     // Speed, strength, tolerance
     double retuneMs = 20.0;               // > 0 lag (90 % time), 0 instant, < 0 anticipation (needs lookahead)
@@ -204,7 +205,8 @@ struct CorrectionFrame
     bool polyphonic = false, ensemble = false;
     int notes = 1;
     // Rescue: what has been learned about the singer (cents sharp, intervals sung / meant, typical note error)
-    double singerOffsetCents = 0.0, singerIntervals = 1.0, singerErrorCents = 0.0;
+    double singerOffsetCents = 0.0, singerIntervals = 1.0, singerErrorCents = 0.0; // learned with or without Rescue
+    double rescueNeed = 1.0;                                                        // Rescue Auto: < 0.5 = the singer is in tune, Rescue waits
     int guideNote = -1; // note of the guide in the singer's octave (-1: none)
     bool wild = false;  // Out Of Control decided this frame
 };
@@ -309,6 +311,7 @@ private:
     void track() noexcept;                                                // newest frame -> note path
     [[nodiscard]] Separation separate (long long i) const noexcept;
     /** Cents from the note with the jitter and a share of the vibrato removed; speed in cents per second. */
+    [[nodiscard]] double rescueNeed() const noexcept;
     [[nodiscard]] double fastCentre (long long i, const Separation& vibrato, double share, double& speed) const noexcept;
     [[nodiscard]] double bridgedOffset (long long i, double own, double speed, bool& gliding) const noexcept;
     [[nodiscard]] NoteTracker::NoteSet allowedNotes() const noexcept;
@@ -331,6 +334,8 @@ private:
     double vibratoShare = 0.0;                // smoothed Separation::share
     double slowOffset = 0.0;                  // offset of the note body, smoothed over ~80 ms, carried across a glide
     long long trackedRunStart = 0;            // start of the voiced run at the newest frame
+    int settleFrames = 12;                    // 30 ms: how long a voice must rest to count as having changed note ...
+    int leftFrames = 120;                     // ... after it was on the note held within the 300 ms before
     double flat = 0.0, flat2 = 0.0;           // retune response of the vibrato-free path
     MelodyDecoder decoder;                    // Rescue: what the singer meant; it survives reset() (a stop)
     bool decoderReady = false;

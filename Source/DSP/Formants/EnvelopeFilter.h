@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/Fft.h"
+#include "DSP/Core/RealFft.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/Svf.h"
 
@@ -92,7 +93,7 @@ public:
         harmonic, which bends the pitch by a few cents; the engine bends it back. 1 at rest. */
     [[nodiscard]] double pitchTrim() const noexcept { return trimRatio; }
 
-    /** The part of the current output below 20 Hz, which passed unfiltered. */
+    /** The part of the current output below 20 Hz, which passed unfiltered (0 for Live: there it is filtered, with gain 1). */
     [[nodiscard]] double subsonicPart (int channel) const noexcept { return low[(std::size_t) channel]; }
 
 private:
@@ -101,7 +102,7 @@ private:
     void design (double beta, double engineBeta, bool voiced, bool wanted, double f0Hz) noexcept;
     bool lpcEnvelope() noexcept;                  // fills logEnv; false: not enough input or silence
     bool harmonicEnvelope (double f0Hz) noexcept; // same, and sets envWeight
-    [[nodiscard]] double warped (const std::array<double, kMaxGrid / 2 + 1>& env, int k, double beta) const noexcept;
+    [[nodiscard]] double warped (const std::array<double, kMaxGrid / 2 + 1>& env, int k, double inverseBeta) const noexcept;
 
     double fs = 48000.0;
     int channels = 1, latency = 0;
@@ -125,20 +126,27 @@ private:
     static constexpr int kHarmonicFft = 512; // points in two periods
     static constexpr int kMaxHarmonics = 120;
     static constexpr int kInterpTaps = 12, kInterpPhases = 64;
-    Fft harmonicFft;
-    std::vector<std::complex<double>> harmonicWork;
+    RealFft harmonicFft;
+    std::array<double, kHarmonicFft> harmonicIn {};
+    std::array<std::complex<double>, kHarmonicFft / 2 + 1> harmonicSpec {};
     std::vector<double> interpTable;
     std::array<double, kHarmonicFft> harmonicCos {};
     LiveFormants tuning;
+    bool liveMode = false;    // prepared by prepareLive
     bool envHarmonic = false; // logEnv holds a harmonic envelope (smoothed over time)
     double envWeight = 1.0;   // 0 for a tone without harmonics
     std::array<double, kMaxHarmonics + 1> harmonicLevel {}, harmonicPhase {}; // input level (ln), phase of the current design
+    std::array<double, kMaxHarmonics + 1> harmonicPower {};                    // exp (2 harmonicLevel)
+    std::array<double, 32> tailTaper {};                                       // raised cosine over the last 32 taps
+    std::array<double, kMaxTaps> dcShape {};                                   // Live: where the missing DC gain goes
     int harmonicCount = 0;
     double trimRatio = 1.0;
 
-    Fft fft;
-    std::vector<std::complex<double>> work;
-    std::array<double, kMaxTaps> hCurrent {}, hTarget {}, hDelta {};
+    RealFft fft;                                            // the cepstral design, all of it on real sequences
+    std::array<double, kMaxGrid> cepstrum {};
+    std::array<std::complex<double>, kMaxGrid / 2 + 1> spectrum {};
+    std::array<double, kMaxTaps> hTarget {};                // the newest design
+    std::array<float, kMaxTaps> hNow {}, hStart {}, hDiff {}; // the taps in use, moving from hStart by hDiff
     int taps = 256, grid = 512;
     int hop = kHop;             // samples between two designs
     int settleUpdates = 6;      // voiced designs before Freeze captures the envelope (~32 ms)
@@ -146,7 +154,7 @@ private:
     bool identity = true;       // current filter is the unit impulse
     bool toIdentity = false;    // the current design fades to it
     int hopCounter = 0;
-    std::array<std::array<double, 2 * kMaxTaps>, kMaxChannels> history {}; // newest first, written twice
+    std::array<std::array<float, 2 * kMaxTaps>, kMaxChannels> history {}; // newest first, written twice
     std::array<Svf, kMaxChannels> subsonic; // below 20 Hz: passes unfiltered
     std::array<double, kMaxChannels> low {};
     int historyPos = 0;

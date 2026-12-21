@@ -6,6 +6,7 @@
 #include "DSP/Studio/StudioPlan.h"
 #include "DSP/Formants/EnvelopeFilter.h"
 #include "DSP/Formants/FormantAnalyzer.h"
+#include "DSP/Formants/LegacyEnvelopeFilter.h"
 #include "DSP/PitchCorrection/CorrectionPlanner.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
 #include "DSP/Resynthesis/HnmShifter.h"
@@ -71,6 +72,7 @@ struct ZviaConfiguration
     bool liveTracking = true;    // Live: correct the pitch being played (short window and prediction); off = 0.4.1
     LiveTracking live;           // its constants (research)
     LiveFormants liveFormants;   // Live: formant position, contrast and freeze (its constants: research)
+    bool legacy041 = false;      // a session saved before 0.5.0: the engine of 0.4.1 (note logic, analysis, PSOLA, Live)
 };
 
 /** Snapshot for the user interface, published by the audio thread through a triple buffer. */
@@ -178,7 +180,10 @@ private:
     std::array<std::vector<double>, PsolaShifter::kMaxChannels> dcDelay;
     int dcPos = 0;
     double levelDry = 0.0, levelWet = 0.0, levelGain = 1.0, aLevel = 0.0, aLevelGain = 0.0;
+    std::array<double, PsolaShifter::kMaxChannels> lastInput {}; // the last finite input sample of each channel
+    double inputFade = 0.995;                                    // per non-finite sample, scaled with the rate
     EnvelopeFilter envFilter; // Formant Contrast / Freeze for the period-based engines (PSOLA, HNM)
+    LegacyEnvelopeFilter legacyEnvFilter; // the same as in 0.4.1, for sessions saved before 0.5.0
     double limiterGain = 1.0, aLimiterRelease = 0.0, limiterMinGain = 1.0;
     // Cost savings that leave the output bit-identical: no 4x interpolation while every sample of the
     // interpolation window is below ceiling / truePeakBound (no true peak can reach the ceiling),

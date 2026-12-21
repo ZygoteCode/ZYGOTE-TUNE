@@ -35,6 +35,10 @@ public:
         n - latency. f0 gives the analysis F0 at input times; shift the planned transformation. */
     void process (const double* input, double mono, double* output, const F0Track& f0, const ShiftTrack& shift) noexcept;
 
+    /** The grain chain of 0.4.1 (correction read at the output time of each grain, grains on the output grid also without
+        voice): sessions saved before 0.5.0 sound as they did. */
+    void setLegacy (bool on) noexcept { legacy = on; }
+
     /** Input delayed by the latency (the dry path of the consonant-preservation crossfade). */
     [[nodiscard]] double delayedInput (int channel) const noexcept;
 
@@ -72,6 +76,7 @@ private:
     std::array<Mark, kMaxMarks> marks {};
     long long markCount = 0, availableCount = 0, searchIndex = 0;
     double nextSynth = 0.0;
+    bool legacy = false;
 };
 
 } // namespace zygote::tune

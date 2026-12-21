@@ -74,6 +74,11 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
         config.quality = QualityMode::Standard;
     if ((int) config.engine >= (int) ResynthesisEngine::Count)
         config.engine = ResynthesisEngine::Auto;
+    if (config.legacy041) // the engine of 0.4.1: no Live tracking, no Live formants, no octave hold, its grains and splices
+    {
+        config.liveTracking = false;
+        config.liveFormants.enabled = false;
+    }
 
     PitchAnalyzerSettings a;
     a.minHz = config.minHz;
@@ -82,7 +87,10 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     a.hopSeconds = kHopSeconds;
     a.live = config.live;
     a.live.enabled = config.quality == QualityMode::Live && config.liveTracking;
+    if (config.legacy041)
+        a.checks &= ~1024; // no octave hold
     analyzer.prepare (fs, a);
+    a.checks = PitchAnalyzerSettings {}.checks;
 
     a.minHz = 55.0; // the guide may be another voice or an instrument
     a.maxHz = 1400.0;
@@ -131,11 +139,19 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
         }
     }
     live.prepare (fs, channels, config.minHz, config.maxHz);
+    psola.setLegacy (config.legacy041);
+    live.setLegacy (config.legacy041);
+    if (config.legacy041)
+    {
+        params.correction.outOfControl = true;
+        planner.setSettings (params.correction);
+    }
     latency = useLive ? live.getLatencySamples() : aligned;
     if (useLive)
         envFilter.prepareLive (fs, channels, config.liveFormants);
     else
         envFilter.prepare (fs, channels, latency);
+    legacyEnvFilter.prepare (fs, channels, latency);
     analysisHp.setParameters (30.0, 0.7071, fs);
     for (int c = 0; c < PsolaShifter::kMaxChannels; ++c)
     {
@@ -145,6 +161,7 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     }
     aLevel = onePoleCoefficient (0.2, fs);
     aLevelGain = onePoleCoefficient (0.05, fs);
+    inputFade = std::pow (0.995, 48000.0 / fs);
     aLimiterRelease = onePoleCoefficient (0.05, fs);
     // 4x true-peak interpolators: windowed sinc (Blackman over +-8.5 samples), unity DC gain per phase.
     for (int p = 0; p < 3; ++p)
@@ -203,7 +220,9 @@ void ZviaProcessor::reset() noexcept
     dcPos = 0;
     levelDry = levelWet = 0.0;
     levelGain = 1.0;
+    lastInput.fill (0.0);
     envFilter.reset();
+    legacyEnvFilter.reset();
     limiterGain = limiterMinGain = 1.0;
     lastCeiling = -1.0;
     hotSamples = 0;
@@ -237,12 +256,15 @@ void ZviaProcessor::reset() noexcept
 void ZviaProcessor::setParameters (const ZviaParameters& p) noexcept
 {
     params = p;
+    if (config.legacy041)
+        params.correction.outOfControl = true; // the note logic of 0.4.1, bit for bit
     params.mix = clamp01 (p.mix);
     gInTarget = dbToAmplitude (std::clamp (p.inputGainDb, -48.0, 48.0));
     gOutTarget = dbToAmplitude (std::clamp (p.outputGainDb, -48.0, 48.0));
     planner.setSettings (params.correction);
     spectral.setEnvelopeProcessing (params.formantContrast, params.formantFreeze);
     envFilter.setProcessing (params.formantContrast, params.formantFreeze);
+    legacyEnvFilter.setProcessing (params.formantContrast, params.formantFreeze);
     if (! prepared)
     {
         gIn = gInTarget;
@@ -318,9 +340,14 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
         const int dcRead = (dcPos + 1) % dcSize;
         for (int c = 0; c < C; ++c)
         {
-            in[c] = sanitise ((double) io[c][n]) * gIn;
+            // A sample that is not a number (a broken host or plug-in before this one) continues the last good one
+            // and fades out (-40 dB in ~20 ms at 48 kHz): an isolated bad sample changes nothing audible, and a
+            // stream of them ends in silence, not in a step.
+            const double raw = (double) io[c][n];
+            lastInput[(std::size_t) c] = std::isfinite (raw) ? raw : lastInput[(std::size_t) c] * inputFade;
+            in[c] = lastInput[(std::size_t) c] * gIn;
             // The Live engine is a delay line, which passes DC by itself; the others window the signal.
-            const double dc = useLive ? 0.0 : dcLp2[(std::size_t) c].process (dcLp1[(std::size_t) c].process (in[c]).lp).lp;
+            const double dc = useLive && ! config.legacy041 ? 0.0 : dcLp2[(std::size_t) c].process (dcLp1[(std::size_t) c].process (in[c]).lp).lp;
             auto& ring = dcDelay[(std::size_t) c];
             ring[(std::size_t) dcPos] = dc;
             dcOut[c] = ring[(std::size_t) dcRead]; // DC estimate of the sample now leaving the latency
@@ -333,6 +360,8 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
         mono /= C;
         monoAc /= C;
         envFilter.pushInput (monoAc);
+        if (config.legacy041 && ! useLive)
+            legacyEnvFilter.pushInput (monoAc);
 
         // Analysis and planning (frame rate).
         const bool tracking = useLive && config.liveTracking;
@@ -412,7 +441,10 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 // Formant Contrast / Freeze on the period-based output (the spectral engine applies
                 // them natively), aligned with the sample leaving the latency.
                 const auto& f0v = f0Track.at (tOut);
-                envFilter.process (wetOut, C, shiftTrack.at (tOut)[1], f0v[0] > 0.0 && f0v[1] >= 0.5);
+                if (config.legacy041)
+                    legacyEnvFilter.process (wetOut, C, shiftTrack.at (tOut)[1], f0v[0] > 0.0 && f0v[1] >= 0.5);
+                else
+                    envFilter.process (wetOut, C, shiftTrack.at (tOut)[1], f0v[0] > 0.0 && f0v[1] >= 0.5);
             }
             if (useSpectral)
             {
@@ -437,22 +469,24 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             eDry += dryAc[c] * dryAc[c];
             eWet += wetOut[c] * wetOut[c];
         }
-        if (wet > 0.5)
+        // Live needs no level match: its engine is a delay line, and its formant filter keeps the level of the voice
+        // design by design. So DC and consonants pass at their level and a sudden silence ends as soon as the filter's
+        // taps run out. (The engine of 0.4.1, for its sessions, matches as it did.)
+        const bool matchLevel = ! useLive || config.legacy041;
+        if (wet > 0.5 && matchLevel)
         {
             levelDry = eDry + aLevel * (levelDry - eDry);
             levelWet = eWet + aLevel * (levelWet - eWet);
         }
-        const double gainTarget = std::clamp (std::sqrt ((levelDry + 1.0e-12) / (levelWet + 1.0e-12)), 0.708, 1.413);
-        levelGain = gainTarget + aLevelGain * (levelGain - gainTarget);
+        const double gainTarget = matchLevel ? std::clamp (std::sqrt ((levelDry + 1.0e-12) / (levelWet + 1.0e-12)), 0.708, 1.413) : 1.0;
+        levelGain = matchLevel ? gainTarget + aLevelGain * (levelGain - gainTarget) : 1.0;
 
         double dryMono = 0.0, tunedMono = 0.0, dryOut[PsolaShifter::kMaxChannels] {}, yOut[PsolaShifter::kMaxChannels] {};
         double peak = 0.0;
         for (int c = 0; c < C; ++c)
         {
             const double dry = dryAc[c] + dcOut[c];
-            // The level match leaves DC and the subsonic part of the Live path alone.
-            const double low = useLive && config.liveFormants.enabled ? (1.0 - levelGain) * envFilter.subsonicPart (c) : 0.0;
-            const double tuned = dry + wet * (wetOut[c] * levelGain + low + dcOut[c] - dry);
+            const double tuned = dry + wet * (wetOut[c] * levelGain + dcOut[c] - dry);
             dryMono += dry;
             tunedMono += tuned;
             dryOut[c] = dry;

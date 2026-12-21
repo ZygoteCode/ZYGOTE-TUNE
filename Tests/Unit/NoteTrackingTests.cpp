@@ -178,6 +178,28 @@ TEST_CASE ("Notes that change are followed at once", "[notes]")
         }
 }
 
+TEST_CASE ("A slow legato step is followed as soon as the voice rests on the new note", "[notes][legato]")
+{
+    // A semitone up over 160 ms, no vibrato: once the voice has been on the new note for 30 ms, the target moves.
+    for (int lookahead : { 0, 8, 40 })
+    {
+        CAPTURE (lookahead);
+        auto p = planner (studio(), lookahead);
+        const auto v = sing (*p, 1.6, [] (double t) {
+            const double x = std::clamp ((t - 0.8) / 0.16, 0.0, 1.0);
+            return Sung { 6005.0 + 100.0 * x * x * (3.0 - 2.0 * x), true };
+        });
+        double at = -1.0;
+        for (const auto& f : v)
+            if (at < 0.0 && std::abs (f.targetCents - 6100.0) < 1.0)
+                at = timeOf (f);
+        INFO ("target on the new note at " << at << " s; the voice rests there from 0.96 s");
+        CHECK (at > 0.8);
+        CHECK (at < (lookahead > 0 ? 0.99 : 1.0));
+        CHECK (changes (v, 0.0, 1.5) == 1);
+    }
+}
+
 TEST_CASE ("Vibrato at 0 %, at -100 % and switched off all mean no vibrato", "[vibrato]")
 {
     for (int lookahead : { 0, 8, 40 })
@@ -406,6 +428,40 @@ TEST_CASE ("Rescue leaves a singer in tune on their notes", "[rescue]")
         CAPTURE (lookahead);
         auto p = planner (s, lookahead);
         CHECK (understood (sing (*p, 0.5 * (double) kTune.size(), tuneSinger ([&] (int k, double note) { return note + e[(std::size_t) k]; })), 0) > 0.95);
+    }
+}
+
+TEST_CASE ("Rescue Auto waits while the singer is in tune and steps in for one who is always flat", "[rescue][auto]")
+{
+    const double seconds = 0.5 * (double) kTune.size();
+    auto s = studio();
+    s.scaleMask = kMajorScale;
+    std::mt19937 rng (7);
+    std::normal_distribution<double> error (0.0, 14.0);
+    std::vector<double> e (kTune.size());
+    for (auto& x : e)
+        x = error (rng);
+    const auto inTune = tuneSinger ([&] (int k, double note) { return note + e[(std::size_t) k]; });
+    const auto flat = tuneSinger ([] (int, double note) { return note - 68.0; });
+    for (int lookahead : { 0, 8, 40 })
+    {
+        CAPTURE (lookahead);
+        // The singer is learned with Rescue off too: the read-out says how flat they sing.
+        s.rescue = false;
+        auto off = planner (s, lookahead);
+        CHECK (std::abs (lastVoiced (sing (*off, seconds, flat)).singerOffsetCents + 68.0) < 25.0);
+
+        s.rescue = true;
+        s.rescueAuto = true;
+        auto a = planner (s, lookahead);
+        const auto v = sing (*a, seconds, inTune);
+        CHECK (understood (v, 0) > 0.95);
+        CHECK (lastVoiced (v).rescueNeed < 0.5);
+        auto b = planner (s, lookahead);
+        const auto w = sing (*b, seconds, flat);
+        CHECK (lastVoiced (w).rescueNeed >= 0.5);
+        CHECK (understood (w, 8) > 0.9);
+        s.rescueAuto = false;
     }
 }
 

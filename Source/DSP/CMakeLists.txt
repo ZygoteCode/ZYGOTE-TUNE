@@ -5,6 +5,8 @@
 add_library(zygote_tune_dsp STATIC
     Core/DspInfo.cpp
     Core/Fft.cpp
+    Core/RealFft.cpp
+    Core/SimdKernels.cpp
     PitchDetection/PitchAnalyzer.cpp
     PitchDetection/PolyphonyAnalyzer.cpp
     Resynthesis/PsolaShifter.cpp
@@ -18,6 +20,7 @@ add_library(zygote_tune_dsp STATIC
     PitchCorrection/VibratoObserver.cpp
     Formants/FormantAnalyzer.cpp
     Formants/EnvelopeFilter.cpp
+    Formants/LegacyEnvelopeFilter.cpp
     Studio/StudioModel.cpp
     ZviaProcessor.cpp
 )

@@ -20,10 +20,12 @@ RescueCard::RescueCard (juce::AudioProcessorValueTreeState& s)
     : state (s),
       power (s, params::id::rescue, "RESCUE", "Rescue, for singers who are far off key: every syllable goes to the note that was meant, not to the nearest one. It learns how sharp or flat the singer is, how squeezed the intervals and how large the errors are. Set the key first."),
       guide (s, params::id::rescueGuide, "FOLLOW GUIDE", "Follow the melody of the Guide input: route a voice or an instrument that plays the melody to the plug-in's second input (side-chain). It is never heard. The octave is found by itself."),
+      autoMode (s, params::id::rescueAuto, "AUTO", "Rescue Auto: Rescue waits while the singer shows to be in tune (within about 20 cents, true intervals) and steps in as soon as they are not. For takes where you do not know the singer yet."),
       amount (s, params::id::rescueAmount, "Amount", colours::plosive, "How far off key the singer is: low trusts the pitch, high trusts the key, the chords and what was learned")
 {
     addAndMakeVisible (power);
     addAndMakeVisible (guide);
+    addAndMakeVisible (autoMode);
     addAndMakeVisible (amount);
     setTitle ("Rescue");
 }
@@ -32,11 +34,19 @@ void RescueCard::setCompact (bool compact)
 {
     small = compact;
     guide.setVisible (! small);
+    autoMode.setVisible (! small);
     resized();
     repaint();
 }
 
-juce::String RescueCard::describe (const tune::CorrectionFrame& f, bool on, bool guideOn, bool guideConnected, bool keyIsSet, bool& warning)
+juce::String RescueCard::singer (const tune::CorrectionFrame& f)
+{
+    const int offset = juce::roundToInt (f.singerOffsetCents);
+    return (std::abs (offset) < 8 ? juce::String ("on pitch") : juce::String (std::abs (offset)) + (offset > 0 ? " ct sharp" : " ct flat"))
+           + ", intervals " + juce::String (juce::roundToInt (100.0 * f.singerIntervals)) + " %, error " + juce::String (juce::roundToInt (f.singerErrorCents)) + " ct";
+}
+
+juce::String RescueCard::describe (const tune::CorrectionFrame& f, bool on, bool autoOn, bool guideOn, bool guideConnected, bool keyIsSet, bool& warning)
 {
     warning = false;
     if (on && f.wild)
@@ -45,7 +55,7 @@ juce::String RescueCard::describe (const tune::CorrectionFrame& f, bool on, bool
         return "Rescue rests while Out Of Control is on.";
     }
     if (! on)
-        return "For singers who are far off key: finds the note they meant.";
+        return f.singerErrorCents > 0.0 ? "Rescue is off. The singer so far: " + singer (f) : juce::String ("For singers who are far off key: finds the note they meant.");
     if (guideOn && ! guideConnected)
     {
         warning = true;
@@ -60,9 +70,9 @@ juce::String RescueCard::describe (const tune::CorrectionFrame& f, bool on, bool
     }
     if (f.singerErrorCents <= 0.0)
         return "Learning the singer...";
-    const int offset = juce::roundToInt (f.singerOffsetCents);
-    return "This singer: " + (std::abs (offset) < 8 ? juce::String ("on pitch") : juce::String (std::abs (offset)) + (offset > 0 ? " ct sharp" : " ct flat"))
-           + ", intervals " + juce::String (juce::roundToInt (100.0 * f.singerIntervals)) + " %, error " + juce::String (juce::roundToInt (f.singerErrorCents)) + " ct";
+    if (autoOn && f.rescueNeed < 0.5)
+        return "In tune so far: Rescue waits. This singer: " + singer (f);
+    return "This singer: " + singer (f);
 }
 
 void RescueCard::update (const tune::CorrectionFrame& f, bool guideConnected, bool keyIsSet)
@@ -70,8 +80,9 @@ void RescueCard::update (const tune::CorrectionFrame& f, bool guideConnected, bo
     const bool on = isOn (state, params::id::rescue);
     amount.setAlpha (on ? 1.0f : 0.45f);
     guide.setAlpha (on ? 1.0f : 0.45f);
+    autoMode.setAlpha (on ? 1.0f : 0.45f);
     bool w = false;
-    const auto text = describe (f, on, isOn (state, params::id::rescueGuide), guideConnected, keyIsSet, w);
+    const auto text = describe (f, on, isOn (state, params::id::rescueAuto), isOn (state, params::id::rescueGuide), guideConnected, keyIsSet, w);
     if (text != status || w != warning)
     {
         status = text;
@@ -92,7 +103,10 @@ void RescueCard::resized()
     power.setBounds (r.removeFromTop (26).withWidth (150));
     amount.setBounds (r.removeFromLeft (126));
     r.removeFromLeft (10);
-    guide.setBounds (r.removeFromBottom (30).withHeight (24));
+    auto bottom = r.removeFromBottom (30).withHeight (24);
+    guide.setBounds (bottom.removeFromLeft (juce::jmin (150, bottom.getWidth() / 2)));
+    bottom.removeFromLeft (8);
+    autoMode.setBounds (bottom.withWidth (juce::jmin (80, bottom.getWidth())));
 }
 
 void RescueCard::paint (juce::Graphics& g)

@@ -101,6 +101,16 @@ private:
     ui::WildCard wildCard;
     juce::Label hint;
 
+    /** A session saved before 0.5.0: it plays with the engine it was made with, until it is moved to the new core. */
+    struct LegacyBanner final : public juce::Component
+    {
+        LegacyBanner();
+        void paint (juce::Graphics&) override;
+        void resized() override;
+        juce::Label text;
+        juce::TextButton button { "USE THE NEW CORE" };
+    } legacyBanner;
+
     // Simple view
     ui::NoteReadout noteReadout;
     juce::Label keyHelp;
@@ -114,7 +124,7 @@ private:
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
     Page correctionPage, vibratoPage, rescuePage, naturalPage, formantPage, midiPage, outputPage, voicePage;
     std::vector<std::unique_ptr<ui::Knob>> correctionKnobs, vibratoKnobs, rescueKnobs, naturalKnobs, formantKnobs, midiKnobs, outputKnobs;
-    std::unique_ptr<ui::Toggle> velocityToggle, freezeToggle, limiterToggle, rescueToggle, guideToggle, vibratoPageSwitch;
+    std::unique_ptr<ui::Toggle> velocityToggle, freezeToggle, limiterToggle, rescueToggle, guideToggle, autoToggle, vibratoPageSwitch;
     juce::TextButton forgetSinger { "FORGET SINGER" };
     juce::Label rescueStatus;
     ui::FormantView formantView;

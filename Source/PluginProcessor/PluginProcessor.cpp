@@ -37,11 +37,21 @@ juce::AudioProcessorParameter* ZygoteTuneProcessor::getBypassParameter() const
     return state.getParameter (params::id::bypass);
 }
 
+bool ZygoteTuneProcessor::isBefore050 (const juce::String& version)
+{
+    const auto parts = juce::StringArray::fromTokens (version.trim(), ".", {});
+    if (parts.size() < 2)
+        return true;
+    const int major = parts[0].getIntValue(), minor = parts[1].getIntValue();
+    return major == 0 && minor < 5;
+}
+
 void ZygoteTuneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentRate = sampleRate;
     currentBlock = samplesPerBlock;
     activeConfig = reader.configuration();
+    activeConfig.legacy041 = legacyCore.load (std::memory_order_relaxed);
     zvia.setParameters (reader.read());
     zvia.prepare (sampleRate, samplesPerBlock, std::max (1, getMainBusNumInputChannels()), activeConfig);
     setLatencySamples (zvia.getLatencySamples());
@@ -88,8 +98,10 @@ void ZygoteTuneProcessor::timerCallback()
     pollKeySearch();
     if (! preparedOnce)
         return;
-    const auto c = reader.configuration();
-    if (c.quality != activeConfig.quality || c.minHz != activeConfig.minHz || c.maxHz != activeConfig.maxHz || c.engine != activeConfig.engine)
+    auto c = reader.configuration();
+    c.legacy041 = legacyCore.load (std::memory_order_relaxed);
+    if (c.quality != activeConfig.quality || c.minHz != activeConfig.minHz || c.maxHz != activeConfig.maxHz || c.engine != activeConfig.engine
+        || c.legacy041 != activeConfig.legacy041)
         reconfigure (c);
 }
 
@@ -232,6 +244,9 @@ void ZygoteTuneProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto copy = state.copyState();
     copy.setProperty ("stateVersion", params::kStateVersion, nullptr);
     copy.setProperty ("pluginVersion", ZYGOTE_VERSION_STRING, nullptr);
+    copy.setProperty ("legacyCore", legacyCore.load (std::memory_order_relaxed), nullptr);
+    if (legacyCore.load (std::memory_order_relaxed))
+        copy.setProperty ("legacyVersion", legacyVersion, nullptr);
     if (juce::MessageManager::existsAndIsCurrentThread())
         refreshStudioCache (true);
     {
@@ -262,6 +277,14 @@ void ZygoteTuneProcessor::setStateInformation (const void* data, int sizeInBytes
                 blob.fromBase64Encoding (st.getProperty ("data").toString());
                 tree.removeChild (st, nullptr);
             }
+            // A session saved before 0.5.0 keeps the engine it was made with until the user moves it on; one saved
+            // since then says which engine it uses.
+            const auto version = tree.getProperty ("pluginVersion").toString();
+            const bool legacy = tree.hasProperty ("legacyCore") ? (bool) tree.getProperty ("legacyCore") : isBefore050 (version);
+            legacyVersion = legacy ? (tree.hasProperty ("legacyVersion") ? tree.getProperty ("legacyVersion").toString() : version) : juce::String();
+            legacyCore.store (legacy, std::memory_order_relaxed);
+            for (const char* key : { "legacyCore", "legacyVersion", "pluginVersion", "stateVersion" })
+                tree.removeProperty (key, nullptr);
             state.replaceState (tree);
             if (juce::MessageManager::existsAndIsCurrentThread())
             {
