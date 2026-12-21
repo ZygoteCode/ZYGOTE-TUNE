@@ -167,3 +167,48 @@ l'analisi dichiara voiced con un'altezza sbagliata di oltre 50 cent più i falsi
   quando nessun campione della finestra può raggiungere il ceiling (decisione identica). La seconda serie armonica,
   spenta, non viene più calcolata (−0.3 %).
 - 104 casi DSP e 8 del plug-in; benchmark sintetico del pitch invariato.
+
+### 8.9 v0.4.1 — recall del parlato recuperata senza perdite
+
+Obiettivo: recuperare la recall sul parlato persa nella 0.4.0 senza peggiorare **nessuna** metrica rispetto alla 0.4.0 né
+alla 0.3.0, sul canto e sul parlato. Metodo: dump per frame delle grandezze usate dalle regole (`Tools/RenderTool`,
+`--analyze`), ricerca offline delle soglie su vocadito (40 file) e su un file ogni 8 di PTDB-TUG (590), verifica sui
+**4128 file di PTDB-TUG mai usati per la taratura**, su VocalSet e con i ritardi di Live e High. Riferimenti: renderer
+0.3.0 e 0.4.0 ricompilati dai tag (`Research/Tools/zygote_tune_render_v*.exe`).
+
+| dataset | analizzatore | RPA | VR | VFA | OCT | VDE | OA | voiced trovati | entro 50 ct | falsi allarmi | correzioni sbagliate |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| vocadito (40 file) | 0.3.0 | 0.9747 | 0.9912 | 0.2115 | 0.0073 | 0.0770 | 0.9121 | 214 347 | 210 782 | 23 208 | 26 773 |
+| | 0.4.0 | 0.9777 | 0.9942 | 0.2096 | 0.0073 | 0.0744 | 0.9147 | 214 995 | 211 424 | 23 002 | 26 573 |
+| | **0.4.1** | **0.9798** | **0.9946** | **0.2033** | **0.0051** | **0.0720** | **0.9181** | 215 083 | 211 874 | 22 314 | 25 523 |
+| PTDB-TUG (4718 file) | 0.3.0 | 0.7976 | 0.9037 | 0.0468 | 0.0176 | 0.0585 | 0.9164 | 2 916 718 | 2 574 037 | 487 403 | 830 084 |
+| | 0.4.0 | 0.7961 | 0.8985 | 0.0432 | 0.0175 | 0.0570 | 0.9188 | 2 899 931 | 2 569 501 | 449 355 | 779 785 |
+| | **0.4.1** | **0.7977** | **0.9038** | **0.0407** | **0.0174** | **0.0539** | **0.9210** | 2 916 921 | 2 574 553 | 424 088 | 766 456 |
+| PTDB-TUG, file mai visti (4128) | 0.3.0 | 0.7980 | 0.9041 | 0.0466 | 0.0175 | 0.0582 | 0.9167 | 2 545 832 | 2 247 065 | 424 243 | 723 010 |
+| | 0.4.0 | 0.7966 | 0.8989 | 0.0429 | 0.0174 | 0.0567 | 0.9192 | 2 531 265 | 2 243 130 | 390 904 | 679 039 |
+| | **0.4.1** | **0.7982** | **0.9041** | **0.0405** | **0.0173** | **0.0536** | **0.9214** | 2 545 879 | 2 247 501 | 368 923 | 667 301 |
+
+- Ogni conteggio è migliore o uguale a entrambe le versioni, su tutti i file e sui soli file mai visti. Il margine sulla
+  recall del parlato rispetto alla 0.3.0 è piccolo (+203 frame su 3.2 milioni, +47 sui mai visti): recuperata, non
+  superata. Calo massimo su un singolo file mai visto rispetto alla 0.4.0: 3.6 punti.
+- **Live (ritardo 0) e High (ritardo 8)**: vocadito completo e PTDB-TUG uno ogni 8, tutte le metriche migliori di 0.3.0 e
+  0.4.0. In Live, senza contesto futuro, la condizione di inizio isolato è leggermente più larga (`IHR₃ < 0.75`,
+  `L̂ > −20 dB`); parlato +63 frame voiced sulla 0.3.0.
+- **VocalSet** (166 brani di canto, mai usati, senza riferimento): salti d'ottava tra frame consecutivi 5.56 al minuto
+  (0.4.0: 8.03, 0.3.0: 6.32); segmenti voiced sotto i 50 ms 26.3 al minuto (28.0; 52.1). Salti oltre 400 cent 25.9 (30.9;
+  22.2 nella 0.3.0, che però spezza la voce in quasi il doppio dei segmenti brevi).
+- **Segmenti voiced sotto i 50 ms fuori dalla voce** (vocadito): il 6 % in meno della 0.4.0 in Standard (949 contro 1010) e il 7 % in
+  Live. Una prima versione ne aggiungeva; la condizione severa per gli inizi isolati li ha tolti.
+- **Benchmark di qualità**: THD+N, rumore, IMD, transitori, stereo, DC e clip identici alla 0.4.0. L'unica differenza è
+  la frase con pause: la fine dell'ultima nota (3.60 s) resta nell'uscita invece di essere sbavata. È un evento
+  dell'ingresso (6.9 dB sopra la soglia del rivelatore), in uscita più debole (1.6–4.2 dB); gli eventi senza
+  corrispondente nell'ingresso restano 0 in tutte le versioni. Benchmark sintetico del pitch e di correzione identici.
+- **Varianti scartate** (tutte peggiori di 0.3.0 o 0.4.0 su almeno una metrica): soglie della 0.3.0 sui frame forti, sui
+  frame in continuità di altezza o sulla media di livello della voce; protezione delle discese di fine frase senza il
+  controllo d'ottava (proteggeva anche gli errori d'ottava in giù); registro inizializzato dal primo frame sicuro (un falso
+  allarme prima della voce lo teneva un'ottava lontano: 9.5 punti di recall in meno su un file).
+- CPU (`zygote_tune_perf`, minimo su tre giri alternati, macchina al ~66 % di carico): Live 7.8 → 7.5 %, Standard
+  13.1 → 11.9 %, High 13.1 → 12.5 %, Ultra 12.5 → 12.2 % di un core.
+- 107 casi DSP e 8 del plug-in. I nuovi test confrontano le regole nuove con quelle della 0.4.0 (`checks 0xF`) sulla
+  stessa consonante sonora (100 % contro 67 % di frame voiced) e sullo stesso respiro (4.8 % contro 5.1 %).
+

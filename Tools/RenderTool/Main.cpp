@@ -86,7 +86,7 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
     std::ofstream csv (csvPath);
     // the columns after `candidates` are research diagnostics (rule inputs and flags)
     csv << "time_s,voiced,f0_hz,cents,confidence,voicing,periodicity,harmonicity,level_db,yin_hz,nccf_hz,spectral_hz,candidates,"
-           "ihr,notes,polyphonic,out_of_range,ensemble,poly_main_hz\n";
+           "ihr,notes,polyphonic,out_of_range,ensemble,poly_main_hz,ihr_low,half_peak,zcr,level_to_voice_db,off_register,octave_corrected\n";
     PitchFrame f;
     const int n = in.numSamples();
     for (int i = 0; i < n; ++i)
@@ -109,7 +109,8 @@ int analyse (const std::string& inPath, const std::string& csvPath, double minHz
                 << f.confidence << ',' << f.voicing << ',' << f.periodicity << ',' << f.harmonicity << ',' << f.levelDb << ','
                 << f.yinHz << ',' << f.nccfHz << ',' << f.spectralHz << ',' << f.candidates << ',' << f.interHarmonic << ','
                 << f.notes << ',' << (f.polyphonic ? 1 : 0) << ',' << (f.outOfRange ? 1 : 0) << ',' << (f.ensemble ? 1 : 0) << ','
-                << a.getPolyphony().mainHz << '\n';
+                << a.getPolyphony().mainHz << ',' << f.ihrLow << ',' << f.halfPeak << ',' << f.zcr << ',' << f.levelToVoiceDb << ',' << f.offRegister << ','
+                << (f.octaveCorrected ? 1 : 0) << '\n';
         }
     }
     std::printf ("analysed %d samples, delay %d samples\n", n, a.getAnalysisDelaySamples());
@@ -126,7 +127,7 @@ int main (int argc, char** argv)
         return 2;
     }
     double minHz = 70.0, maxHz = 1100.0;
-    int lag = 0, checks = 0xF;
+    int lag = 0, checks = PitchAnalyzerSettings {}.checks;
     double debugFrom = 0.0, debugTo = 0.0;
     if (std::string (argv[1]) == "--analyze")
     {
@@ -137,6 +138,7 @@ int main (int argc, char** argv)
             else if (k == "--max") maxHz = std::atof (argv[i + 1]);
             else if (k == "--lag") lag = std::atoi (argv[i + 1]);
             else if (k == "--checks") checks = std::atoi (argv[i + 1]);
+
             else if (k == "--debug-from") debugFrom = std::atof (argv[i + 1]);
             else if (k == "--debug-to") debugTo = std::atof (argv[i + 1]);
         }

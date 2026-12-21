@@ -36,4 +36,6 @@ difetti trovati corretti; 199 preset.
 4. ~~Contrast e Freeze per PSOLA e HNM~~ (0.4.0, filtro d'inviluppo).
 5. ~~Limitatore di sicurezza~~ (0.3.0); ~~true peak~~ (0.4.0).
 6. Ottimizzazione CPU del modo Auto (FFT reale, hop adattivo).
-7. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).
+7. ~~Recall del parlato e correzione degli errori d'ottava~~ (0.4.1); correggere anche gli errori d'ottava in giù
+   (l'indizio spettrale provato non è affidabile).
+8. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).

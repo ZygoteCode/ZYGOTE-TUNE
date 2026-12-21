@@ -86,3 +86,19 @@ Registro cronologico delle decisioni tecniche, dei risultati misurati e dei prob
 - La regola inter-armonica limitata all'aggancio armonico perdeva il guadagno sui falsi allarmi della 0.3.0: ripristinata
   su ogni decisione con soglie 0.5–0.8 (canto meglio della 0.3.0 su tutte le metriche; parlato: meno falsi allarmi e
   correzioni sbagliate, recall −0.5 punti).
+
+## 2026-12-21 — 0.4.1: recall del parlato recuperata, correzione d'ottava
+
+- Richiesta: recuperare la recall sul parlato persa nella 0.4.0 "senza introdurre la minimissima regressione".
+- Dump per frame delle grandezze delle regole e ricerca offline di coppie esenzione + rifiuto su due dataset insieme, con
+  vincoli su ogni metrica contro 0.4.0 e 0.3.0; ogni configurazione poi verificata con il motore vero, perché
+  l'isteresi della decisione voiced non è simulabile frame per frame.
+- Tre idee che hanno pagato: il contesto dei 4 frame di lookahead (frame recuperati giusti nel 58 % dei casi, contro il
+  27 %), il registro della voce (36 % dei falsi allarmi fuori registro, 8 % della voce) e la correzione d'ottava dai
+  picchi a metà tra le armoniche (98.6 % di precisione sul canto).
+- Difetti trovati verificando oltre i dati di taratura, corretti prima della release: registro inizializzato da un falso
+  allarme (−9.5 punti di recall su un file mai visto), protezione delle discese di fine frase che salvava anche errori
+  d'ottava in giù, frammenti voiced isolati nel rumore, sfarfallio tra due ottave ai margini della soglia, 18 frame in
+  meno in Live sul parlato.
+- Il PC si è spento durante la ricerca: file e dump integri, la ricerca è ripartita dallo stesso punto.
+

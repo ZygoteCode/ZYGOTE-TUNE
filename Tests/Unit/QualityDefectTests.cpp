@@ -1,6 +1,7 @@
 // Regression tests for the defects found by Research/Python/run_quality_benchmark.py
 // (Research/Reports/QUALITY_BENCHMARK.md): range handling, chords, DC, level, Live splices.
 #include "DSP/Core/Fft.h"
+#include "DSP/Core/Svf.h"
 #include "DSP/ZviaProcessor.h"
 #include "Support/TestSignals.h"
 
@@ -10,6 +11,7 @@
 #include <cmath>
 #include <complex>
 #include <memory>
+#include <random>
 #include <vector>
 
 using namespace zygote::tune;
@@ -494,4 +496,174 @@ TEST_CASE ("Single voices are neither chords nor ensembles", "[quality][polyphon
     }
 }
 
+namespace
+{
+struct FrameInfo
+{
+    double time = 0.0, f0 = 0.0;
+    bool voiced = false;
+};
 
+/** Frame decisions of the Standard-quality analysis (lag 4). checks 0xF: the 0.4.0 rules. */
+std::vector<FrameInfo> analyseFrames (const std::vector<float>& x, int checks = PitchAnalyzerSettings {}.checks)
+{
+    PitchAnalyzer a;
+    PitchAnalyzerSettings s;
+    s.minHz = 65.0;
+    s.maxHz = 1200.0;
+    s.lookaheadFrames = 4;
+    s.checks = checks;
+    a.prepare (kFs, s);
+    std::vector<FrameInfo> out;
+    PitchFrame f;
+    for (float v : x)
+    {
+        a.pushSample (v);
+        while (a.popFrame (f))
+            out.push_back ({ (double) f.centreSample / kFs, f.f0Hz, f.voiced });
+    }
+    return out;
+}
+
+double voicedShareBetween (const std::vector<FrameInfo>& frames, double t0, double t1)
+{
+    int n = 0, v = 0;
+    for (const auto& f : frames)
+        if (f.time > t0 && f.time < t1)
+        {
+            ++n;
+            v += f.voiced ? 1 : 0;
+        }
+    return (double) v / std::max (1, n);
+}
+
+/** Unit-RMS noise band (24 dB/octave slopes). */
+std::vector<double> noiseBand (std::size_t n, double lo, double hi, std::uint32_t seed)
+{
+    std::mt19937 gen (seed);
+    std::normal_distribution<double> gauss;
+    std::array<Svf, 2> high, low;
+    for (auto& f : high)
+        f.setParameters (lo, 0.7071, kFs);
+    for (auto& f : low)
+        f.setParameters (hi, 0.7071, kFs);
+    std::vector<double> y (n);
+    double energy = 0.0;
+    for (long long i = -4000; i < (long long) n; ++i)
+    {
+        double v = gauss (gen);
+        for (auto& f : high)
+            v = f.process (v).hp;
+        for (auto& f : low)
+            v = f.process (v).lp;
+        if (i >= 0)
+        {
+            y[(std::size_t) i] = v;
+            energy += v * v;
+        }
+    }
+    const double g = 1.0 / std::sqrt (std::max (energy / (double) std::max<std::size_t> (n, 1), 1.0e-20));
+    for (auto& v : y)
+        v *= g;
+    return y;
+}
+
+/** vowel (0.8 s) + middle + vowel (0.8 s) at 150 Hz, 5 ms fades at the joints. */
+std::vector<float> betweenVowels (const std::vector<double>& middle)
+{
+    const auto v = vowel (kFs, 0.8, [] (double) { return 150.0; });
+    std::vector<float> out;
+    auto append = [&out] (const auto& part) {
+        const std::size_t n = part.size(), k = 240;
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const double g = std::min ({ 1.0, (double) i / k, (double) (n - 1 - i) / k });
+            out.push_back ((float) (g * (double) part[i]));
+        }
+    };
+    append (v);
+    append (middle);
+    append (v);
+    return out;
+}
+} // namespace
+
+TEST_CASE ("An octave-up decision is moved to the voice's octave without flicker", "[quality][pitch][octave]")
+{
+    // A voice with weak odd harmonics is read an octave up (the most frequent octave error on real
+    // singing); its odd harmonics stand half-way between the harmonics of that decision.
+    for (double f0 : { 110.0, 146.8 })
+        for (double odd : { 0.065, 0.08, 0.09 })
+        {
+            std::vector<double> amps;
+            for (int h = 1; h <= 16; ++h)
+                amps.push_back (h % 2 == 1 ? odd : std::pow (h / 2.0, -0.7));
+            const auto x = harmonicTone (kFs, 2.0, [f0] (double) { return f0; }, amps);
+            int voiced = 0, right = 0, jumps = 0;
+            double last = 0.0;
+            for (const auto& f : analyseFrames (x))
+            {
+                if (f.time < 0.3 || ! f.voiced)
+                    continue;
+                ++voiced;
+                right += std::abs (centsBetween (f.f0, f0)) < 50.0 ? 1 : 0;
+                jumps += last > 0.0 && std::abs (centsBetween (f.f0, last)) > 600.0 ? 1 : 0;
+                last = f.f0;
+            }
+            INFO (f0 << " Hz, odd harmonics " << odd << ": voiced " << voiced << ", right octave " << right << ", jumps " << jumps);
+            REQUIRE (voiced > 400);
+            CHECK (jumps == 0); // a stable octave error is better than a flickering correction
+            if (odd >= 0.08)
+                CHECK (right > (int) (0.95 * voiced));
+        }
+}
+
+TEST_CASE ("A voiced consonant between two vowels keeps its voicing", "[quality][pitch][voicing]")
+{
+    // Voice bar (three harmonics) under low-band turbulence and hiss: as much energy between the
+    // harmonics as on them, but the low band is a voice at the voice's level and pitch.
+    const std::size_t n = (std::size_t) (0.08 * kFs);
+    const auto bar = harmonicTone (kFs, 0.08, [] (double) { return 150.0; }, { 1.0, 0.7, 0.4 });
+    double barRms = 0.0;
+    for (float v : bar)
+        barRms += (double) v * v;
+    barRms = std::sqrt (barRms / (double) n);
+    double now = 0.0, before = 0.0;
+    for (std::uint32_t seed = 1; seed <= 6; ++seed)
+    {
+        const auto low = noiseBand (n, 100.0, 900.0, seed), hiss = noiseBand (n, 1000.0, 6000.0, seed + 100);
+        std::vector<double> z (n);
+        for (std::size_t i = 0; i < n; ++i)
+            z[i] = 0.63 * bar[i] + barRms * 0.63 * (std::pow (10.0, -4.0 / 20.0) * low[i] + std::pow (10.0, -8.0 / 20.0) * hiss[i]);
+        const auto x = betweenVowels (z);
+        now += voicedShareBetween (analyseFrames (x), 0.81, 0.87) / 6.0;
+        before += voicedShareBetween (analyseFrames (x, 0xF), 0.81, 0.87) / 6.0;
+    }
+    INFO ("voiced share of the consonant " << now << ", with the 0.4.0 rules " << before);
+    CHECK (now > 0.85);
+    CHECK (now > before + 0.15);
+}
+
+TEST_CASE ("Breath between two notes gains no voiced frames", "[quality][pitch][voicing]")
+{
+    // Resonant breath (band-limited noise) read as a pitch: the voicing context rules must not keep
+    // more of it than the 0.4.0 rules did.
+    const std::size_t n = (std::size_t) (0.5 * kFs);
+    double now = 0.0, before = 0.0;
+    int cases = 0;
+    for (double level : { -10.0, -16.0, -24.0 })
+        for (const auto& band : { std::pair<double, double> { 120.0, 700.0 }, std::pair<double, double> { 300.0, 900.0 }, std::pair<double, double> { 500.0, 1500.0 } })
+            for (std::uint32_t seed = 1; seed <= 3; ++seed)
+            {
+                auto breath = noiseBand (n, band.first, band.second, seed);
+                for (std::size_t i = 0; i < n; ++i)
+                    breath[i] *= 0.1 * std::pow (10.0, level / 20.0) * (0.5 - 0.5 * std::cos (kTwoPi * (double) i / (double) n));
+                const auto x = betweenVowels (breath);
+                now += voicedShareBetween (analyseFrames (x), 0.83, 1.27);
+                before += voicedShareBetween (analyseFrames (x, 0xF), 0.83, 1.27);
+                ++cases;
+            }
+    INFO ("voiced share of the breath " << now / cases << ", with the 0.4.0 rules " << before / cases);
+    CHECK (now <= before + 1.0e-9);
+    CHECK (now / cases < 0.1);
+}

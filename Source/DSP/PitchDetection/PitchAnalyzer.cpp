@@ -86,6 +86,15 @@ void PitchAnalyzer::reset() noexcept
     fifoRead = fifoWrite = 0;
     floorDb = -80.0;
     voicedLevelDb = 0.0;
+    voicedPeakDb = -200.0;
+    registerLog2 = 0.0;
+    registerFrames = 0;
+    lastHalved = false;
+    lastRawHz = 0.0;
+    recent.fill (Neighbour {});
+    ahead.fill (Neighbour {});
+    recentPos = 0;
+    aheadCount = 0;
     voicedLevelValid = false;
     lastVoiced = false;
     lastVoicedHz = 0.0;
@@ -271,6 +280,31 @@ void PitchAnalyzer::addCandidate (Frame& f, double tau, bool fromDip) noexcept
     c.cmndf = interpolate (cmndf, tau);
     c.nccf = interpolate (nccf, tau);
     c.spectral = spectralEvidence (c.hz, &c.ihr);
+    {
+        // Inter-harmonic ratio of the first three harmonics (the voice bar of voiced consonants keeps it
+        // low while friction fills the upper bands), and the octave-up clue: real peaks half-way between
+        // the harmonics (the odd harmonics of a voice an octave lower) above the quarter-point valleys.
+        double onH = 0.0, offH = 0.0;
+        for (int h = 1; h <= 3; ++h)
+        {
+            const double wh = 1.0 / std::sqrt ((double) h);
+            onH += wh * magnitudeAt (h * c.hz);
+            offH += wh * magnitudeAt ((h - 0.5) * c.hz);
+        }
+        c.ihrLow = onH > 1.0e-12 ? offH / onH : 1.0;
+        const double binHz = analysisRate / specFft.size();
+        const double fTop = std::min (5000.0, 0.45 * analysisRate);
+        double half = 0.0, quarter = 0.0;
+        for (int h = 1; h <= 4 && (h - 0.25) * c.hz <= fTop; ++h)
+        {
+            double peak = 0.0;
+            for (double d : { -1.0, 0.0, 1.0 })
+                peak = std::max (peak, magnitudeAt ((h - 0.5) * c.hz + d * binHz));
+            half += peak;
+            quarter += 0.5 * (magnitudeAt ((h - 0.25) * c.hz) + magnitudeAt ((h - 0.75) * c.hz));
+        }
+        c.halfPeak = quarter > 1.0e-12 ? half / quarter : 0.0;
+    }
     c.chordLike = (settings.checks & 4) != 0 && chordPattern (c.hz);
     c.secondSeries = (settings.checks & 16) != 0 && secondVoice (c.hz); // off by default: not computed
     {
@@ -341,6 +375,17 @@ void PitchAnalyzer::analyse() noexcept
             magSum += magnitude[(std::size_t) k];
     }
     magnitudeMean = magSum / std::max (1, hiBin - loBin + 1);
+    {
+        int crossings = 0;
+        double prev = ring[(std::size_t) ((ringWrite - specLen) & ringMask)];
+        for (int j = 1; j < specLen; ++j)
+        {
+            const double v = ring[(std::size_t) ((ringWrite - specLen + j) & ringMask)];
+            crossings += (v >= 0.0) != (prev >= 0.0) ? 1 : 0;
+            prev = v;
+        }
+        frameZcr = (double) crossings / std::max (1, specLen - 1);
+    }
 
     // 5. frame record in the trellis ring (lag + 2 slots keep frames t - lag - 1 .. t)
     const int slots = lag + 2;
@@ -365,6 +410,7 @@ void PitchAnalyzer::analyse() noexcept
         }
     }
     f.periodicity = clamp01 (1.0 - minCmndf);
+    f.zcr = frameZcr;
 
     // Notes above the range: a periodic signal whose period is shorter than tauMin has its first
     // deep dip below tauMin and only subharmonic dips inside the range, where it would be tracked
@@ -399,6 +445,10 @@ void PitchAnalyzer::analyse() noexcept
         voicedLevelDb = voicedLevelValid ? f.levelDb + a * (voicedLevelDb - f.levelDb) : f.levelDb;
         voicedLevelValid = true;
     }
+    // peak level of the voice: instant attack on clearly periodic frames, 4 dB/s decay
+    voicedPeakDb -= 4.0 * hopSeconds;
+    if (f.periodicity > 0.6)
+        voicedPeakDb = std::max (voicedPeakDb, f.levelDb);
     if (voicedLevelValid)
         floorDb = std::min (floorDb, voicedLevelDb - 25.0);
     floorDb = std::clamp (floorDb, -110.0, -20.0);
@@ -553,9 +603,17 @@ void PitchAnalyzer::analyse() noexcept
         };
         int slot = trellisHead;
         int idx = bestOf (f);
+        aheadCount = 0;
         for (int s = 0; s < lag; ++s)
         {
             const Frame& cur = trellis[(std::size_t) slot];
+            if (lag - s <= kContext) // the first kContext frames after the one being decided
+            {
+                auto& next = ahead[(std::size_t) aheadCount++];
+                next = Neighbour {};
+                if (idx >= 0)
+                    next = { cur.c[(std::size_t) idx].hz, cur.voicing * (cur.polyphonic ? 0.15 : 1.0), cur.c[(std::size_t) idx].ihr };
+            }
             const int ps = (slot + slots - 1) % slots;
             idx = (idx >= 0 && cur.linked) ? cur.back[(std::size_t) idx] : bestOf (trellis[(std::size_t) ps]);
             slot = ps;
@@ -582,10 +640,13 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
     // (a note below the range locked onto a formant harmonic, a chord, dense noise). Measured only
     // where the analysis spectrum resolves half-harmonic spacing (F0 >= 2 x the range minimum).
     double voicing = f.voicing;
+    double confidence0 = 0.0;
     if (hasCandidate)
     {
         const auto& c = f.c[(std::size_t) chosen];
         out.interHarmonic = c.ihr;
+        out.ihrLow = c.ihrLow;
+
         // interval patterns must persist for 100 ms (reverb tails and legato overlaps do not)
         // Interval patterns confirm what the multi-F0 analysis sees (2+ notes in the current long
         // window): alone they also match single voices with a weak fundamental and formant gaps.
@@ -606,24 +667,111 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
         // decision 3.5x or more above the dominant F0 of the long window), which keeps those frames
         // but also the false alarms.
         const bool locked = f.polyMainHz > 0.0 && c.hz >= 3.5 * f.polyMainHz;
-        if ((settings.checks & 2) != 0 && ((settings.checks & 32) == 0 || locked) && c.hz >= 2.0 * settings.minHz)
+        // The decision without the inter-harmonic rule, as its neighbours are judged too.
+        const double voicing0 = f.voicing * (interval || chord ? 0.15 : 1.0);
+        int agree = 0;
+        for (double h : { f.yinHz, f.nccfHz, f.spectralHz })
+            if (h > 0.0 && std::abs (1200.0 * std::log2 (h / c.hz)) < kAgreementCents)
+                ++agree;
+        confidence0 = clamp01 (voicing0 * clamp01 (1.0 - c.emission) * (0.5 + 0.5 * agree / 3.0));
+        const double log2Hz = std::log2 (c.hz);
+        const double toVoice = voicedLevelValid ? f.levelDb - voicedPeakDb : 0.0;
+        const bool registerKnown = registerFrames >= kRegisterMin;
+        const double off = registerKnown ? std::abs (log2Hz - registerLog2) : 0.0;
+        const bool context = (settings.checks & 256) != 0;
+        const double toMain = f.polyMainHz > 0.0 ? std::abs (1200.0 * std::log2 (c.hz / f.polyMainHz)) : 9999.0;
+        const bool octaveOfMain = std::abs (toMain - 1200.0) < 150.0 || std::abs (toMain - 2400.0) < 150.0;
+        // Voiced consonants and note edges: friction or breath fills the upper bands, but the frame is
+        // within 0.9 octaves of the voice's register and either touches a clearly voiced frame at the same
+        // pitch (10 ms before or after) or keeps a clean voice bar at an audible level.
+        bool keep = false;
+        if (context && off < 0.9)
+        {
+            auto clear = [log2Hz] (const Neighbour& n) {
+                return n.hz > 0.0 && n.voicing >= 0.8 && n.ihr < 0.6 && std::abs (1200.0 * (std::log2 (n.hz) - log2Hz)) < 150.0;
+            };
+            for (const auto& n : recent)
+                keep = keep || clear (n);
+            for (int i = 0; i < aheadCount; ++i)
+                keep = keep || clear (ahead[(std::size_t) i]);
+            // The voice bar prolongs a voice; on its own it starts one only when it is clean, close to the
+            // voice's level and without hiss, so breath and noise do not gain isolated voiced blips.
+            const bool prolongs = lastVoiced && c.ihrLow < 0.9 && toVoice > -32.0;
+            // Without look-ahead (Live) no later clear frame can vouch for an onset: slightly wider.
+            const bool starts = ! lastVoiced && c.ihrLow < (lag > 0 ? 0.65 : 0.75) && toVoice > (lag > 0 ? -18.0 : -20.0) && f.zcr < 0.12;
+            keep = keep || (voicedLevelValid && ! octaveOfMain && (prolongs || starts));
+        }
+        if ((settings.checks & 2) != 0 && ((settings.checks & 32) == 0 || locked) && c.hz >= 2.0 * settings.minHz && ! keep)
             voicing *= 1.0 - smoothstep (c.ihr, 0.5, 0.8);
         if (interval || chord)
             voicing *= 0.15; // an interval or a chord, not one voice: left uncorrected
+        // Breath and room noise read as a pitch: far below the voice, uneven low band, not a low hum ...
+        if (context && voicedLevelValid && toVoice < -32.0 && c.ihrLow > 0.1 && f.zcr > 0.05)
+            voicing *= 0.15;
+        // ... and unsure decisions more than an octave from the voice's register, except the lowering of a
+        // phrase ending (creak): below the register, at the voice's level, clearly periodic and not an
+        // octave below the dominant F0 (an octave-down error looks the same otherwise).
+        const bool lowEnding = registerKnown && log2Hz < registerLog2 && toVoice > -15.0 && f.periodicity > 0.8 && ! octaveOfMain;
+        if (context && registerKnown && confidence0 < 0.8 && off > 1.0 && c.ihrLow > 0.45 && ! lowEnding)
+            voicing *= 0.15;
+        // ... and unsure decisions an octave from the dominant F0 of the long window: octave errors.
+        if (context && octaveOfMain && confidence0 < 0.6 && c.ihrLow > 0.6)
+            voicing *= 0.15;
         out.polyphonic = interval || chord;
+        out.halfPeak = c.halfPeak;
+        out.levelToVoiceDb = toVoice;
+        out.offRegister = off;
+        recent[(std::size_t) recentPos] = { c.hz, voicing0, c.ihr };
+        recentPos = (recentPos + 1) % kContext;
+    }
+    else
+    {
+        recent[(std::size_t) recentPos] = Neighbour {};
+        recentPos = (recentPos + 1) % kContext;
     }
     out.voicing = voicing;
     out.outOfRange = f.aboveRange;
     out.ensemble = f.ensemble;
     out.notes = f.notes;
+    out.zcr = f.zcr;
+
     bool voiced = lastVoiced ? voicing > 0.3 : voicing > 0.55;
     voiced = voiced && hasCandidate;
     lastVoiced = voiced;
 
+    // An octave-up decision: the half-way peaks are the odd harmonics of a voice one octave lower. On
+    // real singing 98.6 % of the frames with this clue were an octave up (vocadito); a frame that
+    // continues a corrected one needs a weaker clue, so the pitch does not flicker between octaves.
+    double decisionHz = hasCandidate ? f.c[(std::size_t) chosen].hz : 0.0;
+    if (voiced && (settings.checks & 512) != 0)
+    {
+        const auto& c = f.c[(std::size_t) chosen];
+        const bool continues = lastHalved && lastRawHz > 0.0 && std::abs (1200.0 * std::log2 (c.hz / lastRawHz)) < 100.0;
+        lastHalved = c.halfPeak > (continues ? 1.8 : 2.5) && c.ihrLow > (continues ? 0.2 : 0.3) && 0.5 * c.hz >= settings.minHz;
+        lastRawHz = c.hz;
+        if (lastHalved)
+            decisionHz = 0.5 * c.hz;
+        out.octaveCorrected = lastHalved;
+    }
+    else
+    {
+        lastHalved = false;
+        lastRawHz = 0.0;
+    }
+    if (voiced && confidence0 > 0.9)
+    {
+        // Cumulative mean until it is as slow as the 1 s mean: a few confident frames of noise before
+        // the voice starts must not hold the register an octave away from it.
+        registerFrames = std::min (registerFrames + 1, 1 << 20);
+        const double a = std::min (onePoleCoefficient (1.0, 1.0 / settings.hopSeconds), (registerFrames - 1.0) / registerFrames);
+        const double l = std::log2 (decisionHz);
+        registerLog2 = l + a * (registerLog2 - l);
+    }
+
     if (hasCandidate)
     {
         const auto& c = f.c[(std::size_t) chosen];
-        out.cents = hzToCents (c.hz);
+        out.cents = hzToCents (decisionHz);
         out.harmonicity = c.spectral;
         int agree = 0;
         for (double h : { f.yinHz, f.nccfHz, f.spectralHz })
@@ -631,7 +779,7 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
                 ++agree;
         if (voiced)
         {
-            out.f0Hz = c.hz;
+            out.f0Hz = decisionHz;
             out.confidence = clamp01 (voicing * clamp01 (1.0 - c.emission) * (0.5 + 0.5 * agree / 3.0));
         }
     }
@@ -646,9 +794,9 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
         const double r = std::clamp (f.periodicity, 1.0e-3, 0.999);
         out.hnrDb = 10.0 * std::log10 (r / (1.0 - r));
         out.h1h2Db = std::clamp (c.h1h2, -40.0, 40.0);
-        const double jump = lastVoicedHz > 0.0 ? std::abs (std::log2 (c.hz / lastVoicedHz)) : 0.0;
+        const double jump = lastVoicedHz > 0.0 ? std::abs (std::log2 (decisionHz / lastVoicedHz)) : 0.0;
         const bool irregular = f.periodicity < 0.8 || (jump > 0.11 && jump < 0.9); // > 8 %, not an octave
-        if (c.hz < 85.0 && irregular)
+        if (decisionHz < 85.0 && irregular)
             out.voiceState = VoiceState::Fry;
         else if (out.hnrDb < 12.0)
             out.voiceState = VoiceState::Breathy;
@@ -656,7 +804,7 @@ void PitchAnalyzer::emit (const Frame& f, int chosen) noexcept
             out.voiceState = VoiceState::Head;
         else
             out.voiceState = VoiceState::Modal;
-        lastVoicedHz = c.hz;
+        lastVoicedHz = decisionHz;
     }
     else
     {

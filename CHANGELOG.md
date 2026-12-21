@@ -4,6 +4,36 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] - 2026-12-21
+
+### Added
+- **Octave correction**: a decision an octave above the voice is moved to the voice's octave when real spectral
+  peaks stand half-way between its harmonics (the odd harmonics of the lower voice). On real singing 98.6 % of
+  the frames with this clue were octave errors. Hysteresis keeps the pitch from flickering between octaves.
+- **Voicing context**: voiced consonants and note edges keep their voicing when they touch a clearly voiced frame
+  at the same pitch, or keep a clean voice bar under friction at the voice's level and register. Breath and
+  room noise far below the voice, and unsure decisions outside the voice's running register, are dropped.
+- Regression tests for octave correction (without flicker), voiced consonants and breath; the ablation tool can
+  test any decoding lag and any released renderer.
+
+### Changed
+- **No metric worse than 0.4.0 or 0.3.0 on real voices**, checked with the renderers of both releases rebuilt from
+  their tags, including 4128 speech files never used for tuning:
+
+  | | 0.3.0 | 0.4.0 | 0.4.1 |
+  |---|---|---|---|
+  | singing (vocadito): raw pitch accuracy | 0.975 | 0.978 | **0.980** |
+  | singing: voicing recall / false alarms | 0.991 / 0.211 | 0.994 / 0.210 | **0.995 / 0.203** |
+  | singing: octave errors | 0.73 % | 0.73 % | **0.51 %** |
+  | speech (PTDB-TUG, 4718 files): raw pitch accuracy | 0.798 | 0.796 | **0.798** |
+  | speech: voicing recall / false alarms | 0.904 / 0.047 | 0.899 / 0.043 | **0.904 / 0.041** |
+
+- The speech recall lost in 0.4.0 is fully recovered; false alarms on speech are 13 % lower than in 0.3.0.
+- The same holds with the Live and High decoding lags. On VocalSet (professional singing, no reference) octave jumps
+  between consecutive frames drop by 31 % against 0.4.0.
+- The end of the last note of a phrase is no longer smeared. No change in latency, parameters, presets, harmonic
+  distortion or correction accuracy; CPU within measurement noise.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added

@@ -1,14 +1,16 @@
 """Ablation of the analyser's robustness rules on real recordings (vocadito singing, PTDB-TUG speech).
 
 For every rule mask (PitchAnalyzerSettings::checks: 1 out-of-range, 2 inter-harmonic, 4 interval
-patterns, 8 multi-F0 polyphony) the ZVIA lag-4 analysis (Standard quality, voice-profile range) is
+patterns, 8 multi-F0 polyphony, 256 voicing context rules, 512 octave correction; 783 = plug-in) the ZVIA lag-4 analysis (Standard quality, voice-profile range) is
 re-run on every cached vocadito file with Research/Tools/zygote_tune_render.exe and scored against the
 reference with the benchmark's own evaluation (realbench.evaluate). Nothing is written to the caches.
 
     .venv\\Scripts\\python.exe -I Research\\Python\\ablate_checks.py 15 0 14 13 11 7
 
 Environment: ZT_ABLATE_DATASET=vocadito|ptdb; ZT_ABLATE_DUMP=<json> writes per-file frame counts
-(baseline and every mask); ZT_ABLATE_FILES=<txt> restricts the run to the listed cache file names.
+(baseline and every mask); ZT_ABLATE_FILES=<txt> restricts the run to the listed cache file names;
+ZT_ABLATE_EXTRA adds renderer arguments; ZT_ABLATE_LAG is the decoding lag in frames (0 Live, 4 Standard,
+8 High, 16 Ultra); ZT_RENDER_EXE selects the renderer (Research/Tools/zygote_tune_render_v*.exe: old releases).
 """
 from __future__ import annotations
 
@@ -40,10 +42,10 @@ def run_one(job):
     wav = tmp / f"{meta['uid']}.{checks}.wav"
     csv = tmp / f"{meta['uid']}.{checks}.csv"
     wavfile.write(str(wav), int(fs), x.astype(np.float32))
-    os.environ["ZT_ANALYZE_ARGS"] = f"--checks {checks}"
+    os.environ["ZT_ANALYZE_ARGS"] = f"--checks {checks} " + os.environ.get("ZT_ABLATE_EXTRA", "")
     try:
         lo, hi = meta["range"]
-        fr = analysis.run_zvia(wav, csv, lo, hi, 4)
+        fr = analysis.run_zvia(wav, csv, lo, hi, int(os.environ.get("ZT_ABLATE_LAG", "4")))
     finally:
         wav.unlink(missing_ok=True)
         csv.unlink(missing_ok=True)
@@ -74,7 +76,7 @@ def line(label, r, t):
 
 
 def main():
-    masks = [int(a) for a in sys.argv[1:]] or [15]
+    masks = [int(a) for a in sys.argv[1:]] or [0x30F]  # the plug-in's rules
     files = sorted(p for p in OLD.glob("*.npz") if not p.name.endswith(".part.npz"))
     only = os.environ.get("ZT_ABLATE_FILES", "")
     if only:

@@ -45,6 +45,13 @@ struct PitchFrame
     int notes = 1;               // notes found by the multi-F0 analysis (long window)
     double h1h2Db = 0.0;         // level of the fundamental minus the second harmonic
     double hnrDb = 0.0;          // harmonics-to-noise ratio from the periodicity, 10 log10(r / (1 - r))
+    // rule inputs (diagnostics of the voicing context rules and the octave correction)
+    double ihrLow = 0.0;         // inter-harmonic ratio of the first three harmonics only
+    double halfPeak = 0.0;       // peaks half-way between the harmonics over their quarter-point valleys
+    double zcr = 0.0;            // zero crossings per sample of the analysis frame
+    double levelToVoiceDb = 0.0; // level relative to the voice's running peak (4 dB/s decay)
+    double offRegister = 0.0;    // octaves between the decision and the voice's running register
+    bool octaveCorrected = false; // the decision was halved (an octave-up error)
 };
 
 struct PitchAnalyzerSettings
@@ -58,7 +65,10 @@ struct PitchAnalyzerSettings
         harmonic series. Research variants: 32 inter-harmonic rule only for harmonic lock, 64
         out-of-range without the empty-subharmonic test (0.3.0), 128 interval patterns without
         multi-F0 confirmation (0.3.0). */
-    int checks = 0xF; // 16 (second harmonic series) is off: it fired on reverb tails of real singing
+    // 16 (second harmonic series) is off: it fired on reverb tails of real singing. 256: voicing context
+    // rules (voiced consonants and note edges kept, quiet and off-register noise dropped); 512: octave-up
+    // decisions corrected. Both on since 0.4.1.
+    int checks = 0x30F;
 };
 
 /** ZVIA Multi-Estimator Pitch Consensus (docs/MATHEMATICAL_MODEL.md section 2).
@@ -109,6 +119,7 @@ private:
         bool chordLike = false;   // missing fundamental with a sparse harmonic pattern (an interval)
         bool secondSeries = false; // a second strong harmonic series beside this F0
         double h1h2 = 0.0;      // dB, from the compressed spectrum of the candidate's own frame
+        double ihrLow = 1.0, halfPeak = 0.0; // see PitchFrame
     };
 
     struct Frame
@@ -125,6 +136,7 @@ private:
         bool polyphonic = false, ensemble = false; // multi-F0 analysis (latest long window)
         int notes = 1;
         double polyMainHz = 0.0;                    // dominant F0 of the long window
+        double zcr = 0.0;
     };
 
     void analyse() noexcept;
@@ -152,6 +164,20 @@ private:
     std::vector<std::complex<double>> bufA, bufB, bufS;
     std::vector<double> frameBuf, prefix, cmndf, nccf, magnitude, hann;
     double magnitudeMean = 0.0;
+    double voicedPeakDb = -200.0; // peak level of clearly periodic frames, 4 dB/s decay
+    double registerLog2 = 0.0;    // running register of the voice (log2 Hz, 1 s), from confident frames
+    int registerFrames = 0;       // confident frames so far (cumulative mean while the 1 s mean warms up)
+    static constexpr int kRegisterMin = 20; // 50 ms of confident voice before the register is trusted
+    bool lastHalved = false;
+    double lastRawHz = 0.0;       // the uncorrected decision of the previous voiced frame
+    struct Neighbour
+    {
+        double hz = 0.0, voicing = 0.0, ihr = 1.0;
+    };
+    static constexpr int kContext = 4; // frames of context on each side (10 ms)
+    std::array<Neighbour, kContext> recent {}, ahead {};
+    int recentPos = 0, aheadCount = 0;
+    double frameZcr = 0.0;
 
     std::array<Frame, kMaxLookahead + 1> trellis {};
     int trellisHead = -1, framesSeen = 0, lag = 0;

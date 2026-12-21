@@ -351,12 +351,48 @@ in Auto, correzione mantenuta. Senza il test di presenza un tono puro passava pe
 
 **Regola inter-armonica** (bit 2): ogni decisione ≥ 2× il minimo dell'intervallo con energia tra le armoniche pari a
 quella sulle armoniche (IHR) perde il voicing, `v ← v·(1 − smoothstep(IHR, 0.5, 0.8))`: respiri, consonanti e rumore
-letti come altezza, note sotto l'intervallo agganciate a un'armonica formantica, accordi.
+letti come altezza, note sotto l'intervallo agganciate a un'armonica formantica, accordi. Dalla 0.4.1 non si applica
+dove il contesto dice voce (sezione 10.2).
 
 Calibrazione contro i dati reali (ablazione regola per regola con `Research/Python/ablate_checks.py`, renderer della
 0.3.0 ricompilato dal tag per il confronto; tabella completa in VALIDATION 8.8): sul canto (vocadito) la 0.4.0 supera la
 0.3.0 in RPA, VR e falsi allarmi; sul parlato (PTDB-TUG) riduce falsi allarmi, errori d'ottava e frame corretti con
 un'altezza sbagliata, con una recall leggermente inferiore.
+
+### 10.2 Contesto della voce e correzione d'ottava (v0.4.1) — `PitchAnalyzer::emit`
+
+Per ogni frame deciso (candidato `f` del percorso di Viterbi, livello `L`):
+
+- **picco della voce** `P`: attacco istantaneo sui frame con periodicità > 0.6, decadimento 4 dB/s; `L̂ = L − P`;
+- **registro della voce** `R`: media a 1 s di `log2 f` sui frame voiced con confidenza > 0.9 (confidenza calcolata senza
+  la regola inter-armonica); media cumulativa finché non raggiunge la costante di 1 s, usato solo dopo 50 ms di voce
+  sicura (un falso allarme prima dell'attacco non lo tiene un'ottava lontano dalla voce); `ΔR = |log2 f − R|`;
+- `IHR₃`: rapporto inter-armonico sulle sole armoniche 1–3 (la *barra di voce* delle consonanti sonore resta pulita anche
+  quando la frizione riempie le bande alte); `ZCR`: passaggi per lo zero per campione del frame d'analisi;
+- `H½ = Σ_{h≤4} A((h−½)f, ±1 bin) / Σ_{h≤4} ½·[A((h−¼)f) + A((h−¾)f)]`: picchi a metà strada tra le armoniche rispetto alle
+  valli a un quarto. Una voce un'ottava sotto la decisione li produce (sono le sue armoniche dispari), il rumore no.
+
+**La regola inter-armonica non si applica** se `ΔR < 0.9` ottave e vale almeno una condizione:
+
+1. *vicino chiaro*: uno dei 4 frame precedenti (già decisi) o dei 4 successivi (percorso di Viterbi corrente, quanti ne
+   consente il ritardo: nessuno in Live) ha voicing ≥ 0.8 senza la regola, `IHR < 0.6` e altezza entro 150 cent;
+2. *prolungamento*: il frame precedente è voiced, `IHR₃ < 0.9`, `L̂ > −32 dB`, `f` non a un'ottava (±150 cent) dalla F0
+   dominante della finestra lunga;
+3. *inizio*: il frame precedente non è voiced, `IHR₃ < 0.65`, `L̂ > −18 dB`, `ZCR < 0.12`, stessa esclusione d'ottava
+   (soglie severe perché respiri e rumori non guadagnino frammenti voiced isolati).
+
+**Rifiuti** (`voicing × 0.15`): `L̂ < −32 dB`, `IHR₃ > 0.1` e `ZCR > 0.05` (respiri e rumore di fondo molto sotto la voce);
+confidenza < 0.8, `ΔR > 1` ottava e `IHR₃ > 0.45` (decisioni incerte fuori dal registro), salvo la discesa di fine
+frase: sotto il registro, `L̂ > −15 dB`, periodicità > 0.8 e `f` non a un'ottava dalla F0 dominante (un errore d'ottava in
+giù ha lo stesso aspetto); confidenza < 0.6, `IHR₃ > 0.6` e `f` a un'ottava dalla F0 dominante (errori d'ottava).
+
+**Correzione d'ottava**: un frame voiced con `H½ > 2.5`, `IHR₃ > 0.3` e `f/2 ≥ f_min` viene deciso a `f/2`. Isteresi: se il
+frame precedente è stato corretto e la decisione è entro 100 cent dalla sua, bastano `H½ > 1.8` e `IHR₃ > 0.2`, così
+l'altezza non sfarfalla tra due ottave (per un correttore è peggio di un errore d'ottava stabile).
+
+Le soglie sono state scelte su vocadito e su un ottavo di PTDB-TUG; la verifica è sui restanti 4128 file di PTDB-TUG, su
+VocalSet e con i ritardi di Live e High (VALIDATION 8.9). Bit di ablazione: 256 contesto, 512 correzione d'ottava
+(`PitchAnalyzerSettings::checks`, predefinito 783).
 
 ## 11. ZAPTE v2 — estensioni
 

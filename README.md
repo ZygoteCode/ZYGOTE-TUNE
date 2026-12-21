@@ -21,9 +21,11 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
 - **Analysis before correction.** A *Multi-Estimator Pitch Consensus* (YIN difference function,
   normalised cross-correlation and harmonic-minus-interharmonic spectral evidence) votes on a set of
   candidates with explicit octave checks and continuity costs, decoded causally or with a fixed-lag
-  Viterbi. Every frame carries a voicing probability, a confidence that gates the correction and a
-  **phonation estimate** (modal, breathy, head voice, vocal fry). Notes outside the voice range and
-  two-note intervals are recognised and **left alone** instead of being "corrected" into artefacts.
+  Viterbi. Voicing uses its context: voiced consonants and note edges keep their voicing, breath and
+  room noise do not gain any, and an octave-up reading is moved to the voice's octave. Every frame
+  carries a voicing probability, a confidence that gates the correction and a **phonation estimate**
+  (modal, breathy, head voice, vocal fry). Notes outside the voice range and chords are recognised and
+  **left alone** instead of being "corrected" into artefacts.
 - **Correction as a planned trajectory (ZAPTE).** The *ZYGOTE Adaptive Pitch Trajectory Engine*
   corrects only the **note centre**; vibrato and micro-variation are separate components with
   signed gains (keep, remove, invert, exaggerate) that are **independent of the retune speed** — also
@@ -74,8 +76,8 @@ done, so **no superiority over any product is claimed**.
 
 | Pitch detection | ZVIA consensus | reference YIN |
 |---|---|---|
-| vocadito (real singing, 40 files) raw pitch accuracy | **0.978**, 0.73 % octave errors, voicing recall 0.994 with 0.210 false alarms (0.3.0: 0.975, 0.991, 0.211) | 0.899 |
-| PTDB-TUG (real speech, laryngograph reference, 4718 files) | **0.796**, voicing false alarms 0.043 (0.3.0: 0.798, 0.047) | 0.600 |
+| vocadito (real singing, 40 files) raw pitch accuracy | **0.980**, 0.51 % octave errors, voicing recall 0.995 with 0.203 false alarms (0.4.0: 0.978, 0.73 %, 0.994, 0.210) | 0.899 |
+| PTDB-TUG (real speech, laryngograph reference, 4718 files) | **0.798**, voicing recall 0.904 with 0.041 false alarms (0.4.0: 0.796, 0.899, 0.043) | 0.600 |
 | 22 synthetic signals, clean | 1.000 on 21/22, no octave errors | 0.000 on breathy, 0.895 on vocal fry |
 | Synthetic vowel at 0 dB SNR | 0.979 causal / 0.988 with lookahead | 0.000 (voicing rejected) |
 
@@ -169,12 +171,11 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 
 ## Status and known limitations
 
-Version 0.4.0 is validated on synthetic signals and public datasets
+Version 0.4.1 is validated on synthetic signals and public datasets
 only: listening tests, automated DAW tests and pluginval runs are still to be done. The engine
 corrects one voice; chords are detected and left uncorrected, unison choirs are corrected as an
-ensemble, but a detuned choir singing a chord is recognised on part of its frames only. On speech the
-stricter voicing of 0.4.0 trades 0.5 points of voicing recall for fewer false alarms and fewer
-wrongly pitched corrections (docs/VALIDATION.md 8.8). In Live quality a delay between the stereo
+ensemble, but a detuned choir singing a chord is recognised on part of its frames only. In Live
+quality a delay between the stereo
 channels scales with the pitch shift (inherent to its resampling), and Formant Contrast and Freeze
 are not available. No ARA2, no macOS build.
 
