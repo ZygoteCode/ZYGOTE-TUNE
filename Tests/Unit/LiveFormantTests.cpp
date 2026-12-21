@@ -104,6 +104,14 @@ double envelopeError (const std::vector<float>& y, double f, double ratio, doubl
     return std::sqrt (e);
 }
 
+double largestDifference (const std::vector<float>& a, const std::vector<float>& b)
+{
+    double worst = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        worst = std::max (worst, std::abs ((double) a[i] - (double) b[i]));
+    return worst;
+}
+
 double medianPitch (const std::vector<float>& x)
 {
     PitchAnalyzer a;
@@ -157,11 +165,11 @@ TEST_CASE ("Live follows the formant controls: Preserve, Formant, Contrast and F
     const double f0 = 196.0;
     const auto x = voice (1.4, f0);
 
-    // Preserve 0 %: the formants follow the pitch, exactly as the engine makes them.
+    // Preserve 0 %: the formants follow the pitch, as the engine makes them.
     auto p = neutral();
     p.correction.transposeCents = 300.0;
     p.correction.formantPreserve = 0.0;
-    CHECK (renderLive (x, p).out == renderLive (x, p, false).out);
+    CHECK (largestDifference (renderLive (x, p).out, renderLive (x, p, false).out) < 1.0e-5);
 
     // Formant shift alone: the envelope moves, the pitch does not.
     for (double cents : { -300.0, 300.0 })
@@ -227,10 +235,7 @@ TEST_CASE ("The Live formant filter leaves tones without harmonics and small cor
                 tone[i] = (float) (0.25 * std::sin (kTwoPi * hz * (double) i / kFs));
             auto p = neutral();
             p.correction.transposeCents = cents;
-            const auto on = renderLive (tone, p).out, off = renderLive (tone, p, false).out;
-            double worst = 0.0;
-            for (std::size_t i = 0; i < on.size(); ++i)
-                worst = std::max (worst, std::abs ((double) on[i] - (double) off[i]));
+            const double worst = largestDifference (renderLive (tone, p).out, renderLive (tone, p, false).out);
             INFO (hz << " Hz, " << cents << " cents: largest difference " << worst);
             CHECK (worst < 1.0e-5);
         }
@@ -239,5 +244,35 @@ TEST_CASE ("The Live formant filter leaves tones without harmonics and small cor
     const auto x = voice (1.0, 220.0 * centsToRatio (30.0));
     ZviaParameters p;
     p.correction.retuneMs = 0.0;
-    CHECK (renderLive (x, p).out == renderLive (x, p, false).out);
+    CHECK (largestDifference (renderLive (x, p).out, renderLive (x, p, false).out) < 1.0e-5);
+}
+
+TEST_CASE ("Live passes DC, and a sudden silence leaves no tail", "[live][formant][dc]")
+{
+    // The formant filter must not leave a slow residue of the DC estimate behind (0.5.0 pre-release defect).
+    auto x = voice (1.2, 220.0);
+    const std::size_t cut = (std::size_t) (0.8 * kFs);
+    std::fill (x.begin() + (std::ptrdiff_t) cut, x.end(), 0.0f);
+    for (double cents : { -500.0, 500.0 })
+    {
+        auto p = neutral();
+        p.correction.transposeCents = cents;
+        const auto y = renderLive (x, p).out;
+        double tail = 0.0;
+        for (std::size_t i = cut + (std::size_t) (0.08 * kFs); i < y.size(); ++i)
+            tail = std::max (tail, std::abs ((double) y[i]));
+        INFO (cents << " cents: largest sample from 80 ms after the cut " << tail);
+        CHECK (tail < 1.0e-5);
+
+        auto offset = voice (1.2, 220.0);
+        for (auto& v : offset)
+            v += 0.05f;
+        const auto z = renderLive (offset, p).out;
+        double mean = 0.0;
+        const std::size_t from = (std::size_t) (0.4 * kFs), n = (std::size_t) (0.6 * kFs);
+        for (std::size_t i = from; i < from + n; ++i)
+            mean += z[i] / (double) n;
+        INFO (cents << " cents: DC out " << mean);
+        CHECK (std::abs (mean - 0.05) < 5.0e-4);
+    }
 }

@@ -93,6 +93,8 @@ void EnvelopeFilter::prepare (double sampleRate, int numChannels, int latencySam
         harmonicCos[(std::size_t) i] = std::cos (kTwoPi * i / kHarmonicFft);
     harmonicFft.prepare (kHarmonicFft);
     harmonicWork.assign ((std::size_t) kHarmonicFft, {});
+    for (auto& f : subsonic)
+        f.setParameters (20.0, 0.7071, fs);
     fft.prepare (kGrid);
     work.assign ((std::size_t) kGrid, {});
     reset();
@@ -121,6 +123,9 @@ void EnvelopeFilter::reset() noexcept
     hopCounter = 0;
     for (auto& h : history)
         h.fill (0.0);
+    for (auto& f : subsonic)
+        f.reset();
+    low.fill (0.0);
     historyPos = 0;
 }
 
@@ -284,6 +289,24 @@ void EnvelopeFilter::design (double beta, double engineBeta, bool voiced, bool w
         logGain[(std::size_t) k] = std::clamp ((logGain[(std::size_t) k] - mean + back) * gainBand[(std::size_t) k], kMinGainLn, kMaxGainLn);
     }
 
+    // Live: every design keeps the level of the voice by itself, so nothing has to be made up for later,
+    // when the filter has already faded out for a consonant.
+    if (envHarmonic)
+    {
+        double before = 0.0, after = 0.0;
+        for (int h = 1; h <= harmonicCount; ++h)
+        {
+            const double x = std::min (h * f0Hz * engineBeta / binHz, (double) (kGrid / 2) - 1.0e-6);
+            const int i = (int) x;
+            const double gain = logGain[(std::size_t) i] + (x - i) * (logGain[(std::size_t) i + 1] - logGain[(std::size_t) i]);
+            before += std::exp (2.0 * harmonicLevel[(std::size_t) h]);
+            after += std::exp (2.0 * (harmonicLevel[(std::size_t) h] + gain));
+        }
+        const double match = after > 0.0 ? std::clamp (0.5 * std::log (before / after), -1.0, 1.0) : 0.0;
+        for (auto& g : logGain)
+            g += match;
+    }
+
     // 4. Minimum-phase FIR: folded real cepstrum of ln G, exp, inverse transform, 256 taps.
     for (int k = 0; k < kGrid; ++k)
         work[(std::size_t) k] = { logGain[(std::size_t) (k <= kGrid / 2 ? k : kGrid - k)], 0.0 };
@@ -424,8 +447,12 @@ void EnvelopeFilter::run (double* io, int numChannels, double beta, double engin
 {
     const int C = std::min (numChannels, channels);
     historyPos = (historyPos + kTaps - 1) & (kTaps - 1);
+    // DC and anything below 20 Hz pass as they are: the FIR has no exact gain there.
     for (int c = 0; c < C; ++c)
-        history[(std::size_t) c][(std::size_t) historyPos] = history[(std::size_t) c][(std::size_t) (historyPos + kTaps)] = io[c];
+    {
+        low[(std::size_t) c] = subsonic[(std::size_t) c].process (io[c]).lp;
+        history[(std::size_t) c][(std::size_t) historyPos] = history[(std::size_t) c][(std::size_t) (historyPos + kTaps)] = io[c] - low[(std::size_t) c];
+    }
     if (++hopCounter >= hop)
     {
         hopCounter = 0;
@@ -467,7 +494,7 @@ void EnvelopeFilter::run (double* io, int numChannels, double beta, double engin
                 y2 += h[k + 2] * x[k + 2];
                 y3 += h[k + 3] * x[k + 3];
             }
-            io[c] = (y0 + y1) + (y2 + y3);
+            io[c] = low[(std::size_t) c] + (y0 + y1) + (y2 + y3);
         }
     }
 }

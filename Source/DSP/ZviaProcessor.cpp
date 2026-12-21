@@ -295,7 +295,8 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         for (int c = 0; c < C; ++c)
         {
             in[c] = sanitise ((double) io[c][n]) * gIn;
-            const double dc = dcLp2[(std::size_t) c].process (dcLp1[(std::size_t) c].process (in[c]).lp).lp;
+            // The Live engine is a delay line, which passes DC by itself; the others window the signal.
+            const double dc = useLive ? 0.0 : dcLp2[(std::size_t) c].process (dcLp1[(std::size_t) c].process (in[c]).lp).lp;
             auto& ring = dcDelay[(std::size_t) c];
             ring[(std::size_t) dcPos] = dc;
             dcOut[c] = ring[(std::size_t) dcRead]; // DC estimate of the sample now leaving the latency
@@ -415,7 +416,9 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples) 
         for (int c = 0; c < C; ++c)
         {
             const double dry = dryAc[c] + dcOut[c];
-            const double tuned = dry + wet * (wetOut[c] * levelGain + dcOut[c] - dry);
+            // The level match leaves DC and the subsonic part of the Live path alone.
+            const double low = useLive && config.liveFormants.enabled ? (1.0 - levelGain) * envFilter.subsonicPart (c) : 0.0;
+            const double tuned = dry + wet * (wetOut[c] * levelGain + low + dcOut[c] - dry);
             dryMono += dry;
             tunedMono += tuned;
             dryOut[c] = dry;

@@ -92,6 +92,9 @@ public:
         harmonic, which bends the pitch by a few cents; the engine bends it back. 1 at rest. */
     [[nodiscard]] double pitchTrim() const noexcept { return trimRatio; }
 
+    /** The part of the current output below 20 Hz, which passed unfiltered. */
+    [[nodiscard]] double subsonicPart (int channel) const noexcept { return low[(std::size_t) channel]; }
+
 private:
     void updateTrim (double outputHz, bool wanted) noexcept;
     void run (double* io, int numChannels, double beta, double engineBeta, bool voiced, double f0Hz, bool wanted) noexcept;
@@ -142,6 +145,8 @@ private:
     bool toIdentity = false;    // the current design fades to it
     int hopCounter = 0;
     std::array<std::array<double, 2 * kTaps>, kMaxChannels> history {}; // newest first, written twice
+    std::array<Svf, kMaxChannels> subsonic; // below 20 Hz: passes unfiltered
+    std::array<double, kMaxChannels> low {};
     int historyPos = 0;
 
     double envContrast = 0.0;
