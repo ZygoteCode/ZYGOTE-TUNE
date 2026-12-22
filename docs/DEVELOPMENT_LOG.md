@@ -161,3 +161,47 @@ davvero stonato. Ogni punto è stato prima riprodotto con una misura.
   attacchi legati lenti arrivavano prima (Standard, p90 8 → 2–5 ms), ma i cambi di nota sbagliati sul vibrato crescevano da 0.23 a 0.31–0.45
   al secondo: proprio il difetto segnalato. Resta il prezzo: su vocadito in Standard il 4.1 % delle note arriva alla sua altezza più di 50 ms
   dopo l'inizio della parte ferma, contro il 2.5 % della 0.4.1, mentre il tempo sulla nota giusta sale da 0.974 a 0.985.
+
+## 2026-12-22 — 0.6.0: ogni prezzo della 0.5.0 ripagato o spiegato
+
+- **Misurare prima di correggere.** Lo "scarto di trasposizione" del Live con i formanti (0.8–0.9 → 1.3–1.6 cent nella 0.5.0)
+  era in buona parte del misuratore: un tracker d'altezza legge altezze diverse quando cambia l'inviluppo. Prova: un EQ fisso
+  di ±12 dB sull'uscita di un ricampionatore puro, che non può spostare l'altezza, porta lo scarto da 0.76 a 1.23 cent. Nuovo
+  misuratore a rapporti di armoniche (`run_transposition_meter.py`), che lo stesso EQ non sposta: il Live con i formanti paga
+  0.2 cent contro i formanti che seguono l'altezza, lo Standard (PSOLA) 0.35–0.4. Su note ferme sintetiche l'errore è zero.
+  Provati senza frutto: hop di 128 campioni, lisciatura di 30–120 ms (formanti meno precisi), filtro tenuto fermo finché
+  l'inviluppo non cambia, compensazione della fase più forte o tolta (senza, l'hard tune Live passa da 0.80 a 0.91 cent).
+- **Coda dopo un silenzio** (35 ms a −41…−66 dBFS): il pareggio di livello di ogni progetto agiva anche sotto 60 Hz e la
+  separazione a 20 Hz lasciava passare la fondamentale a −40 dB. Provati: separazione a 5 Hz (−70 dBFS per 30 ms a −500 cent),
+  pareggio lento con separazione a 2 Hz sull'uscita (coda a −83 dBFS per centinaia di ms). Tenuto: tutto nel filtro, neutro sotto
+  60 Hz, continua con guadagno esattamente 1 (la somma dei tappi corretta con una Hann larga) e nessun pareggio di livello in
+  Live: silenzio 6 ms dopo il ritardo del motore, continua esatta.
+- **CPU del filtro Live**: il conto dei cicli (QueryThreadCycleTime) diceva ~128 mila cicli per progetto e ~940 per campione.
+  FFT reali, tappi in float con AVX2, exp vettoriali: circa −60 %. Progettare ogni 512 campioni costava formanti (scartato).
+  La ricerca ristretta nell'analisi breve del Live costava precisione nell'hard tune (0.80 → 0.83 cent): tenuta solo
+  l'accelerazione AVX2, che non cambia i risultati. La 0.5.0 dichiarava "quasi il doppio" con l'hard tune: era misurato con
+  la macchina carica; a macchina libera era +1.3 %.
+- **Legati lenti**: cambio di nota a metà prezzo quando la voce ha lasciato la nota tenuta e riposa altrove senza vibrato.
+  La prima versione ("più di 45 cent dalla nota") faceva ondeggiare una nota tenuta a metà fra due semitoni: il test vecchio
+  l'ha trovato. Una versione più stretta (entro 35 cent da un'altra nota) toglieva tutto il guadagno: su vocadito la nota
+  nuova arriva spesso a 35–50 cent. "Ha lasciato la nota" = era entro 25 cent da essa nei 300 ms prima. Le misure finali
+  sull'audio hanno poi mostrato che in Standard e High la regola seguiva anche chi scivola di 50 cent dentro una nota
+  (centri 1.35 → 1.58 cent; con "lasciata in meno di 150 ms" ancora 1.40): tenuta solo nel Live, dove non toglie niente.
+  Anche la media della correzione sul periodo nel PSOLA è stata tolta (hard tune meno esatto). Standard, High e Ultra
+  danno così l'uscita della 0.5.0 bit per bit.
+- **Live, vibrato tenuto**: i salti brevi misurati sull'uscita crescono un poco (0.41 → 0.48 al secondo su un gruppo di
+  registrazioni, uguali o +0.05 su altri due). Causa: la compensazione di fase del filtro (senza: 0.31, ma l'hard tune passa
+  da 0.80 a 0.89 cent e il vibrato spento lascia più cambi sbagliati). Tenuta com'è.
+- **Vibrato 100 %** in media 3 cent più piccolo: ogni modo di tenerne di più costa precisione sulle note (filtro a tacca alla
+  velocità del vibrato: +1.7 cent di vibrato, p90 dei centri +0.1–0.7 cent; centro lento: vibrato intero ma centri 8 volte
+  meno precisi). Non cambiato.
+- **Rescue Auto**: ogni parte di Rescue scalata da quanto il cantante si è dimostrato stonato. Chi è intonato torna sopra il
+  96 %, ma all'inizio Rescue deve capire chi ha davanti e chi è sempre calante perde un punto: per questo è un interruttore,
+  spento di default.
+- **Sessioni vecchie**: il motore 0.4.1 è identico bit per bit al renderer della 0.4.1 su ogni caso provato, Contrast
+  compreso (il filtro della 0.4.1 è conservato come `LegacyEnvelopeFilter`: quello nuovo differiva di −38 dB).
+- **Host e pluginval.** pluginval 1.0.4 al livello 10 (senza i test d'interfaccia, per non aprire finestre): SUCCESS, 21 gruppi
+  di test compreso il validatore VST3. Un host VST3 di ricerca (`zygote_tune_host`) fa passare file WAV nei plug-in come una
+  DAW: il nostro VST3 dà uscite identiche bit per bit con blocchi da 32, 333, 512 e 4096 campioni. Lo stesso host ha permesso
+  un confronto interno con tre correttori commerciali installati su questa macchina (i numeri non sono pubblicati); un plug-in
+  si bloccava nella chiusura (anche `_Exit` esegue la chiusura delle DLL su Windows): l'host ora termina con `TerminateProcess`.

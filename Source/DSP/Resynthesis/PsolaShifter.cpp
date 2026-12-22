@@ -242,23 +242,11 @@ bool PsolaShifter::synthesise (const ShiftTrack& shift, long long outputTime) no
     };
     const double left = idx > oldest ? gap (mark (idx - 1), m) : m.period;
     const double right = gap (m, mark (idx + 1));
-    // The correction belongs to the period it is applied to, the one from this mark to the next: its mean over that
-    // period. Read at the output time of the grain it was up to half a period away (several cents inside a vibrato);
-    // read at one point of the period, every wiggle of the frame-rate plan went into the grain chain.
-    ShiftTrack::Values tr {};
-    if (legacy)
-    {
-        tr = shift.at (s);
-    }
-    else
-    {
-        for (int q = 0; q < 4; ++q)
-        {
-            const auto v = shift.at (m.pos + (q + 0.5) * 0.25 * right);
-            for (std::size_t f = 0; f < tr.size(); ++f)
-                tr[f] += 0.25 * v[f];
-        }
-    }
+    // The correction belongs to the period it is applied to, the one from this mark to the next: read there, not at the
+    // output time of the grain (up to half a period away: several cents inside a vibrato). (The mean over the period
+    // took a little noise out of the grain chain but made hard tuning less exact: not kept.) Sessions of 0.4.1 read at
+    // the output time.
+    const auto tr = shift.at (legacy ? s : m.pos + 0.5 * right);
     const bool voiced = m.voiced;
     const double r = voiced ? centsToRatio (std::clamp (tr[0], -2400.0, 2400.0)) : 1.0;
     const double beta = voiced ? std::clamp (tr[1], 0.5, 2.0) : 1.0;

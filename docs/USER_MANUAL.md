@@ -73,6 +73,11 @@ quanto sbagli, e legge ogni sillaba attraverso queste abitudini e la tonalità d
    (scheda RESCUE) le cancella quando entra un'altra voce.
 
 - **Syllable Hold**: una sillaba, una nota, per quanto la voce vaghi. **Learn**: quanto contano le abitudini imparate.
+- **AUTO** (Rescue Auto, dalla 0.6.0): Rescue aspetta finché il cantante si dimostra intonato (entro una ventina di cent,
+  intervalli giusti) e interviene appena non lo è. Serve quando non sai ancora chi canta: chi è intonato resta sulle sue
+  note quasi come senza Rescue, chi stona riceve Rescue quasi per intero.
+- **Il cantante, a parole**: anche con Rescue spento la scheda dice quanto chi canta è calante o crescente, quanto stringe
+  gli intervalli e quanto sbaglia una nota in media. È una misura utile per chi studia canto.
 - **FOLLOW GUIDE**: quando la voce da sola non basta. Canta o suona la melodia una volta su un'altra traccia (una voce, un
   piano, un synth, una nota per volta) e mandala all'ingresso *Guide* (side-chain) del plugin: chi canta segue quella melodia,
   nella propria ottava. La guida non si sente. In FL Studio: instrada la traccia guida verso quella della voce come
@@ -80,6 +85,12 @@ quanto sbagli, e legge ogni sillaba attraverso queste abitudini e la tonalità d
 
 Che cosa aspettarsi (91 melodie vere stonate apposta, quota di tempo sulla nota intesa, Standard): sempre calante 72 % → 86 %; scarso
 51 % → 59 %; disperato 32 % → 38 %. Con la guida 96–97 % per tutti. Chi è intonato non ne ha bisogno: con Rescue acceso scende dal 97 al 94 %.
+
+## Sessioni salvate con la 0.4 o prima
+Una sessione salvata con una versione precedente alla 0.5.0 si riapre **suonando come allora** (il motore della 0.4.1,
+identico campione per campione) e un avviso sopra il grafico lo dice. **USE THE NEW CORE** la passa al nucleo di questa
+versione: note decise, vibrato spento che resta spento, formanti al loro posto anche in Live. Suonerà diversa; per tornare
+indietro ricarica la sessione senza salvarla. La scelta resta salvata nella sessione.
 
 ## OUT OF CONTROL
 Il motore indomito delle versioni fino alla 0.4: i bersagli si muovono dentro i vibrati larghi, le sbavature passano, Vibrato
@@ -189,4 +200,5 @@ di ricerca e bicordi (terze, seste) vengono lasciati intatti.
   grave dell'intervallo); usa Standard o superiore per le funzioni che richiedono lookahead.
 - Immagine stereo: in qualità Live un ritardo tra i canali scala con lo shift (ricampionamento); nei motori
   Standard il ritardo e la differenza di livello sono conservati (corretto in 0.2.0).
-- Nessun test d'ascolto, nessun test in DAW automatizzato, niente ARA2 e build macOS.
+- Nessun test d'ascolto (il VST3 passa pluginval al livello 10 e dà la stessa uscita con ogni dimensione di blocco in un
+  host VST3), niente ARA2 e build macOS.

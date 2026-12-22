@@ -29,7 +29,8 @@ difetti trovati corretti; 199 preset.
 
 ## Prossimi passi (ordine proposto)
 
-1. Test d'ascolto ABX/MUSHRA e test in DAW (Reaper, Cubase, Ableton, FL Studio) con pluginval.
+1. Test d'ascolto ABX/MUSHRA. ~~pluginval~~ (0.6.0, livello 10, senza i test d'interfaccia) e ~~test in un host VST3~~ (0.6.0,
+   uscita identica con ogni dimensione di blocco); restano le prove a mano nelle DAW (Reaper, Cubase, Ableton, FL Studio).
 2. ~~Immagine stereo con ritardo tra i canali~~ (fatto in 0.2.0, PSOLA; il Live scala ancora l'ITD).
 3. ~~Quarte e quinte come bicordi~~ (0.3.0); ~~multi-F0 per accordi densi e cori~~ (0.4.0); migliorare i cori
    stonati su accordi.
@@ -41,5 +42,9 @@ difetti trovati corretti; 199 preset.
 8. ~~Live: correzione dell'audio in uscita e formanti al loro posto~~ (0.5.0). Idea aperta: la stessa finestra corta,
    centrata, anche in Standard/High/Ultra, dove oggi il Live segue meglio i movimenti veloci.
 9. ~~Note seguite come note, vibrato davvero spento, Rescue per chi è molto stonato, vista semplice~~ (0.5.0, segnalazioni di un
-   produttore). Da fare con persone vere: prove d'ascolto di Rescue con cantanti stonati e confronto con i correttori commerciali.
-10. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).
+   produttore). ~~Confronto con i correttori commerciali~~ (0.6.0, interno, non pubblicato). Da fare con persone vere: prove
+   d'ascolto di Rescue con cantanti stonati.
+10. Aperto dal confronto (0.6.0): un cantante calante che sale di un tono con una scivolata resta sulla nota vecchia finché la
+    voce non passa la metà strada (8 % dei frame a due semitoni dalla nota intesa, 5 % con Rescue; altri correttori 3–4 %).
+    Una regola sulle scivolate nette accorciava l'attesa ma faceva tornare i cambi sbagliati sul vibrato: da studiare.
+11. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).

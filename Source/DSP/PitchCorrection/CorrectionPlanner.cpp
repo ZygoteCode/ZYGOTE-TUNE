@@ -399,12 +399,14 @@ void CorrectionPlanner::track() noexcept
         if (settings.rescue)
             cost *= 1.0 + 3.0 * clamp01 (settings.rescueHold) * rescueNeed();
         cost *= (melisma ? 0.6 : 1.0) * (early + (1.0 - early) * smoothstep (ageMs, 40.0, 100.0));
-        // A voice that has left the note it held and come to rest elsewhere, with no vibrato in sight, has changed note:
-        // half the evidence will do. At rest means within 12 cents for 30 ms, which a vibrato never is (its peaks stay
-        // that long only within ~35 cents); left means more than 45 cents away now and within 25 cents of the held note
-        // in the 300 ms before (a voice that rests half-way between two notes, or wanders there, has left nothing). A
-        // slow legato step otherwise waited for the voice to go a long way.
-        if (const int heldNote = tracker.noteAt (0); heldNote >= 0 && seen.hint < 0.3 && k - trackedRunStart >= settleFrames)
+        // Live (no lookahead): a voice that has left the note it held and come to rest elsewhere, with no vibrato in
+        // sight, has changed note: half the evidence will do. At rest means within 12 cents for 30 ms, which a vibrato
+        // never is (its peaks stay that long only within ~35 cents); left means more than 45 cents away now and within
+        // 25 cents of the held note in the 300 ms before (a voice that rests half-way between two notes, or wanders
+        // there, has left nothing). With lookahead the path already sees where the voice goes, and there this rule also
+        // followed singers who drift 50 cents off within a note, instead of bringing them back.
+        if (const int heldNote = tracker.noteAt (0);
+            lookahead == 0 && heldNote >= 0 && seen.hint < 0.3 && k - trackedRunStart >= settleFrames)
         {
             double lo = 1.0e9, hi = -1.0e9;
             for (long long j = k - settleFrames + 1; j <= k; ++j)
@@ -560,8 +562,18 @@ int CorrectionPlanner::meantNote (long long i) noexcept
     stretchSum += w * (s.in.cents - offset);
     stretchFrames += w;
     const double age = (double) (i - stretchStart) * hop;
-    if (! settings.rescue) // only learning the singer (for the read-out): no note to decide
+    if (! settings.rescue)
+    {
+        // Only learning the singer (for the read-out): the notes and the key it learns against, no note to decide.
+        MelodyDecoder::Settings d;
+        d.amount = clamp01 (settings.rescueAmount);
+        d.tonal = settings.scaleMask != 0xFFF && settings.midiMode != MidiMode::Scale;
+        d.learn = clamp01 (settings.rescueLearn);
+        decoder.setSettings (d);
+        decoder.setContext (allowedNotes(), ((settings.keyRoot % 12) + 12) % 12,
+                            ((settings.scaleMask >> 3) & 1u) != 0 && ((settings.scaleMask >> 4) & 1u) == 0, chordMask());
         return s.noteNumber;
+    }
 
     // A guide: the octave the singer sings it in, from the distance of the two voices over some seconds.
     NoteTracker::NoteSet guided;
