@@ -560,6 +560,8 @@ int CorrectionPlanner::meantNote (long long i) noexcept
     stretchSum += w * (s.in.cents - offset);
     stretchFrames += w;
     const double age = (double) (i - stretchStart) * hop;
+    if (! settings.rescue) // only learning the singer (for the read-out): no note to decide
+        return s.noteNumber;
 
     // A guide: the octave the singer sings it in, from the distance of the two voices over some seconds.
     NoteTracker::NoteSet guided;
