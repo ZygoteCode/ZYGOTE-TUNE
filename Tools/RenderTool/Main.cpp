@@ -274,6 +274,8 @@ int main (int argc, char** argv)
         else if (k == "--min") config.minHz = std::atof (v.c_str());
         else if (k == "--max") config.maxHz = std::atof (v.c_str());
         else if (k == "--frames") framesPath = v;
+        else if (k == "--lowlatency") // 1: Low Latency (Live: 0.5 ms splices, output stage without lookahead)
+            config.lowestLatency = v != "0";
         else if (k == "--legacy") // 1: the engine of 0.4.1, as for a session saved before 0.5.0
             config.legacy041 = v != "0";
         else if (k == "--live-formants") // research: off, or hop,smoothMs,dipDb,fromCents,fullCents,trim
@@ -316,6 +318,8 @@ int main (int argc, char** argv)
             while (std::getline (ss, tok, ','))
                 held.set ((std::size_t) std::clamp (std::atoi (tok.c_str()), 0, 127));
         }
+        else if (k == "--set" && v.rfind ("lowLatency=", 0) == 0) // configuration, as the plug-in's Low Latency switch
+            config.lowestLatency = std::atof (v.substr (11).c_str()) != 0.0;
         else if (k == "--set")
         {
             const auto eq = v.find ('=');
@@ -352,7 +356,7 @@ int main (int argc, char** argv)
     if (! framesPath.empty())
     {
         frames.open (framesPath);
-        frames << "time_s,voiced,input_cents,centre_cents,target_cents,output_cents,shift_cents,formant_ratio,wet,confidence,phase,vibrato,vibrato_rate,vibrato_depth\n";
+        frames << "time_s,voiced,input_cents,centre_cents,target_cents,output_cents,shift_cents,formant_ratio,wet,confidence,phase,vibrato,vibrato_rate,vibrato_depth,engine_weight\n";
     }
     CorrectionFrame f;
     for (int pos = 0; pos < n + latency; pos += 512)
@@ -365,7 +369,7 @@ int main (int argc, char** argv)
                 frames << (double) f.time / in.sampleRate << ',' << (f.voiced ? 1 : 0) << ',' << f.inputCents << ',' << f.centreCents << ','
                        << f.targetCents << ',' << f.outputCents << ',' << f.shiftCents << ',' << f.formantRatio << ',' << f.wet << ','
                        << f.confidence << ',' << (int) f.phase << ',' << (f.vibrato ? 1 : 0) << ',' << f.vibratoRateHz << ','
-                       << f.vibratoDepthCents << '\n';
+                       << f.vibratoDepthCents << ',' << f.engineWeight << '\n';
     }
     zygote::tools::AudioData out;
     out.sampleRate = in.sampleRate;

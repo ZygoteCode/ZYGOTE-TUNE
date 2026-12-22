@@ -23,7 +23,8 @@ class LiveShifter
 public:
     static constexpr int kMaxChannels = 2;
 
-    void prepare (double sampleRate, int numChannels, double minHz, double maxHz);
+    /** shortSplices: 0.5 ms crossfades instead of 1 ms, and a minimum delay 0.5 ms shorter (Low Latency). */
+    void prepare (double sampleRate, int numChannels, double minHz, double maxHz, bool shortSplices = false);
     void reset() noexcept;
 
     /** Pushes one input frame and writes one output frame. periodSamples is the current analysis

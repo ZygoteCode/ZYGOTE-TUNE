@@ -124,7 +124,7 @@ private:
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
     Page correctionPage, vibratoPage, rescuePage, naturalPage, formantPage, midiPage, outputPage, voicePage;
     std::vector<std::unique_ptr<ui::Knob>> correctionKnobs, vibratoKnobs, rescueKnobs, naturalKnobs, formantKnobs, midiKnobs, outputKnobs;
-    std::unique_ptr<ui::Toggle> velocityToggle, freezeToggle, limiterToggle, rescueToggle, guideToggle, autoToggle, vibratoPageSwitch;
+    std::unique_ptr<ui::Toggle> velocityToggle, freezeToggle, limiterToggle, lowLatencyToggle, midiOutToggle, rescueToggle, guideToggle, autoToggle, vibratoPageSwitch;
     juce::TextButton forgetSinger { "FORGET SINGER" };
     juce::Label rescueStatus;
     ui::FormantView formantView;

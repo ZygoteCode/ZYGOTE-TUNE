@@ -6,6 +6,15 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **LOW LATENCY** (Live only, off by default): about 1 ms less, 3.5 -> 2.4 ms at 48 kHz with the Wide voice range. Splices
+  fade in 0.5 ms instead of 1 ms and the output stage has no lookahead: the safety limiter becomes an instantaneous soft
+  clip that starts 1 dB under the ceiling and never exceeds it (inter-sample peaks are not checked). On the test recordings
+  pitch, vibrato, voicing and level are those of normal Live.
+- **MIDI OUT** (off by default): the melody as MIDI notes on channel 1 - the note the voice is tuned to, with the velocity of
+  its attack, at the sample where it is heard. Incoming MIDI no longer passes through.
+- 86 parameters (Low Latency, MIDI Out).
+
 ### Changed
 - **Pitch analysis 40 % cheaper** (every quality): the correlation and spectrum transforms are real FFTs, and the spectral
   magnitude skips `hypot`. Same decisions frame by frame (305 000 frames of VocalSet and 159 000 of speech: no voicing and no

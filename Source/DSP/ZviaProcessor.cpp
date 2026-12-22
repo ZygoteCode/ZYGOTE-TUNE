@@ -142,7 +142,9 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
             spectral.prepare (fs, channels, config.minHz, config.maxHz, aligned);
         }
     }
-    live.prepare (fs, channels, config.minHz, config.maxHz);
+    const bool lowest = useLive && config.lowestLatency && ! config.legacy041;
+    live.prepare (fs, channels, config.minHz, config.maxHz, lowest);
+    outputDelay = lowest ? 0 : kOutputDelay;
     psola.setLegacy (config.legacy041);
     live.setLegacy (config.legacy041);
     hnm.setLegacy (config.legacy041);
@@ -252,6 +254,9 @@ void ZviaProcessor::reset() noexcept
     mixNow = params.mix;
     bypassMix = params.bypass ? 1.0 : 0.0;
     sampleIndex = 0;
+    melodyNote = -1;
+    melodyGap = 0;
+    melodyHead = melodyCount = 0;
     timeline.reset();
     sumIn = sumOut = 0.0;
     levelCount = 0;
@@ -407,6 +412,34 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             planner.setGuide (guideFrame.cents, guideFrame.confidence, guideFrame.voiced && guideFrame.f0Hz > 0.0);
             if (planner.push (frame, planned, edit))
             {
+                if (params.melodyOut)
+                {
+                    // The note the voice is tuned to, heard at the output sample of this frame. A note ends when another
+                    // begins or after three voiceless frames (7.5 ms).
+                    const long long at = (long long) planned.time + latency + outputDelay;
+                    const int note = planned.voiced && planned.wet > 0.5 ? (int) std::lround (planned.targetCents / 100.0) : -1;
+                    if (note >= 0 && note <= 127)
+                    {
+                        melodyGap = 0;
+                        if (note != melodyNote)
+                        {
+                            if (melodyNote >= 0)
+                                pushMelody (at, melodyNote, 0, false);
+                            pushMelody (at, note, std::clamp ((int) std::lround (1.0 + 126.0 * smoothstep (frame.levelDb, -60.0, -6.0)), 1, 127), true);
+                            melodyNote = note;
+                        }
+                    }
+                    else if (melodyNote >= 0 && ++melodyGap >= 3)
+                    {
+                        pushMelody (at, melodyNote, 0, false);
+                        melodyNote = -1;
+                    }
+                }
+                else if (melodyNote >= 0)
+                {
+                    pushMelody ((long long) planned.time + latency + outputDelay, melodyNote, 0, false);
+                    melodyNote = -1;
+                }
                 shiftTrack.push ((double) planned.time, { planned.shiftCents, planned.formantRatio, planned.wet });
                 engineTrack.push ((double) planned.time, { config.engine == ResynthesisEngine::Auto ? planned.engineWeight
                                                            : config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
@@ -501,69 +534,95 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
         // the required gain; a kLimiterLookahead minimum hold followed by a box mean of the same
         // length gives a smooth attack ramp that reaches the requirement exactly at the peak; 50 ms
         // release. Bit-transparent while no true peak exceeds the ceiling.
-        const int w = outPos;
-        outPos = (outPos + 1) & (kOutRing - 1);
-        bool loud = false;
-        for (int c = 0; c < C; ++c)
+        if (outputDelay == 0)
         {
-            processedRing[(std::size_t) c][(std::size_t) w] = yOut[c];
-            bypassRing[(std::size_t) c][(std::size_t) w] = dryOut[c] / std::max (gIn, 1.0e-9);
-            loud = loud || std::abs (yOut[c]) >= coldLevel;
-        }
-        hotSamples = loud ? kTruePeakTaps : std::max (hotSamples - 1, 0);
-        const int j = (w - kTruePeakTaps / 2) & (kOutRing - 1);
-        if (params.limiter && hotSamples > 0)
-        {
+            // Low Latency (Live): no lookahead. The safety limiter is an instantaneous soft clip that leaves every sample
+            // below its knee (1 dB under the ceiling) as it is and never exceeds the ceiling; inter-sample peaks are not
+            // checked.
+            const double knee = ceiling * 0.8912509381337456, room = ceiling - knee;
+            double worst = 1.0;
             for (int c = 0; c < C; ++c)
             {
-                const auto& ring = processedRing[(std::size_t) c];
-                peak = std::max (peak, std::abs (ring[(std::size_t) j]));
-                for (int p = 0; p < 3; ++p)
+                double y = yOut[c];
+                if (params.limiter && std::abs (y) > knee)
                 {
-                    double v = 0.0;
-                    for (int k = 0; k < kTruePeakTaps; ++k)
-                        v += truePeakPhase[(std::size_t) p][(std::size_t) k] * ring[(std::size_t) ((w - (kTruePeakTaps - 1) + k) & (kOutRing - 1))];
-                    peak = std::max (peak, std::abs (v));
+                    const double a = std::abs (y), clipped = knee + room * std::tanh ((a - knee) / room);
+                    worst = std::min (worst, clipped / a);
+                    y = std::copysign (clipped, y);
                 }
+                if (bypassMix > 0.0)
+                    y += bypassMix * (dryOut[c] / std::max (gIn, 1.0e-9) - y);
+                io[c][n] = (float) y;
+                sumOut += y * y;
             }
-            gainRequired[(std::size_t) j] = peak > ceiling ? ceiling / peak : 1.0;
+            limiterMinGain = std::min (limiterMinGain, worst);
         }
         else
         {
-            gainRequired[(std::size_t) j] = 1.0; // limiter off, or no sample of the window near the ceiling
-        }
-        ++outCounter;
-        if (gainRequired[(std::size_t) j] < 1.0)
-            lastLimitedAt = outCounter;
-        double attack = 1.0;
-        if (outCounter - lastLimitedAt >= 2 * kLimiterLookahead)
-        {
-            gainHeld[(std::size_t) j] = 1.0; // every gain in both windows is 1: hold 1, mean 1
-        }
-        else
-        {
-            double held = 1.0;
-            for (int i = 0; i < kLimiterLookahead; ++i)
-                held = std::min (held, gainRequired[(std::size_t) ((j - i) & (kOutRing - 1))]);
-            gainHeld[(std::size_t) j] = held;
-            double sumHeld = 0.0;
-            for (int i = 0; i < kLimiterLookahead; ++i)
-                sumHeld += gainHeld[(std::size_t) ((j - i) & (kOutRing - 1))];
-            attack = sumHeld / kLimiterLookahead;
-        }
-        limiterGain = attack <= limiterGain ? attack : limiterGain + (1.0 - aLimiterRelease) * (attack - limiterGain);
-        if (limiterGain > 1.0 - 1.0e-12)
-            limiterGain = 1.0;
-        limiterMinGain = std::min (limiterMinGain, limiterGain);
-        const int o = (w - kOutputDelay) & (kOutRing - 1);
-        for (int c = 0; c < C; ++c)
-        {
-            const double proc = processedRing[(std::size_t) c][(std::size_t) o];
-            double y = limiterGain < 1.0 ? proc * limiterGain : proc;
-            if (bypassMix > 0.0)
-                y += bypassMix * (bypassRing[(std::size_t) c][(std::size_t) o] - y);
-            io[c][n] = (float) y;
-            sumOut += y * y;
+            const int w = outPos;
+            outPos = (outPos + 1) & (kOutRing - 1);
+            bool loud = false;
+            for (int c = 0; c < C; ++c)
+            {
+                processedRing[(std::size_t) c][(std::size_t) w] = yOut[c];
+                bypassRing[(std::size_t) c][(std::size_t) w] = dryOut[c] / std::max (gIn, 1.0e-9);
+                loud = loud || std::abs (yOut[c]) >= coldLevel;
+            }
+            hotSamples = loud ? kTruePeakTaps : std::max (hotSamples - 1, 0);
+            const int j = (w - kTruePeakTaps / 2) & (kOutRing - 1);
+            if (params.limiter && hotSamples > 0)
+            {
+                for (int c = 0; c < C; ++c)
+                {
+                    const auto& ring = processedRing[(std::size_t) c];
+                    peak = std::max (peak, std::abs (ring[(std::size_t) j]));
+                    for (int p = 0; p < 3; ++p)
+                    {
+                        double v = 0.0;
+                        for (int k = 0; k < kTruePeakTaps; ++k)
+                            v += truePeakPhase[(std::size_t) p][(std::size_t) k] * ring[(std::size_t) ((w - (kTruePeakTaps - 1) + k) & (kOutRing - 1))];
+                        peak = std::max (peak, std::abs (v));
+                    }
+                }
+                gainRequired[(std::size_t) j] = peak > ceiling ? ceiling / peak : 1.0;
+            }
+            else
+            {
+                gainRequired[(std::size_t) j] = 1.0; // limiter off, or no sample of the window near the ceiling
+            }
+            ++outCounter;
+            if (gainRequired[(std::size_t) j] < 1.0)
+                lastLimitedAt = outCounter;
+            double attack = 1.0;
+            if (outCounter - lastLimitedAt >= 2 * kLimiterLookahead)
+            {
+                gainHeld[(std::size_t) j] = 1.0; // every gain in both windows is 1: hold 1, mean 1
+            }
+            else
+            {
+                double held = 1.0;
+                for (int i = 0; i < kLimiterLookahead; ++i)
+                    held = std::min (held, gainRequired[(std::size_t) ((j - i) & (kOutRing - 1))]);
+                gainHeld[(std::size_t) j] = held;
+                double sumHeld = 0.0;
+                for (int i = 0; i < kLimiterLookahead; ++i)
+                    sumHeld += gainHeld[(std::size_t) ((j - i) & (kOutRing - 1))];
+                attack = sumHeld / kLimiterLookahead;
+            }
+            limiterGain = attack <= limiterGain ? attack : limiterGain + (1.0 - aLimiterRelease) * (attack - limiterGain);
+            if (limiterGain > 1.0 - 1.0e-12)
+                limiterGain = 1.0;
+            limiterMinGain = std::min (limiterMinGain, limiterGain);
+            const int o = (w - kOutputDelay) & (kOutRing - 1);
+            for (int c = 0; c < C; ++c)
+            {
+                const double proc = processedRing[(std::size_t) c][(std::size_t) o];
+                double y = limiterGain < 1.0 ? proc * limiterGain : proc;
+                if (bypassMix > 0.0)
+                    y += bypassMix * (bypassRing[(std::size_t) c][(std::size_t) o] - y);
+                io[c][n] = (float) y;
+                sumOut += y * y;
+            }
         }
         {
             const auto& f0 = f0Track.at ((double) (sampleIndex - latency));
@@ -581,7 +640,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             statusCounter = 0;
             ZviaStatus s;
             s.key = planner.getKeyEstimate();
-            s.latencySamples = latency + kOutputDelay;
+            s.latencySamples = latency + outputDelay;
             s.inputLevelDb = powerToDb (sumIn / std::max (1, levelCount * C));
             s.outputLevelDb = powerToDb (sumOut / std::max (1, levelCount * C));
             s.limiterDb = 20.0 * std::log10 (std::max (limiterMinGain, 1.0e-6));
@@ -592,6 +651,29 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             levelCount = 0;
         }
     }
+}
+
+void ZviaProcessor::pushMelody (long long sample, int note, int velocity, bool on) noexcept
+{
+    if (melodyCount >= (int) melodyQueue.size()) // a stalled reader: drop the oldest
+    {
+        melodyHead = (melodyHead + 1) % (int) melodyQueue.size();
+        --melodyCount;
+    }
+    melodyQueue[(std::size_t) ((melodyHead + melodyCount) % (int) melodyQueue.size())] = { sample, note, velocity, on };
+    ++melodyCount;
+}
+
+int ZviaProcessor::popMelodyEvents (long long endSample, MelodyEvent* out, int capacity) noexcept
+{
+    int n = 0;
+    while (n < capacity && melodyCount > 0 && melodyQueue[(std::size_t) melodyHead].sample < endSample)
+    {
+        out[n++] = melodyQueue[(std::size_t) melodyHead];
+        melodyHead = (melodyHead + 1) % (int) melodyQueue.size();
+        --melodyCount;
+    }
+    return n;
 }
 
 } // namespace zygote::tune

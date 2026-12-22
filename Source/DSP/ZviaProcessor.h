@@ -60,6 +60,16 @@ struct ZviaParameters
     bool formantFreeze = false;    // hold the spectral envelope
     bool limiter = true;           // output safety limiter (stereo-linked, no added latency)
     double limiterCeilingDb = -0.3;
+    bool melodyOut = false;        // MIDI output of the notes the voice is tuned to (0.7.0)
+};
+
+/** A note of the melody being tuned, for the plug-in's MIDI output. sample: output sample index at which it is heard. */
+struct MelodyEvent
+{
+    long long sample = 0;
+    int note = 0;
+    int velocity = 0; // 1..127 for a note-on
+    bool on = false;
 };
 
 /** Layout-dependent configuration (changes require prepare(), off the audio thread). */
@@ -73,6 +83,7 @@ struct ZviaConfiguration
     LiveTracking live;           // its constants (research)
     LiveFormants liveFormants;   // Live: formant position, contrast and freeze (its constants: research)
     bool legacy041 = false;      // a session saved before 0.5.0: the engine of 0.4.1 (note logic, analysis, PSOLA, Live)
+    bool lowestLatency = false;  // Live: 0.5 ms splices and an output stage without lookahead (instantaneous soft clip)
 };
 
 /** Snapshot for the user interface, published by the audio thread through a triple buffer. */
@@ -111,7 +122,7 @@ public:
 
     /** Latency reported to the host: the engine latency plus the fixed output stage (true-peak
         lookahead), identical whatever the limiter setting. */
-    [[nodiscard]] int getLatencySamples() const noexcept { return latency + kOutputDelay; }
+    [[nodiscard]] int getLatencySamples() const noexcept { return latency + outputDelay; }
 
     /** Output stage: 4x-oversampled true-peak detection (16 taps per phase) and a lookahead
         limiter with a kLimiterLookahead-sample attack ramp; delays every path by kOutputDelay. */
@@ -123,6 +134,9 @@ public:
 
     /** GUI side (one consumer thread). */
     bool popFrame (CorrectionFrame& f) noexcept { return frames->pop (f); }
+    /** Melody events heard before output sample `endSample`, oldest first (melodyOut). Returns how many were written. */
+    int popMelodyEvents (long long endSample, MelodyEvent* out, int capacity) noexcept;
+    [[nodiscard]] long long getSampleIndex() const noexcept { return sampleIndex; }
 
     /** Pitch Editing Studio. The edit plans are published by the message thread and owned by the
         caller (set once, before processing starts). setTimeline() gives the host transport for
@@ -150,6 +164,7 @@ public:
 private:
     double fs = 48000.0;
     int channels = 2, latency = 0;
+    int outputDelay = kOutputDelay; // 0 with lowestLatency in Live: no lookahead in the output stage
     ZviaConfiguration config;
     ZviaParameters params;
     bool prepared = false;
@@ -200,6 +215,12 @@ private:
     double gIn = 1.0, gOut = 1.0, mixNow = 1.0, bypassMix = 0.0;
     double gInTarget = 1.0, gOutTarget = 1.0, aGain = 0.0, bypassStep = 0.0;
     long long sampleIndex = 0;
+    // MIDI output of the melody: the note being held (-1: none), voiceless frames since it was last heard, and a queue of
+    // events waiting for the output sample at which they are heard.
+    int melodyNote = -1, melodyGap = 0;
+    std::array<MelodyEvent, 256> melodyQueue {};
+    int melodyHead = 0, melodyCount = 0;
+    void pushMelody (long long sample, int note, int velocity, bool on) noexcept;
     double sumIn = 0.0, sumOut = 0.0;
     int statusCounter = 0, statusInterval = 4800, levelCount = 0;
     bool resetKeyRequested = false;

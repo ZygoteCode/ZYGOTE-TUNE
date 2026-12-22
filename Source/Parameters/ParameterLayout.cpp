@@ -202,6 +202,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (std::make_unique<F> (pid (id::rescueLearn), "Rescue Learn", R (0.0f, 100.0f, 0.1f), 100.0f, percent()));
     layout.add (std::make_unique<B> (pid (id::rescueGuide), "Rescue Guide", false));
     layout.add (std::make_unique<B> (pid (id::rescueAuto), "Rescue Auto", false));
+    layout.add (std::make_unique<B> (pid (id::lowLatency), "Low Latency", false));
+    layout.add (std::make_unique<B> (pid (id::midiOut), "MIDI Out", false));
     return layout;
 }
 
@@ -302,7 +304,8 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
       limiterOn (get (s, id::limiter)), limiterCeiling (get (s, id::limiterCeiling)),
       vibratoOn (get (s, id::vibratoOn)), outOfControl (get (s, id::outOfControl)), rescue (get (s, id::rescue)),
       rescueAmount (get (s, id::rescueAmount)), rescueHold (get (s, id::rescueHold)), rescueLearn (get (s, id::rescueLearn)),
-      rescueGuide (get (s, id::rescueGuide)), rescueAuto (get (s, id::rescueAuto))
+      rescueGuide (get (s, id::rescueGuide)), rescueAuto (get (s, id::rescueAuto)),
+      lowLatency (get (s, id::lowLatency)), midiOut (get (s, id::midiOut))
 {
     for (int n = 0; n < 12; ++n)
         notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
@@ -313,6 +316,7 @@ tune::ZviaConfiguration ParameterReader::configuration() const noexcept
     tune::ZviaConfiguration c;
     c.quality = (tune::QualityMode) juce::jlimit (0, 3, juce::roundToInt (quality->load()));
     c.engine = (tune::ResynthesisEngine) juce::jlimit (0, 3, juce::roundToInt (engineChoice->load()));
+    c.lowestLatency = lowLatency->load() > 0.5f;
     const auto& v = kVoiceProfiles[(std::size_t) juce::jlimit (0, (int) kVoiceProfiles.size() - 1, juce::roundToInt (voice->load()))];
     c.minHz = v.minHz;
     c.maxHz = v.maxHz;
@@ -407,6 +411,7 @@ tune::ZviaParameters ParameterReader::read (double bpm) const noexcept
     p.formantFreeze = formantFreeze->load() > 0.5f;
     p.limiter = limiterOn->load() > 0.5f;
     p.limiterCeilingDb = limiterCeiling->load();
+    p.melodyOut = midiOut->load() > 0.5f;
     return p;
 }
 

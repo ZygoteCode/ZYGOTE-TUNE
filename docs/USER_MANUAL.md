@@ -151,11 +151,21 @@ ridimensionabile (interfaccia vettoriale scalata), spiegazione di ogni controllo
   **true peak** (picchi tra i campioni stimati con sovracampionamento 4×) con lookahead: attacco a rampa morbida,
   rilascio 50 ms, guadagno comune ai canali. Costa 31 campioni di latenza fissa (0.65 ms a 48 kHz), sempre inclusi
   nella latenza riportata all'host. Sotto il ceiling l'uscita è identica bit per bit. Riduzione nel pannello analisi.
+- **LOW LATENCY** (gruppo ENGINE, spento di default; solo Live): circa 1 ms di latenza in meno, da 3.5 a 2.4 ms a 48 kHz con
+  l'intervallo Wide. Le giunzioni del motore Live si dissolvono in 0.5 ms invece di 1 ms e lo stadio d'uscita non ha
+  lookahead: il limitatore diventa un soft clip istantaneo che parte 1 dB sotto il ceiling e non lo supera mai (i picchi
+  tra i campioni non sono controllati). Sulle registrazioni di prova intonazione, vibrato, voicing e livello sono quelli del
+  Live normale. Cambiarlo riavvia il motore e comunica la nuova latenza all'host. Le sessioni salvate prima della 0.5.0
+  (motore 0.4.1) non lo usano.
 
 ## MIDI e accordi (scheda MIDI & CHORDS)
 - *Chord Mode*: Off, MIDI (le note tenute sono l'accordo, con MIDI Mode Off), Manual (radice e tipo scelti). *Chord Gravity*:
   quanto le note dell'accordo attirano le altezze intermedie. Canale MIDI (Omni = tutti). VELOCITY: la velocity scala la
   forza nelle modalità Target. Clic destro su un tasto della tastiera: nota bersaglio virtuale.
+- **MIDI OUT** (spento di default): il plug-in manda la melodia come note MIDI sul canale 1, cioè la nota su cui intona la
+  voce, con la velocity del suo attacco, al campione in cui si sente (latenza compresa). Registra l'uscita MIDI del plug-in
+  su una traccia per avere la melodia in note. Una nota finisce quando ne comincia un'altra o dopo 7.5 ms senza voce. Il
+  MIDI in ingresso (note bersaglio, accordi) non passa mai in uscita.
 
 ## Voce: calibrazione (scheda VOICE RANGE)
 Premi CALIBRATE e canta ~8 secondi nella tua estensione abituale: range (5–95 %), altezza tipica, intonazione

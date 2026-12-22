@@ -49,6 +49,8 @@ namespace id
     inline constexpr const char* formantFreeze = "formantFreeze";
     inline constexpr const char* limiter = "limiter";
     inline constexpr const char* limiterCeiling = "limiterCeiling";
+    inline constexpr const char* lowLatency = "lowLatency";
+    inline constexpr const char* midiOut = "midiOut";
     inline constexpr const char* midiMode = "midiMode";
     inline constexpr const char* inputGain = "inputGain";
     inline constexpr const char* outputGain = "outputGain";
@@ -159,7 +161,7 @@ private:
         *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
         *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
         *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice, *formantContrast, *formantFreeze, *limiterOn, *limiterCeiling,
-        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide, *rescueAuto;
+        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide, *rescueAuto, *lowLatency, *midiOut;
     std::array<std::atomic<float>*, 12> notes {};
 };
 

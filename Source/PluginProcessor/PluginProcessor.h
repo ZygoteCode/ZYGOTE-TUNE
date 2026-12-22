@@ -34,7 +34,7 @@ public:
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "ZYGOTE TUNE"; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; } // MIDI Out: the notes the voice is tuned to
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
     juce::AudioProcessorParameter* getBypassParameter() const override;

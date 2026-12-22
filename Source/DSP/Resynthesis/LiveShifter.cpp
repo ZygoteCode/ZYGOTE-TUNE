@@ -6,12 +6,12 @@
 
 namespace zygote::tune
 {
-void LiveShifter::prepare (double sampleRate, int numChannels, double minHz, double maxHz)
+void LiveShifter::prepare (double sampleRate, int numChannels, double minHz, double maxHz, bool shortSplices)
 {
     fs = sampleRate > 0.0 ? sampleRate : 48000.0;
     channels = std::clamp (numChannels, 1, kMaxChannels);
     maxPeriod = fs / std::clamp (minHz, 20.0, 2000.0);
-    fadeLength = std::max (8, (int) std::lround (0.001 * fs));
+    fadeLength = std::max (8, (int) std::lround ((shortSplices ? 0.0005 : 0.001) * fs));
     dMin = fadeLength + 4.0;
     const double typicalHz = std::sqrt (std::clamp (minHz, 20.0, 2000.0) * std::clamp (maxHz, minHz, 4000.0));
     periodDefault = fs / typicalHz;

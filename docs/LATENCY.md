@@ -14,13 +14,19 @@ motore fuori dall'audio thread e comunicano la nuova latenza.
 | Margine grano PSOLA (1.1 periodi di f_min) | — | sì | sì | sì |
 | Motore di risintesi | Live (variabile, salti al periodo) | PSOLA | PSOLA | PSOLA |
 | Retune negativa massima | 0 ms | −20 ms | −100 ms | −200 ms |
-| Stadio d'uscita (lookahead true-peak, v0.4.0) | 31 campioni | 31 campioni | 31 campioni | 31 campioni |
+| Stadio d'uscita (lookahead true-peak, v0.4.0) | 31 campioni (0 con LOW LATENCY) | 31 campioni | 31 campioni | 31 campioni |
 
 In Live il motore applica subito l'ultima analisi disponibile: la **prima** correzione di un attacco arriva
 con il ritardo d'analisi (≈ un periodo della nota più grave dell'intervallo), che è il compromesso
 di ogni correttore a bassa latenza. Dalla 0.5.0, una volta presa la nota, l'altezza è misurata su un solo periodo
 dei campioni più recenti e prevista fino all'istante che la testina sta leggendo: su una nota in movimento la
 correzione non è più in ritardo di 15–20 ms (MATHEMATICAL_MODEL 10.3). La latenza dichiarata non cambia.
+
+**LOW LATENCY** (dopo la 0.6.0, solo Live): `L = d_min + T_tip/2` con `d_min` = dissolvenza + 4 campioni; la dissolvenza delle
+giunzioni passa da 1 a 0.5 ms (`d_min` 52 → 28 campioni a 48 kHz) e lo stadio d'uscita non ha lookahead (31 → 0): 55
+campioni in meno a 48 kHz. Intervallo Wide: 3.5 → **2.4 ms** a 48 kHz (44.1 kHz: 158 → 105 campioni, 3.58 → 2.38 ms). Il
+ritardo vero oscilla fra `d_min` e `d_min + T` (giunzioni al periodo): `L` ne è la media per la voce tipica dell'intervallo,
+così secco e corretto restano allineati.
 
 ## Valori misurati (48 kHz, da `Research/Reports/CORRECTION_BENCHMARK.md`)
 

@@ -101,7 +101,7 @@ void ZygoteTuneProcessor::timerCallback()
     auto c = reader.configuration();
     c.legacy041 = legacyCore.load (std::memory_order_relaxed);
     if (c.quality != activeConfig.quality || c.minHz != activeConfig.minHz || c.maxHz != activeConfig.maxHz || c.engine != activeConfig.engine
-        || c.legacy041 != activeConfig.legacy041)
+        || c.legacy041 != activeConfig.legacy041 || c.lowestLatency != activeConfig.lowestLatency)
         reconfigure (c);
 }
 
@@ -183,8 +183,21 @@ void ZygoteTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     zvia.setHeldNotes (targets);
     zvia.setHeldVelocity (targets.any() ? maxVelocity : 1.0);
     zvia.setParameters (reader.read (bpm));
+    const long long blockStart = zvia.getSampleIndex();
     zvia.process (buffer.getArrayOfWritePointers(), numCh, buffer.getNumSamples(),
                   guideChannels > 0 ? buffer.getArrayOfReadPointers() + mainIn : nullptr, guideChannels);
+
+    // MIDI Out: the melody as notes, at the sample where it is heard. The MIDI that came in has been read above and does
+    // not pass through.
+    midi.clear();
+    tune::MelodyEvent events[64];
+    for (int n; (n = zvia.popMelodyEvents (blockStart + buffer.getNumSamples(), events, 64)) > 0;)
+        for (int i = 0; i < n; ++i)
+        {
+            const auto& e = events[i];
+            const int at = (int) juce::jlimit<long long> (0, buffer.getNumSamples() - 1, e.sample - blockStart);
+            midi.addEvent (e.on ? juce::MidiMessage::noteOn (1, e.note, (juce::uint8) e.velocity) : juce::MidiMessage::noteOff (1, e.note), at);
+        }
 }
 
 std::bitset<128> ZygoteTuneProcessor::getHeldNotes() const noexcept

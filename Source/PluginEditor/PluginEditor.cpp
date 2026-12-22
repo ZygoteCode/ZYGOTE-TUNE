@@ -207,6 +207,8 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     addKnob (midiKnobs, midiPage, pid::midiChannel, "MIDI Ch.", col::textSecondary, "MIDI channel for target notes (Omni = all)");
     velocityToggle = std::make_unique<ui::Toggle> (s, pid::midiVelocity, "VELOCITY", "Held-note velocity scales the correction strength in the MIDI target modes");
     midiPage.addAndMakeVisible (*velocityToggle);
+    midiOutToggle = std::make_unique<ui::Toggle> (s, pid::midiOut, "MIDI OUT", "Sends the melody as MIDI notes on channel 1: the note the voice is tuned to, with the velocity of its attack, at the sample where it is heard. Record the plug-in's MIDI output on a track to get the melody as notes.");
+    midiPage.addAndMakeVisible (*midiOutToggle);
     chordMode = &addCombo (pid::chordMode, "Chord context: MIDI = held notes are the chord (when MIDI Mode is Off), Manual = the chord below", &midiPage);
     chordRoot = &addCombo (pid::chordRoot, "Root of the manual chord", &midiPage);
     chordType = &addCombo (pid::chordType, "Type of the manual chord", &midiPage);
@@ -222,6 +224,8 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     addKnob (outputKnobs, outputPage, pid::limiterCeiling, "Ceiling", col::warning, "Ceiling of the safety limiter: no output sample exceeds it while LIMITER is on");
     limiterToggle = std::make_unique<ui::Toggle> (s, pid::limiter, "LIMITER", "Safety limiter on the output: stereo-linked, true peak, 50 ms release, no added latency. Inactive (bit-transparent) while the output stays below the ceiling; the analysis panel shows the gain reduction.");
     outputPage.addAndMakeVisible (*limiterToggle);
+    lowLatencyToggle = std::make_unique<ui::Toggle> (s, pid::lowLatency, "LOW LATENCY", "Live only: about 1 ms less latency (0.5 ms splices, no lookahead in the output stage). The safety limiter becomes an instantaneous soft clip that starts 1 dB under the ceiling; inter-sample peaks are not checked. Switching it restarts the engine and reports the new latency to the host.");
+    outputPage.addAndMakeVisible (*lowLatencyToggle);
     engineBox = &addCombo (pid::engine, "Resynthesis engine. Auto: the voice engine (PSOLA) on clean singing and the phase-locked spectral engine on breathy, noisy or polyphonic passages. HNM moves only the harmonics (breath and consonants stay; ~10 ms more latency). Live always uses the low-latency engine.", &outputPage);
 
     // VOICE
@@ -483,6 +487,7 @@ void ZygoteTuneEditor::layoutPages()
     midiMode->setBounds (8, box, 140, 24);
     row (midiKnobs, 0, 1, 156, 100);
     velocityToggle->setBounds (268, box, 120, 24);
+    midiOutToggle->setBounds (268, box + 34, 120, 24);
     chordMode->setBounds (412, box, 110, 24);
     chordRoot->setBounds (532, box, 72, 24);
     chordType->setBounds (614, box, 130, 24);
@@ -494,6 +499,7 @@ void ZygoteTuneEditor::layoutPages()
     row (outputKnobs, 6, 1, 632, 100);
     limiterToggle->setBounds (740, box, 110, 24);
     engineBox->setBounds (876, box, 190, 24);
+    lowLatencyToggle->setBounds (876, box + 34, 150, 24);
     outputPage.groups = { { "PITCH", { 0, 0, 304, h } }, { "LEVEL", { 314, 0, 304, h } }, { "SAFETY", { 628, 0, 230, h } }, { "ENGINE", { 872, 0, 270, h } } };
     // Voice
     voice->setBounds (8, box, 180, 24);
