@@ -58,6 +58,12 @@ Con `a = x[0, W)` e `b = x[0, W+τ_max)` (campioni più vecchi per primi):
 
   con `Ā` media di `A` in 80 Hz–5 kHz. Un candidato un'ottava sopra il vero F0 paga i termini
   negativi sulle armoniche dispari; uno un'ottava sotto perde i termini positivi dispari.
+- **Calcolo** (dopo la 0.6.0). A 48 kHz l'analisi gira a 24 kHz con un hop di 60 campioni: 400 frame al secondo, ciascuno
+  con le FFT di `a`, `b` e del loro prodotto (1024 punti) e dello spettro (2048 punti), il 78 % del costo dell'analizzatore.
+  Sono tutte sequenze reali: ora sono FFT reali (`RealFft`, una FFT complessa di N/2 punti), e `A = |X|^½` si calcola come
+  `(Re² + Im²)^¼` senza `hypot`. L'analizzatore costa il 40 % in meno (6.6–6.8 → 4.1 % di un core) con le stesse decisioni:
+  su 305 mila frame di VocalSet e 159 mila di parlato (PTDB-TUG) nessun voicing e nessuna frequenza cambiati oltre 0.01
+  cent; sull'audio di 20 brani vocadito la differenza massima è di 1.2·10⁻⁷ (l'arrotondamento in virgola mobile).
 
 ### 2.3 Candidati
 

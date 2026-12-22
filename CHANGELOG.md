@@ -4,6 +4,13 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- **Pitch analysis 40 % cheaper** (every quality): the correlation and spectrum transforms are real FFTs, and the spectral
+  magnitude skips `hypot`. Same decisions frame by frame (305 000 frames of VocalSet and 159 000 of speech: no voicing and no
+  frequency changed by more than 0.01 cent); the audio differs only by floating-point rounding (at most 1.2·10⁻⁷).
+
 ## [0.6.0] - 2026-12-22
 
 Every price that 0.5.0 paid for its improvements, measured again and paid back where the measurement says it can be;

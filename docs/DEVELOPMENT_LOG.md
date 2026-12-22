@@ -212,3 +212,18 @@ davvero stonato. Ogni punto è stato prima riprodotto con una misura.
   DAW: il nostro VST3 dà uscite identiche bit per bit con blocchi da 32, 333, 512 e 4096 campioni. Lo stesso host ha permesso
   un confronto interno con tre correttori commerciali installati su questa macchina (i numeri non sono pubblicati); un plug-in
   si bloccava nella chiusura (anche `_Exit` esegue la chiusura delle DLL su Windows): l'host ora termina con `TerminateProcess`.
+
+## 2026-12-22 — dopo la 0.6.0: dove gli altri correttori fanno meglio
+
+Il confronto interno (stesso host, stesse registrazioni, stesso misuratore; risultati non pubblicati) dice tre cose.
+- **Intonazione, velocità, hard tune**: ZYGOTE TUNE è davanti.
+- **Cantante calante** (registrazione spostata di 70 cent, tonalità impostata): più tempo sulla nota intesa, ma più frame a
+  due semitoni. Analisi: gli errori grossi sono quasi tutti −200 cent e cadono dove la voce è fra −80 e −120 cent dalla
+  nota intesa (molti cantanti di vocadito sono già calanti di sé): a metà strada fra due note della scala a un tono di
+  distanza, dove la nota intesa non si può sapere senza imparare il cantante. Con Rescue calano con il tempo (8.4 % nei
+  primi 3 s, 3.4 % dopo 10 s). Misurare la distanza della voce fino alla nota permessa più vicina (non in semitoni) nel
+  prezzo del cambio di nota toglie poco (Rescue: 5.2 → 4.4 %, nota intesa 0.620 → 0.629): da riprendere con il resto di
+  Rescue (imparare più in fretta all'inizio).
+- **CPU**: il fronte più lontano. Profilo dell'analizzatore d'altezza (il 70 % del Live, metà dello Standard): FFT dello
+  spettro 49 %, FFT della correlazione 30 %, candidati, traliccio e multi-F0 21 %. Tutte FFT complesse su dati reali: ora
+  FFT reali e moduli senza `hypot`, −40 % (6.6–6.8 → 4.1 % di un core a 48 kHz) con le stesse decisioni frame per frame.

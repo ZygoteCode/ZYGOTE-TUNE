@@ -36,7 +36,9 @@ difetti trovati corretti; 199 preset.
    stonati su accordi.
 4. ~~Contrast e Freeze per PSOLA e HNM~~ (0.4.0, filtro d'inviluppo).
 5. ~~Limitatore di sicurezza~~ (0.3.0); ~~true peak~~ (0.4.0).
-6. Ottimizzazione CPU del modo Auto (FFT reale, hop adattivo).
+6. Ottimizzazione CPU. Il confronto interno (0.6.0) dice che è il fronte dove siamo più lontani dagli altri correttori. Fatto:
+   ~~filtro dei formanti del Live~~ (0.6.0, −60 % di cicli), ~~FFT reali nell'analizzatore~~ (dopo la 0.6.0, −40 %, stesse
+   decisioni). Da fare: FFT più veloce (radice 4 / SIMD), costo del PSOLA e del vocoder in parallelo nel modo Auto, multi-F0.
 7. ~~Recall del parlato e correzione degli errori d'ottava~~ (0.4.1); ~~errori d'ottava in giù~~ (0.5.0, −63 % sul
    canto); restano gli attacchi un'ottava sotto e i raddoppi puliti delle voci acute.
 8. ~~Live: correzione dell'audio in uscita e formanti al loro posto~~ (0.5.0). Idea aperta: la stessa finestra corta,

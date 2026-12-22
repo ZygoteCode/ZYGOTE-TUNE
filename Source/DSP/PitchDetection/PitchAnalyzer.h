@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/Core/Fft.h"
+#include "DSP/Core/RealFft.h"
 #include "DSP/PitchDetection/PolyphonyAnalyzer.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/Svf.h"
@@ -185,8 +186,9 @@ private:
     long long decimatedCount = 0, inputCount = 0;
     int hopCounter = 0;
 
-    Fft corrFft, specFft;
-    std::vector<std::complex<double>> bufA, bufB, bufS;
+    RealFft corrFft, specFft; // every sequence analysed is real: real FFTs, about a quarter of the work
+    std::vector<double> realA, realB, realS, corr;
+    std::vector<std::complex<double>> specA, specB, specS;
     std::vector<double> frameBuf, prefix, cmndf, nccf, magnitude, hann;
     double magnitudeMean = 0.0;
     double voicedPeakDb = -200.0; // peak level of clearly periodic frames, 4 dB/s decay

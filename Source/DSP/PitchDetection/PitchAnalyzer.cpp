@@ -62,9 +62,13 @@ void PitchAnalyzer::prepare (double sampleRate, const PitchAnalyzerSettings& s)
 
     corrFft.prepare (Fft::nextPowerOfTwo (corrLen));
     specFft.prepare (2 * Fft::nextPowerOfTwo (specLen));
-    bufA.assign ((std::size_t) corrFft.size(), {});
-    bufB.assign ((std::size_t) corrFft.size(), {});
-    bufS.assign ((std::size_t) specFft.size(), {});
+    realA.assign ((std::size_t) corrFft.size(), 0.0);
+    realB.assign ((std::size_t) corrFft.size(), 0.0);
+    corr.assign ((std::size_t) corrFft.size(), 0.0);
+    specA.assign ((std::size_t) corrFft.size() / 2 + 1, {});
+    specB.assign ((std::size_t) corrFft.size() / 2 + 1, {});
+    realS.assign ((std::size_t) specFft.size(), 0.0);
+    specS.assign ((std::size_t) specFft.size() / 2 + 1, {});
     frameBuf.assign ((std::size_t) corrLen, 0.0);
     prefix.assign ((std::size_t) corrLen + 1, 0.0);
     cmndf.assign ((std::size_t) tauMax + 2, 1.0);
@@ -359,14 +363,14 @@ void PitchAnalyzer::analyse() noexcept
     const int n = corrFft.size();
     for (int j = 0; j < n; ++j)
     {
-        bufA[(std::size_t) j] = j < window ? frameBuf[(std::size_t) j] : 0.0;
-        bufB[(std::size_t) j] = j < corrLen ? frameBuf[(std::size_t) j] : 0.0;
+        realA[(std::size_t) j] = j < window ? frameBuf[(std::size_t) j] : 0.0;
+        realB[(std::size_t) j] = j < corrLen ? frameBuf[(std::size_t) j] : 0.0;
     }
-    corrFft.forward (bufA.data());
-    corrFft.forward (bufB.data());
-    for (int j = 0; j < n; ++j)
-        bufA[(std::size_t) j] = std::conj (bufA[(std::size_t) j]) * bufB[(std::size_t) j];
-    corrFft.inverse (bufA.data());
+    corrFft.forward (realA.data(), specA.data());
+    corrFft.forward (realB.data(), specB.data());
+    for (int k = 0; k <= n / 2; ++k)
+        specA[(std::size_t) k] = std::conj (specA[(std::size_t) k]) * specB[(std::size_t) k];
+    corrFft.inverse (specA.data(), corr.data());
 
     // 3. difference function, CMNDF (E1) and NCCF (E2)
     const double ea = prefix[(std::size_t) window];
@@ -375,7 +379,7 @@ void PitchAnalyzer::analyse() noexcept
     nccf[0] = 1.0;
     for (int tau = 1; tau <= tauMax; ++tau)
     {
-        const double r = bufA[(std::size_t) tau].real();
+        const double r = corr[(std::size_t) tau];
         const double eb = prefix[(std::size_t) (tau + window)] - prefix[(std::size_t) tau];
         const double d = std::max (0.0, ea + eb - 2.0 * r);
         running += d;
@@ -388,14 +392,14 @@ void PitchAnalyzer::analyse() noexcept
     // 4. compressed magnitude spectrum of the newest specLen samples (E3)
     const int ns = specFft.size();
     for (int j = 0; j < ns; ++j)
-        bufS[(std::size_t) j] = j < specLen ? ring[(std::size_t) ((ringWrite - specLen + j) & ringMask)] * hann[(std::size_t) j] : 0.0;
-    specFft.forward (bufS.data());
+        realS[(std::size_t) j] = j < specLen ? ring[(std::size_t) ((ringWrite - specLen + j) & ringMask)] * hann[(std::size_t) j] : 0.0;
+    specFft.forward (realS.data(), specS.data());
     const int loBin = std::max (1, (int) std::lround (80.0 * ns / analysisRate));
     const int hiBin = std::min (ns / 2, (int) std::lround (std::min (5000.0, 0.45 * analysisRate) * ns / analysisRate));
     double magSum = 0.0;
     for (int k = 0; k <= ns / 2; ++k)
     {
-        magnitude[(std::size_t) k] = std::sqrt (std::abs (bufS[(std::size_t) k]));
+        magnitude[(std::size_t) k] = std::sqrt (std::sqrt (std::norm (specS[(std::size_t) k]))); // |X|^(1/2), without hypot
         if (k >= loBin && k <= hiBin)
             magSum += magnitude[(std::size_t) k];
     }
