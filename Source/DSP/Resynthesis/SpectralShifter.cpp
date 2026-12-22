@@ -75,6 +75,7 @@ void SpectralShifter::prepare (double sampleRate, int numChannels, double minHz,
     monoRing.assign ((std::size_t) ringSize, 0.0);
 
     fftHalf.prepare (half);
+    fftHalf.setFast (! legacy);
     twiddle.resize ((std::size_t) half + 1);
     for (int k = 0; k <= half; ++k)
         twiddle[(std::size_t) k] = std::polar (1.0, -kTwoPi * k / n);

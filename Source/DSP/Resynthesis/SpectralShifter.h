@@ -91,6 +91,12 @@ public:
 
     void prepare (double sampleRate, int numChannels, double minHz, double maxHz, int latencySamples);
     void reset() noexcept;
+    /** Sessions saved before 0.5.0: the transforms of 0.4.1 (identical output); otherwise the fast FFT path. */
+    void setLegacy (bool on) noexcept
+    {
+        legacy = on;
+        fftHalf.setFast (! on);
+    }
 
     /** Pushes input sample n (all channels plus the mono analysis value) and writes output sample
         n - latency. f0 gives the analysis F0 at input times; shift the planned transformation. */
@@ -160,6 +166,7 @@ private:
 
     // transforms and spectra
     Fft fftHalf;
+    bool legacy = false;
     std::vector<Complex> twiddle, work;
     std::vector<double> window, synthesisWindow, frame, evenScratch;
     std::array<std::vector<Complex>, kMaxChannels> spectrum, output;

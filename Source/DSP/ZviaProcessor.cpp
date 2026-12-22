@@ -145,6 +145,8 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     live.prepare (fs, channels, config.minHz, config.maxHz);
     psola.setLegacy (config.legacy041);
     live.setLegacy (config.legacy041);
+    hnm.setLegacy (config.legacy041);
+    spectral.setLegacy (config.legacy041);
     if (config.legacy041)
     {
         params.correction.outOfControl = true;

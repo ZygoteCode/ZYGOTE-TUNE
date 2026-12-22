@@ -45,6 +45,7 @@ public:
     };
 
     void prepare (double analysisRate, double minHz, double maxHz);
+    void setFast (bool on) noexcept { fft.setFast (on); } // off: the transforms of 0.4.1 (sessions saved before 0.5.0)
     void reset() noexcept;
     void push (double x) noexcept;
     /** periodicity: of the analysis frame (1 - CMNDF); aperiodic frames (breath, noise) give no

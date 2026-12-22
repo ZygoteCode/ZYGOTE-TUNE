@@ -115,7 +115,10 @@ void HnmShifter::prepare (double sampleRate, int numChannels, double minHz, doub
     nwMax = std::max (nwMax, 64);
     ncep = Fft::nextPowerOfTwo (std::max (256, (int) std::ceil (fsi / 50.0)));
     for (int o = 6; o <= fftOrder (std::max (nwMax, ncep)); ++o)
+    {
         ffts[(std::size_t) o].prepare (1 << o);
+        ffts[(std::size_t) o].setFast (! legacy);
+    }
 
     // Rate-conversion filters: Kaiser windowed sinc, cut-off fs_i / 2, length 2 D M + 1.
     const int m = rateTapsFor (dec, kRateTaps);

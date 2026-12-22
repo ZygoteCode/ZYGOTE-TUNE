@@ -55,6 +55,7 @@ void PitchAnalyzer::prepare (double sampleRate, const PitchAnalyzerSettings& s)
     lag = settings.lookaheadFrames;
 
     poly.prepare (analysisRate, settings.minHz, settings.maxHz);
+    poly.setFast (! settings.legacyTransforms);
     const int ringSize = Fft::nextPowerOfTwo (std::max (corrLen, specLen) + 16);
     ring.assign ((std::size_t) ringSize, 0.0);
     ringMask = ringSize - 1;

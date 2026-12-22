@@ -118,6 +118,13 @@ public:
 
     void prepare (double sampleRate, int numChannels, double minHz, double maxHz, int latencySamples);
     void reset() noexcept;
+    /** Sessions saved before 0.5.0: the transforms of 0.4.1 (identical output); otherwise the fast FFT path. */
+    void setLegacy (bool on) noexcept
+    {
+        legacy = on;
+        for (auto& f : ffts)
+            f.setFast (! on);
+    }
 
     /** Pushes input sample n (all channels plus the mono analysis value) and writes output sample
         n - latency. f0 gives the analysis F0 at input times; shift the planned transformation. */
@@ -215,6 +222,7 @@ private:
 
     // work buffers (sized in prepare)
     std::array<Fft, 16> ffts;
+    bool legacy = false;
     std::vector<std::complex<double>> work, cep;
     std::vector<double> warped, warped2, hann, hannD, segment, phiGrid0, phiGrid1, logGrid0, logGrid1;
     std::vector<double> exRe, exIm, powK, noiseK;
