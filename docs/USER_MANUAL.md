@@ -121,6 +121,16 @@ MIDI OUT) continua a ragionare in note: cambia solo l'altezza su cui la nota vie
 l'accordatura naturale in Do mette il Mi 13.7 cent sotto il temperato, in Mi lo lascia dov'è. I file Scala con un numero
 di note diverso da dodici, o con gradi a più di 60 cent dal loro semitono, vengono rifiutati con il motivo.
 
+## Armonie (scheda HARMONY)
+Due voci in più, che cantano un intervallo dalla nota già corretta: **Harmony 1** e **Harmony 2** scelgono l'intervallo
+(unisono per un raddoppio, terza, quarta, quinta, sesta, ottava, sopra o sotto), **Level** e **Pan** il livello e la
+posizione (tracce stereo), **Humanize** una piccola stonatura fissa e una deriva lenta di qualche cent, perché suonino
+cantate e non copiate. Gli intervalli contano i gradi della tonalità: con la tonalità giusta una terza sopra è maggiore o
+minore come vuole la scala (Mi → Sol in Do maggiore); senza tonalità è una terza maggiore. Seguono la melodia corretta,
+vibrato ed espressione compresi, e l'accordatura scelta. In Standard, High e Ultra usano il motore della voce (PSOLA), che
+tiene i formanti; in Live il motore a bassa latenza con i formanti rimessi al loro posto. Suonano solo dove la voce
+principale canta (non sulle consonanti). Spente, non costano nulla.
+
 ## MIDI
 **MIDI Mode**: Target (nota tenuta più vicina, qualsiasi ottava), Target (Octave) (nota tenuta
 esatta), Scale (le note tenute definiscono la scala). Invia la traccia MIDI al plugin dal tuo host.

@@ -395,6 +395,22 @@ Latenza ≈ `d_min + P_tip/2` (2.1–4.7 ms a 48 kHz secondo l'intervallo vocale
 con il pitch: li rimette a posto il filtro d'inviluppo della sezione 8.4 (v0.5.0). L'altezza da correggere è quella
 dell'audio che la testina sta per leggere (sezione 10.3, v0.5.0).
 
+### 7.6 Armonie (dopo la 0.6.0) — `Resynthesis/HarmonyVoices`
+Fino a due voci in più cantano un intervallo dalla nota corretta. L'intervallo è contato in **gradi della tonalità**:
+da una nota `n` (sulla griglia dei semitoni del pianificatore) si sale o si scende di `s` note della scala (una nota fuori
+scala parte da dov'è), quindi una terza sopra Mi in Do maggiore è Sol (3 semitoni) e sopra Do è Mi (4); senza tonalità
+(cromatico), e per ottave e unisono, valgono semitoni fissi (3ª 4, 4ª 5, 5ª 7, 6ª 9, ottava 12). Con un'accordatura
+(4.1b) l'intervallo reale è `W⁻¹(g + 100 Δ) − W⁻¹(g)`, dal target accordato della voce principale a quello dell'armonia.
+Lo shift della voce `v` è quello reale della voce principale più l'intervallo, più un'umanità `h`: una stonatura fissa
+(`+4 h` e `−5 h` cent) e una deriva lenta (rumore filtrato a ~0.5 Hz, ±`6 h` cent). Ogni voce ha il suo motore: in
+Standard, High e Ultra un PSOLA con la stessa latenza del principale (i grani tengono l'inviluppo: niente "voce da
+cartone animato" sulle terze sopra); in Live il motore a ricampionamento seguito dal suo filtro dei formanti a latenza
+zero, come la voce principale (7.2, 8.4). La voce suona solo dove la principale è vocalizzata (peso `wet` del percorso
+consonanti), con livello e pan a potenza costante (`θ = (p + 1) π/4`, guadagni `√2 cos θ`, `√2 sin θ`: unità al centro);
+si somma dopo il pareggio di livello della voce principale. Una voce spenta non lavora affatto e riparte da ferma quando
+si accende; i motori (grandi) sono allocati in `prepare()`. Misurato: Mi cantato 10 cent calante, terza sopra in Do
+maggiore → la voce principale a 6399.5–6399.8 cent, l'armonia a 6699.5 (Live e Standard).
+
 ## 8. Risintesi ibrida — `ZviaProcessor.cpp`, `Resynthesis/SpectralShifter`, `Resynthesis/HnmShifter`
 
 Tre motori con lo stesso contratto (traccia F0, traccia dello shift `{Δ, β, wet}`, latenza fissa scelta in

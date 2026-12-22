@@ -2,6 +2,7 @@
 
 #include "DSP/HarmonicContext/Scales.h"
 #include "DSP/HarmonicContext/Tunings.h"
+#include "DSP/Resynthesis/HarmonyVoices.h"
 
 namespace zygote::params
 {
@@ -211,6 +212,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
             tunings.add (t.name);
         layout.add (std::make_unique<C> (pid (id::tuning), "Tuning", tunings, 0));
     }
+    {
+        juce::StringArray intervals;
+        for (const auto& iv : tune::kHarmonyIntervals)
+            intervals.add (iv.name);
+        layout.add (std::make_unique<C> (pid (id::harmony1), "Harmony 1", intervals, 0));
+        layout.add (std::make_unique<C> (pid (id::harmony2), "Harmony 2", intervals, 0));
+    }
+    layout.add (std::make_unique<F> (pid (id::harmonyLevel1), "Harmony 1 Level", R (-30.0f, 6.0f, 0.1f), -6.0f, unit ("dB", 1)));
+    layout.add (std::make_unique<F> (pid (id::harmonyLevel2), "Harmony 2 Level", R (-30.0f, 6.0f, 0.1f), -6.0f, unit ("dB", 1)));
+    layout.add (std::make_unique<F> (pid (id::harmonyPan1), "Harmony 1 Pan", R (-100.0f, 100.0f, 1.0f), -50.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::harmonyPan2), "Harmony 2 Pan", R (-100.0f, 100.0f, 1.0f), 50.0f, percent()));
+    layout.add (std::make_unique<F> (pid (id::harmonyHumanize), "Harmony Humanize", R (0.0f, 100.0f, 0.1f), 30.0f, percent()));
     return layout;
 }
 
@@ -312,7 +325,10 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
       vibratoOn (get (s, id::vibratoOn)), outOfControl (get (s, id::outOfControl)), rescue (get (s, id::rescue)),
       rescueAmount (get (s, id::rescueAmount)), rescueHold (get (s, id::rescueHold)), rescueLearn (get (s, id::rescueLearn)),
       rescueGuide (get (s, id::rescueGuide)), rescueAuto (get (s, id::rescueAuto)),
-      lowLatency (get (s, id::lowLatency)), midiOut (get (s, id::midiOut)), tuning (get (s, id::tuning))
+      lowLatency (get (s, id::lowLatency)), midiOut (get (s, id::midiOut)), tuning (get (s, id::tuning)),
+      harmony1 (get (s, id::harmony1)), harmony2 (get (s, id::harmony2)), harmonyLevel1 (get (s, id::harmonyLevel1)),
+      harmonyLevel2 (get (s, id::harmonyLevel2)), harmonyPan1 (get (s, id::harmonyPan1)), harmonyPan2 (get (s, id::harmonyPan2)),
+      harmonyHumanize (get (s, id::harmonyHumanize))
 {
     for (int n = 0; n < 12; ++n)
         notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
@@ -420,6 +436,10 @@ tune::ZviaParameters ParameterReader::read (double bpm) const noexcept
     p.limiterCeilingDb = limiterCeiling->load();
     p.melodyOut = midiOut->load() > 0.5f;
     p.tuning.cents = tune::kTunings[(std::size_t) tuningIndex()].cents;
+    const int lastInterval = (int) tune::kHarmonyIntervals.size() - 1;
+    p.harmony.voices[0] = { juce::jlimit (0, lastInterval, juce::roundToInt (harmony1->load())), std::pow (10.0, harmonyLevel1->load() / 20.0), harmonyPan1->load() * 0.01 };
+    p.harmony.voices[1] = { juce::jlimit (0, lastInterval, juce::roundToInt (harmony2->load())), std::pow (10.0, harmonyLevel2->load() / 20.0), harmonyPan2->load() * 0.01 };
+    p.harmony.humanize = harmonyHumanize->load() * 0.01;
     return p;
 }
 

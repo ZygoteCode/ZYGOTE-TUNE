@@ -122,8 +122,9 @@ private:
     ui::AnalysisPanel analysis;
     std::unique_ptr<ui::Toggle> holdToggle;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    Page correctionPage, vibratoPage, rescuePage, naturalPage, formantPage, midiPage, outputPage, voicePage;
-    std::vector<std::unique_ptr<ui::Knob>> correctionKnobs, vibratoKnobs, rescueKnobs, naturalKnobs, formantKnobs, midiKnobs, outputKnobs;
+    Page correctionPage, vibratoPage, rescuePage, naturalPage, formantPage, midiPage, harmonyPage, outputPage, voicePage;
+    std::vector<std::unique_ptr<ui::Knob>> correctionKnobs, vibratoKnobs, rescueKnobs, naturalKnobs, formantKnobs, midiKnobs, harmonyKnobs, outputKnobs;
+    juce::ComboBox *harmonyBox1 = nullptr, *harmonyBox2 = nullptr;
     std::unique_ptr<ui::Toggle> velocityToggle, freezeToggle, limiterToggle, lowLatencyToggle, midiOutToggle, rescueToggle, guideToggle, autoToggle, vibratoPageSwitch;
     juce::TextButton forgetSinger { "FORGET SINGER" };
     juce::TextButton loadScala { "LOAD .SCL" };

@@ -76,6 +76,11 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   moves every voice coherently. Reverb tails and legato overlaps of a solo voice are not taken for chords.
 - **True-peak safety limiter.** Inter-sample peaks estimated with 4x oversampling, a 24-sample
   lookahead with a smooth attack, bit-transparent below the ceiling.
+- **Harmony voices.** Up to two voices that sing a third, fourth, fifth, sixth or octave from the corrected note, counted in
+  the degrees of the key and in the chosen tuning, each through its own formant-preserving engine, with level, pan and a
+  touch of humanity. Off, they cost nothing.
+- **MIDI out and Low Latency.** The melody as MIDI notes, where they are heard; and a Live mode about 1 ms faster
+  (2.4 ms at 48 kHz).
 - **Tunings.** Just intonation, Pythagorean, historical temperaments, maqam quarter tones and any twelve-note Scala file,
   relative to the key: the note logic keeps working on semitones and the corrected note lands where the tuning says.
 - **Musical context.** 26 documented scales plus custom note sets, FIND KEY that sets key and scale once it is sure

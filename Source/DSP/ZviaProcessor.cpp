@@ -160,6 +160,7 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     else
         envFilter.prepare (fs, channels, latency);
     legacyEnvFilter.prepare (fs, channels, latency);
+    harmony.prepare (fs, channels, config.minHz, config.maxHz, latency, useLive, lowest, config.liveFormants);
     analysisHp.setParameters (30.0, 0.7071, fs);
     for (int c = 0; c < PsolaShifter::kMaxChannels; ++c)
     {
@@ -274,8 +275,13 @@ void ZviaProcessor::setParameters (const ZviaParameters& p) noexcept
     gInTarget = dbToAmplitude (std::clamp (p.inputGainDb, -48.0, 48.0));
     gOutTarget = dbToAmplitude (std::clamp (p.outputGainDb, -48.0, 48.0));
     planner.setSettings (params.correction);
-    warp.set (config.legacy041 ? TuningTable {} : params.tuning, params.correction.keyRoot,
-              1200.0 * std::log2 (std::clamp (params.correction.referenceHz, 380.0, 500.0) / 440.0));
+    gridOffset = 1200.0 * std::log2 (std::clamp (params.correction.referenceHz, 380.0, 500.0) / 440.0);
+    warp.set (config.legacy041 ? TuningTable {} : params.tuning, params.correction.keyRoot, gridOffset);
+    {
+        auto h = config.legacy041 ? HarmonyVoices::Settings {} : params.harmony;
+        h.formantPreserve = params.correction.formantPreserve;
+        harmony.setSettings (h);
+    }
     spectral.setEnvelopeProcessing (params.formantContrast, params.formantFreeze);
     envFilter.setProcessing (params.formantContrast, params.formantFreeze);
     legacyEnvFilter.setProcessing (params.formantContrast, params.formantFreeze);
@@ -446,6 +452,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                     pushMelody ((long long) planned.time + latency + outputDelay, melodyNote, 0, false);
                     melodyNote = -1;
                 }
+                const double gridTarget = planned.targetCents; // the lead's note on the planner's semitone grid
                 if (warp.isActive())
                 {
                     // Back to the tuning: the shift that takes the real input to the tuned output pitch.
@@ -466,6 +473,8 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 {
                     lastRealShift = planned.shiftCents;
                 }
+                harmony.plan (planned.time, planned.voiced, planned.shiftCents, gridTarget, gridOffset, planned.formantRatio, planned.wet,
+                              params.correction.keyRoot, (std::uint16_t) params.correction.scaleMask, warp);
                 shiftTrack.push ((double) planned.time, { planned.shiftCents, planned.formantRatio, planned.wet });
                 engineTrack.push ((double) planned.time, { config.engine == ResynthesisEngine::Auto ? planned.engineWeight
                                                            : config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
@@ -521,6 +530,10 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             }
             wet = clamp01 (shiftTrack.at (tOut)[2]);
         }
+        // Harmony voices: the same input through their own engines, added after the level match of the lead.
+        double harmonyOut[PsolaShifter::kMaxChannels] {};
+        if (! config.legacy041)
+            harmony.process (ac, monoAc, C, f0Track, sampleIndex, harmonyOut);
         // Output integrity: wet/dry energy match on the AC parts (voiced frames only), then the
         // delayed DC estimate goes back into both paths.
         double dryAc[PsolaShifter::kMaxChannels] {};
@@ -549,7 +562,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             const double dry = dryAc[c] + dcOut[c];
             // The level match leaves DC and the subsonic part of the Live path alone.
             const double low = useLive && config.liveFormants.enabled ? (1.0 - levelGain) * envFilter.subsonicPart (c) : 0.0;
-            const double tuned = dry + wet * (wetOut[c] * levelGain + low + dcOut[c] - dry);
+            const double tuned = dry + wet * (wetOut[c] * levelGain + low + dcOut[c] - dry) + harmonyOut[c];
             dryMono += dry;
             tunedMono += tuned;
             dryOut[c] = dry;

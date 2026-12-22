@@ -9,6 +9,7 @@
 #include "PluginProcessor/PluginProcessor.h"
 
 #include <cmath>
+#include <memory>
 
 int main (int argc, char** argv)
 {
@@ -24,7 +25,8 @@ int main (int argc, char** argv)
     const int tab = argc >= 6 ? std::atoi (argv[5]) : -1;
 
     juce::ScopedJuceInitialiser_GUI juceInit;
-    zygote::ZygoteTuneProcessor processor;
+    auto processorOwner = std::make_unique<zygote::ZygoteTuneProcessor>(); // large: never on the stack
+    auto& processor = *processorOwner;
     zygote::params::applyModeDefaults (processor.getState(), (zygote::params::Mode) mode);
     if (auto* p = processor.getState().getParameter (zygote::params::id::mode))
         p->setValueNotifyingHost (p->convertTo0to1 ((float) mode));

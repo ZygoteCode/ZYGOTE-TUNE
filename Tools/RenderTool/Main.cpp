@@ -71,6 +71,10 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     else if (key == "key") c.keyRoot = (int) v;
     else if (key == "scale") c.scaleMask = kScales[(std::size_t) std::clamp ((int) v, 0, (int) kScales.size() - 1)].mask;
     else if (key == "tuning") p.tuning.cents = kTunings[(std::size_t) std::clamp ((int) v, 0, (int) kTunings.size() - 1)].cents;
+    else if (key == "harmony1" || key == "harmony2") p.harmony.voices[key == "harmony1" ? 0u : 1u].interval = (int) v;
+    else if (key == "harmonyGain1" || key == "harmonyGain2") p.harmony.voices[key == "harmonyGain1" ? 0u : 1u].gain = std::pow (10.0, v / 20.0);
+    else if (key == "harmonyPan1" || key == "harmonyPan2") p.harmony.voices[key == "harmonyPan1" ? 0u : 1u].pan = v;
+    else if (key == "harmonyHumanize") p.harmony.humanize = v;
     else if (key == "ref") c.referenceHz = v;
     else if (key == "transpose") c.transposeCents = v;
     else if (key == "midiMode") c.midiMode = (MidiMode) (int) v;

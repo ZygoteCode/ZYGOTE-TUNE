@@ -11,6 +11,7 @@ add_library(zygote_tune_dsp STATIC
     PitchDetection/PolyphonyAnalyzer.cpp
     Resynthesis/PsolaShifter.cpp
     Resynthesis/LiveShifter.cpp
+    Resynthesis/HarmonyVoices.cpp
     Resynthesis/SpectralShifter.cpp
     Resynthesis/HnmShifter.cpp
     HarmonicContext/KeyDetector.cpp

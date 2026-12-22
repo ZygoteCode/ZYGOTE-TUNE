@@ -52,6 +52,13 @@ namespace id
     inline constexpr const char* lowLatency = "lowLatency";
     inline constexpr const char* midiOut = "midiOut";
     inline constexpr const char* tuning = "tuning";
+    inline constexpr const char* harmony1 = "harmony1";
+    inline constexpr const char* harmony2 = "harmony2";
+    inline constexpr const char* harmonyLevel1 = "harmonyLevel1";
+    inline constexpr const char* harmonyLevel2 = "harmonyLevel2";
+    inline constexpr const char* harmonyPan1 = "harmonyPan1";
+    inline constexpr const char* harmonyPan2 = "harmonyPan2";
+    inline constexpr const char* harmonyHumanize = "harmonyHumanize";
     inline constexpr const char* midiMode = "midiMode";
     inline constexpr const char* inputGain = "inputGain";
     inline constexpr const char* outputGain = "outputGain";
@@ -165,7 +172,8 @@ private:
         *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
         *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
         *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice, *formantContrast, *formantFreeze, *limiterOn, *limiterCeiling,
-        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide, *rescueAuto, *lowLatency, *midiOut, *tuning;
+        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide, *rescueAuto, *lowLatency, *midiOut, *tuning, *harmony1, *harmony2, *harmonyLevel1, *harmonyLevel2,
+        *harmonyPan1, *harmonyPan2, *harmonyHumanize;
     std::array<std::atomic<float>*, 12> notes {};
 };
 

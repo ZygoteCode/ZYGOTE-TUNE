@@ -245,6 +245,15 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     outputPage.addAndMakeVisible (*lowLatencyToggle);
     engineBox = &addCombo (pid::engine, "Resynthesis engine. Auto: the voice engine (PSOLA) on clean singing and the phase-locked spectral engine on breathy, noisy or polyphonic passages. HNM moves only the harmonics (breath and consonants stay; ~10 ms more latency). Live always uses the low-latency engine.", &outputPage);
 
+    // HARMONY
+    harmonyBox1 = &addCombo (pid::harmony1, "First harmony voice: the interval it sings from the corrected note, counted in the degrees of the key (a third above E in C major is G). Off costs nothing.", &harmonyPage);
+    harmonyBox2 = &addCombo (pid::harmony2, "Second harmony voice: another interval, for a three-part chord with the lead.", &harmonyPage);
+    addKnob (harmonyKnobs, harmonyPage, pid::harmonyLevel1, "Level 1", col::targetNote, "Level of the first harmony voice");
+    addKnob (harmonyKnobs, harmonyPage, pid::harmonyPan1, "Pan 1", col::textSecondary, "Position of the first harmony voice (stereo tracks)");
+    addKnob (harmonyKnobs, harmonyPage, pid::harmonyLevel2, "Level 2", col::targetNote, "Level of the second harmony voice");
+    addKnob (harmonyKnobs, harmonyPage, pid::harmonyPan2, "Pan 2", col::textSecondary, "Position of the second harmony voice (stereo tracks)");
+    addKnob (harmonyKnobs, harmonyPage, pid::harmonyHumanize, "Humanize", col::vibrato, "A small constant detune and a slow drift of a few cents per voice, so the harmonies sound sung and not copied");
+
     // VOICE
     voice = &addCombo (pid::voice, "Pitch-search range. A narrower range lowers latency and avoids octave errors.", &voicePage);
     voicePage.addAndMakeVisible (voicePanel);
@@ -267,7 +276,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
 
     for (auto [name, page] : { std::pair<const char*, Page*> { "CORRECTION", &correctionPage }, std::pair<const char*, Page*> { "VIBRATO", &vibratoPage },
                                std::pair<const char*, Page*> { "RESCUE", &rescuePage }, std::pair<const char*, Page*> { "NATURALNESS", &naturalPage },
-                               std::pair<const char*, Page*> { "FORMANT", &formantPage }, std::pair<const char*, Page*> { "MIDI & CHORDS", &midiPage },
+                               std::pair<const char*, Page*> { "FORMANT", &formantPage }, std::pair<const char*, Page*> { "MIDI & CHORDS", &midiPage }, std::pair<const char*, Page*> { "HARMONY", &harmonyPage },
                                std::pair<const char*, Page*> { "OUTPUT", &outputPage }, std::pair<const char*, Page*> { "VOICE RANGE", &voicePage } })
         tabs.addTab (name, col::panel, page, false);
     tabs.setTabBarDepth (28);
@@ -512,6 +521,13 @@ void ZygoteTuneEditor::layoutPages()
     tuningBox->setBounds (900, box, 230, 24);
     loadScala.setBounds (900, box + 34, 120, 26);
     midiPage.groups = { { "MIDI", { 0, 0, 390, h } }, { "CHORDS", { 408, 0, 470, h } }, { "TUNING", { 890, 0, 252, h } } };
+    // Harmony
+    harmonyBox1->setBounds (8, box, 180, 24);
+    row (harmonyKnobs, 0, 2, 196, 100);
+    harmonyBox2->setBounds (418, box, 180, 24);
+    row (harmonyKnobs, 2, 2, 606, 100);
+    row (harmonyKnobs, 4, 1, 846, 100);
+    harmonyPage.groups = { { "VOICE 1", { 0, 0, 400, h } }, { "VOICE 2", { 410, 0, 400, h } }, { "SOUND", { 820, 0, 160, h } } };
     // Output
     row (outputKnobs, 0, 3, 4, 100);
     row (outputKnobs, 3, 3, 318, 100);

@@ -18,7 +18,13 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
   working on semitones through a monotonic warp of the pitch axis, so Rescue, chords, the Studio and MIDI Out are
   unchanged; the corrected note lands where the tuning says (E sung equal-tempered in C: -13.7 cents in just intonation,
   within 1 cent). Equal temperament leaves the output bit for bit as before. The custom table is saved with the session.
-- 87 parameters (Low Latency, MIDI Out, Tuning).
+- **HARMONY**: up to two harmony voices that sing an interval from the corrected note - unison double, third, fourth,
+  fifth, sixth or octave, above or below - counted in the degrees of the key (a third above E in C major is G), in the
+  chosen tuning. Each has its own formant-preserving engine (PSOLA in Standard, High and Ultra; the resampling engine with
+  its formant filter in Live), level, pan and a touch of humanity (a constant detune and a slow drift). They sing only where
+  the lead is voiced, follow its vibrato and expression, and cost nothing when off. Measured: E sung 10 cents flat, third
+  above in C major -> lead at 6399.5-6399.8 cents, harmony at 6699.5 (Live and Standard).
+- 94 parameters (Low Latency, MIDI Out, Tuning, two harmony voices with level and pan, Harmony Humanize).
 
 ### Changed
 - **Pitch analysis 40 % cheaper** (every quality): the correlation and spectrum transforms are real FFTs, and the spectral
