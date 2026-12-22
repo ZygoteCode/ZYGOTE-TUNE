@@ -91,6 +91,7 @@ struct PitchAnalyzerSettings
     // decisions corrected. Both on since 0.4.1. 1024: the octave is held through period doublings
     // (octave-down errors), on since 0.5.0.
     int checks = 0x70F;
+    bool legacyTransforms = false; // sessions saved before 0.5.0: the complex transforms of 0.4.1, for identical output
     LiveTracking live;           // never changes the decision itself, only fills PitchFrame::nowHz
 };
 
@@ -189,6 +190,8 @@ private:
     RealFft corrFft, specFft; // every sequence analysed is real: real FFTs, about a quarter of the work
     std::vector<double> realA, realB, realS, corr;
     std::vector<std::complex<double>> specA, specB, specS;
+    Fft corrFftLegacy, specFftLegacy; // legacyTransforms: the complex transforms of 0.4.1 - 0.6.0
+    std::vector<std::complex<double>> bufA, bufB, bufS;
     std::vector<double> frameBuf, prefix, cmndf, nccf, magnitude, hann;
     double magnitudeMean = 0.0;
     double voicedPeakDb = -200.0; // peak level of clearly periodic frames, 4 dB/s decay

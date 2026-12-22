@@ -88,9 +88,13 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     a.live = config.live;
     a.live.enabled = config.quality == QualityMode::Live && config.liveTracking;
     if (config.legacy041)
-        a.checks &= ~1024; // no octave hold
+    {
+        a.checks &= ~1024;          // no octave hold
+        a.legacyTransforms = true;  // and the transforms of 0.4.1: identical output
+    }
     analyzer.prepare (fs, a);
     a.checks = PitchAnalyzerSettings {}.checks;
+    a.legacyTransforms = false;
 
     a.minHz = 55.0; // the guide may be another voice or an instrument
     a.maxHz = 1400.0;

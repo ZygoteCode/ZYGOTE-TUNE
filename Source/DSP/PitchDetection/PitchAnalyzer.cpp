@@ -69,6 +69,14 @@ void PitchAnalyzer::prepare (double sampleRate, const PitchAnalyzerSettings& s)
     specB.assign ((std::size_t) corrFft.size() / 2 + 1, {});
     realS.assign ((std::size_t) specFft.size(), 0.0);
     specS.assign ((std::size_t) specFft.size() / 2 + 1, {});
+    if (settings.legacyTransforms)
+    {
+        corrFftLegacy.prepare (corrFft.size());
+        specFftLegacy.prepare (specFft.size());
+        bufA.assign ((std::size_t) corrFft.size(), {});
+        bufB.assign ((std::size_t) corrFft.size(), {});
+        bufS.assign ((std::size_t) specFft.size(), {});
+    }
     frameBuf.assign ((std::size_t) corrLen, 0.0);
     prefix.assign ((std::size_t) corrLen + 1, 0.0);
     cmndf.assign ((std::size_t) tauMax + 2, 1.0);
@@ -361,16 +369,34 @@ void PitchAnalyzer::analyse() noexcept
 
     // 2. r(tau) = sum_{j<W} x_j x_{j+tau} by FFT (size >= W + tauMax: no circular wrap for valid lags)
     const int n = corrFft.size();
-    for (int j = 0; j < n; ++j)
+    if (settings.legacyTransforms)
     {
-        realA[(std::size_t) j] = j < window ? frameBuf[(std::size_t) j] : 0.0;
-        realB[(std::size_t) j] = j < corrLen ? frameBuf[(std::size_t) j] : 0.0;
+        for (int j = 0; j < n; ++j)
+        {
+            bufA[(std::size_t) j] = j < window ? frameBuf[(std::size_t) j] : 0.0;
+            bufB[(std::size_t) j] = j < corrLen ? frameBuf[(std::size_t) j] : 0.0;
+        }
+        corrFftLegacy.forward (bufA.data());
+        corrFftLegacy.forward (bufB.data());
+        for (int j = 0; j < n; ++j)
+            bufA[(std::size_t) j] = std::conj (bufA[(std::size_t) j]) * bufB[(std::size_t) j];
+        corrFftLegacy.inverse (bufA.data());
+        for (int j = 0; j < n; ++j)
+            corr[(std::size_t) j] = bufA[(std::size_t) j].real();
     }
-    corrFft.forward (realA.data(), specA.data());
-    corrFft.forward (realB.data(), specB.data());
-    for (int k = 0; k <= n / 2; ++k)
-        specA[(std::size_t) k] = std::conj (specA[(std::size_t) k]) * specB[(std::size_t) k];
-    corrFft.inverse (specA.data(), corr.data());
+    else
+    {
+        for (int j = 0; j < n; ++j)
+        {
+            realA[(std::size_t) j] = j < window ? frameBuf[(std::size_t) j] : 0.0;
+            realB[(std::size_t) j] = j < corrLen ? frameBuf[(std::size_t) j] : 0.0;
+        }
+        corrFft.forward (realA.data(), specA.data());
+        corrFft.forward (realB.data(), specB.data());
+        for (int k = 0; k <= n / 2; ++k)
+            specA[(std::size_t) k] = std::conj (specA[(std::size_t) k]) * specB[(std::size_t) k];
+        corrFft.inverse (specA.data(), corr.data());
+    }
 
     // 3. difference function, CMNDF (E1) and NCCF (E2)
     const double ea = prefix[(std::size_t) window];
@@ -391,15 +417,27 @@ void PitchAnalyzer::analyse() noexcept
 
     // 4. compressed magnitude spectrum of the newest specLen samples (E3)
     const int ns = specFft.size();
-    for (int j = 0; j < ns; ++j)
-        realS[(std::size_t) j] = j < specLen ? ring[(std::size_t) ((ringWrite - specLen + j) & ringMask)] * hann[(std::size_t) j] : 0.0;
-    specFft.forward (realS.data(), specS.data());
+    if (settings.legacyTransforms)
+    {
+        for (int j = 0; j < ns; ++j)
+            bufS[(std::size_t) j] = j < specLen ? ring[(std::size_t) ((ringWrite - specLen + j) & ringMask)] * hann[(std::size_t) j] : 0.0;
+        specFftLegacy.forward (bufS.data());
+        for (int k = 0; k <= ns / 2; ++k)
+            specS[(std::size_t) k] = bufS[(std::size_t) k];
+    }
+    else
+    {
+        for (int j = 0; j < ns; ++j)
+            realS[(std::size_t) j] = j < specLen ? ring[(std::size_t) ((ringWrite - specLen + j) & ringMask)] * hann[(std::size_t) j] : 0.0;
+        specFft.forward (realS.data(), specS.data());
+    }
     const int loBin = std::max (1, (int) std::lround (80.0 * ns / analysisRate));
     const int hiBin = std::min (ns / 2, (int) std::lround (std::min (5000.0, 0.45 * analysisRate) * ns / analysisRate));
     double magSum = 0.0;
     for (int k = 0; k <= ns / 2; ++k)
     {
-        magnitude[(std::size_t) k] = std::sqrt (std::sqrt (std::norm (specS[(std::size_t) k]))); // |X|^(1/2), without hypot
+        magnitude[(std::size_t) k] = settings.legacyTransforms ? std::sqrt (std::abs (specS[(std::size_t) k]))
+                                                               : std::sqrt (std::sqrt (std::norm (specS[(std::size_t) k]))); // |X|^(1/2), without hypot
         if (k >= loBin && k <= hiBin)
             magSum += magnitude[(std::size_t) k];
     }
