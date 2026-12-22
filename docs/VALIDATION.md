@@ -429,3 +429,67 @@ peggiorare un altro numero è stato fatto; dove no, la ragione è misurata ("Pro
 - 134 casi DSP e 12 del plug-in, tutti verdi. Nuovi: coda dopo uno stop digitale, campioni non numerici, legato lento seguito una volta sola, Rescue Auto e
   lettura del cantante, sessioni vecchie col motore 0.4.1.
 - Ancora da fare: prove d'ascolto, cantanti stonati veri, prove a mano nelle DAW, voci 10–12 della roadmap.
+
+### 8.12 v0.7.0 — latenza minima, MIDI in uscita, accordature, armonie, CPU
+
+Ogni funzione nuova è spenta di default; con le impostazioni di sempre la 0.7.0 dà l'uscita della 0.6.0 entro
+l'arrotondamento delle FFT nuove dell'analizzatore. Confronto con il renderer della 0.6.0 (dal tag v0.6.0).
+
+#### Identità con la 0.6.0 e la 0.4.1
+
+| caso (5 brani vocadito, 20 s) | differenza massima | RMS relativo |
+|---|---|---|
+| Standard, High, Ultra (predefiniti) | 1.5·10⁻⁸ | ~10⁻¹⁰ |
+| Live (predefiniti) | 1.2·10⁻⁷ | 2·10⁻⁹ |
+| Live trasposto +300, Strength 0 | 1.5·10⁻⁷ | 5·10⁻⁹ |
+| Standard trasposto −300, Strength 0 | 0 | 0 |
+| Standard hard (Retune 0) | 7.5·10⁻⁹ | 10⁻¹⁰ |
+
+- Le decisioni dell'analisi sono le stesse frame per frame (VocalSet, 305 mila frame; PTDB-TUG, 159 mila: nessun voicing,
+  polifonia, nota d'accordo, ensemble o frequenza oltre 0.01 cent cambiati); le differenze sono l'arrotondamento delle FFT.
+- **Sessioni salvate prima della 0.5.0**: identiche al renderer 0.4.1 campione per campione (15 casi su 15): tengono le
+  trasformate della 0.4.1. **Out Of Control**: 1656 render del pianificatore identici.
+- Rescue (91 melodie, Live e Standard, con e senza Rescue), vibrato (VocalSet, spento e tenuto, Live e Standard) e
+  vocadito (metà dei brani, Live e Standard: hard, naturale, ±300 cent, livelli): ogni numero uguale alla 0.6.0.
+
+#### Funzioni nuove (misurate)
+
+- **LOW LATENCY**: Live da 173 a 118 campioni a 48 kHz (3.6 → 2.4 ms; 44.1 kHz: 158 → 105). Su vocadito (hard, naturale,
+  ±300 cent, livelli) e sul vibrato di VocalSet ogni numero è quello del Live normale; ritardo puro esatto a Strength 0;
+  la correzione di una nota calante 0.25 cent come nel Live normale; uscita mai sopra il ceiling, nessun campione toccato
+  sotto il ginocchio.
+- **MIDI OUT**: melodia di tre note cantata 20 cent calante con un respiro: note 60, 64, 67 in Live e Standard, attacchi
+  entro 60–80 ms dal cambio di nota, ogni nota chiusa.
+- **Accordature**: Mi cantato temperato in Do → 5/4 (−13.7 cent) entro 1 cent, Rast −50 entro 1.5, la tonica ferma, in Live
+  e Standard; con il temperamento equabile uscita identica bit per bit. File Scala con rapporti e cent; rifiuti motivati.
+- **Armonie**: terza sopra un Mi cantato 10 cent calante in Do maggiore: voce principale a 6399.5–6399.8 cent, armonia a
+  6699.5, in Live e Standard; potenza dell'armonia oltre 100 volte quella che la voce principale ha a quell'altezza; voci
+  spente → uscita identica.
+
+#### CPU (`zygote_tune_perf`, 48 kHz, stereo, un core, due giri alternati, macchina occupata)
+
+| qualità | 0.6.0 | 0.7.0 |
+|---|---|---|
+| Live | 9.4–9.6 % | **6.35 %** (−33 %) |
+| Live, +300 cent | 10.9–11.5 % | **7.8–7.9 %** |
+| Standard | 14.6–15.2 % | **11.2–11.4 %** |
+| High | 13.7–14.6 % | **11.2–11.3 %** |
+| Ultra | 13.9–14.2 % | **10.9–11.2 %** |
+| analizzatore d'altezza da solo | 6.98 % | **3.85 %** |
+
+- Due esecuzioni alternate con la macchina occupata da altre sessioni: i numeri assoluti sono gonfiati per entrambe le
+  versioni, i rapporti no. Le armonie accese aggiungono un motore per voce (PSOLA, o Live con il suo filtro).
+
+#### Qualità, host, pluginval, test
+
+- Benchmark di qualità (sintetico): uguale alla 0.6.0 in ogni sezione tranne gli artefatti con un ingresso in continua nel
+  Live a +500 cent (−156.2256 → −156.2259 dB).
+- pluginval 1.0.4, strictness 10 (senza i test d'interfaccia): SUCCESS, 21 gruppi. Host VST3: uscita identica con blocchi
+  da 32, 333, 512 e 4096 campioni in Live, Standard e High, e con armonie, accordatura e latenza minima accese. Questo test
+  ha trovato un difetto prima della release: `reset()` non azzerava le voci d'armonia, quindi dopo un salto del trasporto
+  la loro uscita dipendeva da quanto audio era passato prima; corretto (anche il seme della deriva riparte uguale) e coperto
+  da un test con riscaldamento e reset.
+- 146 casi DSP e 12 del plug-in, tutti verdi. Nuovi: latenza minima (latenza, ritardo puro, precisione, soft clip),
+  MIDI OUT, accordature (mappa e inversa, naturale e Rast in Live e Standard, file Scala), armonie (intervalli di scala,
+  voce reale in Live e Standard, voci spente).
+- Ancora da fare: prove d'ascolto, cantanti stonati veri, armonie e accordature in sessioni vere.

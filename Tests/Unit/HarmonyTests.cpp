@@ -124,3 +124,46 @@ TEST_CASE ("With every harmony voice off the output does not change", "[harmony]
         diff = std::max (diff, std::abs ((double) a[i] - (double) b[i]));
     CHECK (diff == 0.0);
 }
+
+TEST_CASE ("Harmony voices give the same output with any block size", "[harmony][blocks]")
+{
+    for (auto q : { QualityMode::Live, QualityMode::Standard })
+    {
+        CAPTURE ((int) q);
+        ZviaParameters p;
+        p.correction.keyRoot = 0;
+        p.correction.scaleMask = kScales[1].mask;
+        p.harmony.voices[0] = { intervalNamed ("5th above"), 0.7, -0.5 };
+        const auto x = note (6390.0, 1.0);
+        auto run = [&] (int block) {
+            auto z = std::make_unique<ZviaProcessor>();
+            z->setParameters (p);
+            z->prepare (kFs, block, 2, { q, 65.0, 1100.0 });
+            // As a host does: a few blocks first, then reset() before the material (a transport jump).
+            for (int warm = 0; warm < 4; ++warm)
+            {
+                std::vector<float> silence ((std::size_t) block, 0.0f), other ((std::size_t) block, 0.0f);
+                float* ch[2] { silence.data(), other.data() };
+                z->process (ch, 2, block);
+            }
+            z->reset();
+            auto l = x, r = x;
+            for (auto& v : r)
+                v *= 0.8f;
+            for (std::size_t pos = 0; pos < l.size(); pos += (std::size_t) block)
+            {
+                z->setParameters (p); // as the plug-in does, every block
+                float* ch[2] { l.data() + pos, r.data() + pos };
+                z->process (ch, 2, (int) std::min<std::size_t> ((std::size_t) block, l.size() - pos));
+            }
+            l.insert (l.end(), r.begin(), r.end());
+            return l;
+        };
+        const auto a = run (512), b = run (333);
+        double diff = 0.0;
+        for (std::size_t i = 0; i < a.size(); ++i)
+            diff = std::max (diff, std::abs ((double) a[i] - (double) b[i]));
+        INFO ("largest difference " << diff);
+        CHECK (diff == 0.0);
+    }
+}

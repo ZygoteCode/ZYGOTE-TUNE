@@ -227,3 +227,24 @@ Il confronto interno (stesso host, stesse registrazioni, stesso misuratore; risu
 - **CPU**: il fronte più lontano. Profilo dell'analizzatore d'altezza (il 70 % del Live, metà dello Standard): FFT dello
   spettro 49 %, FFT della correlazione 30 %, candidati, traliccio e multi-F0 21 %. Tutte FFT complesse su dati reali: ora
   FFT reali e moduli senza `hypot`, −40 % (6.6–6.8 → 4.1 % di un core a 48 kHz) con le stesse decisioni frame per frame.
+
+## 2026-12-22 — 0.7.0: latenza minima, MIDI in uscita, accordature, armonie, CPU
+
+- **Latenza minima** (Live): la latenza dichiarata è `d_min + T_tip/2` (media del ritardo, che va da `d_min` a
+  `d_min + T` con le giunzioni al periodo) più i 31 campioni del limitatore true peak. Con LOW LATENCY la dissolvenza
+  delle giunzioni scende a 0.5 ms (`d_min` 52 → 28 campioni a 48 kHz) e lo stadio d'uscita perde il lookahead (soft clip
+  istantaneo sotto il ceiling): 3.5 → 2.4 ms. Su vocadito e sul vibrato di VocalSet ogni numero è quello del Live normale.
+  Dichiarare il ritardo minimo invece della media avrebbe dato ancora meno, ma il secco e il corretto non sarebbero più
+  allineati: scartato.
+- **MIDI in uscita**: note-on e note-off della nota su cui la voce è intonata, al campione in cui si sente (latenza
+  compresa), con la velocity del livello all'attacco. Il plug-in ora produce MIDI; il MIDI in ingresso non passa più.
+- **Accordature**: invece di insegnare a tutta la logica delle note (tracciatore, Rescue, accordi, Studio) una griglia
+  non temperata, l'asse dell'altezza viene deformato prima del pianificatore e raddrizzato dopo (4.1b). Con il
+  temperamento equabile la deformazione non c'è: uscita identica bit per bit. File Scala a dodici note.
+- **Armonie**: due voci con il loro motore (PSOLA, o Live con il suo filtro dei formanti), intervalli contati nei gradi
+  della tonalità, nell'accordatura scelta. I motori sono grandi: sullo heap, allocati in `prepare()` (sullo stack lo
+  strumento di snapshot dell'interfaccia andava in stack overflow).
+- **CPU**: analizzatore d'altezza con FFT reali (−40 %, stesse decisioni frame per frame su 464 mila frame), FFT veloce
+  per vocoder, HNM e multi-F0; le sessioni sul motore 0.4.1 tengono le trasformate di prima (identiche alla 0.4.1).
+  Studiato e non fatto: spegnere il vocoder del modo Auto quando non serve (lavora nel 53 % dei frame: al più un punto di
+  CPU, cambiando l'audio).

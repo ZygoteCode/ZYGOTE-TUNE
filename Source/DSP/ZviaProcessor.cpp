@@ -259,6 +259,7 @@ void ZviaProcessor::reset() noexcept
     melodyGap = 0;
     melodyHead = melodyCount = 0;
     lastRealShift = 0.0;
+    harmony.reset();
     timeline.reset();
     sumIn = sumOut = 0.0;
     levelCount = 0;

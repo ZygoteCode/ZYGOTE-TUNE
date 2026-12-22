@@ -11,7 +11,7 @@
 cmake_minimum_required(VERSION 3.25)
 
 project(ZygoteTune
-    VERSION 0.6.0
+    VERSION 0.7.0
     DESCRIPTION "ZYGOTE TUNE - Vocal Pitch Intelligence & Correction Engine"
     LANGUAGES C CXX)
 

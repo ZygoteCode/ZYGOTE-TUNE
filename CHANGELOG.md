@@ -4,7 +4,12 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-22
+
+What the other pitch correctors have and ZYGOTE TUNE did not: a lower latency for Live, the melody as MIDI, tunings other
+than equal temperament, and harmony voices; and the pitch analysis 40 % cheaper. Every new feature is off by default, and
+with the usual settings the output of every quality is that of 0.6.0 to within floating-point rounding (at most 1.5e-7);
+sessions saved before 0.5.0 are still identical to 0.4.1 sample for sample.
 
 ### Added
 - **LOW LATENCY** (Live only, off by default): about 1 ms less, 3.5 -> 2.4 ms at 48 kHz with the Wide voice range. Splices
@@ -27,9 +32,20 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 - 94 parameters (Low Latency, MIDI Out, Tuning, two harmony voices with level and pan, Harmony Humanize).
 
 ### Changed
+- **CPU** at 48 kHz, stereo, one core, busy machine, two interleaved runs: Live 9.4-9.6 -> 6.35 %, Live transposing
+  10.9-11.5 -> 7.8-7.9 %, Standard 14.6-15.2 -> 11.2-11.4 %, High 13.7-14.6 -> 11.2-11.3 %, Ultra 13.9-14.2 -> 10.9-11.2 %.
 - **Pitch analysis 40 % cheaper** (every quality): the correlation and spectrum transforms are real FFTs, and the spectral
   magnitude skips `hypot`. Same decisions frame by frame (305 000 frames of VocalSet and 159 000 of speech: no voicing and no
   frequency changed by more than 0.01 cent); the audio differs only by floating-point rounding (at most 1.2·10⁻⁷).
+
+### Validation
+- Against 0.6.0: Rescue (91 melodies), vibrato (VocalSet), vocadito (hard, natural, +-300 cents, level) and the synthetic
+  quality benchmark give the same numbers (one artefact at -156.2 dB moves by 0.0003 dB); old sessions identical to 0.4.1
+  (15 of 15); Out Of Control: 1656 planner renders identical.
+- pluginval 1.0.4, strictness 10 (GUI tests skipped): SUCCESS. In a VST3 host the output is bit-identical with blocks of 32,
+  333, 512 and 4096 samples, also with harmony, tuning and Low Latency on (this test found that reset() did not clear the
+  harmony voices: fixed before release).
+- 146 DSP and 12 plug-in test cases pass.
 
 ## [0.6.0] - 2026-12-22
 

@@ -231,3 +231,7 @@ di ricerca e bicordi (terze, seste) vengono lasciati intatti.
   Standard il ritardo e la differenza di livello sono conservati (corretto in 0.2.0).
 - Nessun test d'ascolto (il VST3 passa pluginval al livello 10 e dà la stessa uscita con ogni dimensione di blocco in un
   host VST3), niente ARA2 e build macOS.
+- Armonie, accordature e MIDI OUT (0.7.0) sono misurati su note sintetiche e coperti dai test, non ancora in sessioni
+  vere. Le armonie seguono la voce principale: dove la voce principale sbaglia nota, sbagliano anche loro.
+- Rescue impara il cantante in pochi secondi: nei primi secondi di un cantante molto calante o crescente sbaglia più
+  spesso; per chi stona molto alza **Amount**, che allarga la fiducia iniziale.

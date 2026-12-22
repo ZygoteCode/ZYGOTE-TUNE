@@ -145,7 +145,7 @@ tests have **not** been done, and comparisons with commercial products are run i
 | Strength 0 (transparency) | identical to the latency-aligned input in every quality, on real singing too (residual below −260 dB) |
 | Chords | intervals, triads, seventh chords and pure-tone dyads left uncorrected (C4 + E4 sines: IMD+N −153 dB, 0.3.0: −12 dB); a detuned unison choir is flagged as an ensemble and still corrected |
 | True-peak limiter, ceiling −1 dB | an fs/4 sine with samples at −3 dBFS and a 0 dBFS true peak comes out at −1.002 dBFS |
-| CPU, stereo, 48 kHz, one core (`zygote_tune_perf`) | Live about 5.5 % (about 7 % while it transposes or hard-tunes, where the formant filter works; 0.5.0: 5.8 and 7.8 %), Standard, High and Ultra with the Auto hybrid 8.7–8.9 % |
+| CPU, stereo, 48 kHz, one core (`zygote_tune_perf`, busy machine) | Live 6.4 % (7.9 % while it transposes), Standard, High and Ultra with the Auto hybrid 10.9–11.4 %; 0.6.0 on the same machine: 9.5, 11.2 and 13.7–15.2 % |
 
 ### Latency (48 kHz, reported to the host)
 
@@ -165,14 +165,15 @@ limiter off so that toggling it never shifts the timing.
 
 - 10 modes with documented strategies: Natural, Studio, Live, Modern, Classic, Hard Tune, Robot,
   Electronic, Natural Vibrato, Manual.
-- 84 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
+- 94 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
   strength, Flex Tune with soft knee and Dynamic Flex, confidence gate, Note Stabilizer with its own
   hysteresis and persistence, Hold Note, transitions (Natural, Quantize, Glide, Steps), vibrato switch, vibrato and
   micro-variation gains, natural vibrato rate, Rescue (amount, syllable hold, learning, guide, auto), Out Of Control, short/long note response, duration
   sensitivity, Natural Sustain, Pitch Sustain, Humanize and its four components, release
   preservation, artificial vibrato (depth, rate or tempo sync, shape, delay, attack, release, seeded
   variation), formant shift, preservation, contrast and freeze, engine choice, true-peak safety limiter, chord context and gravity, MIDI
-  velocity and channel, transpose and fine tune, A4 reference 415–466 Hz.
+  velocity and channel, MIDI out of the melody, tuning (just, Pythagorean, temperaments, maqam, Scala), two harmony voices
+  with level and pan and their humanize, Low Latency, transpose and fine tune, A4 reference 415–466 Hz.
 - Voice-range profiles (Wide, Bass, Baritone, Tenor, Alto, Soprano, Falsetto/Head, Rap/Spoken,
   Experimental) and **voice calibration**: sing for 8 seconds to measure range, typical pitch,
   intonation, vibrato, brightness and formants, apply the calibrated range, save voice profiles.
@@ -186,7 +187,7 @@ limiter off so that toggling it never shifts the timing.
 
 ## Installation (Windows 10/11 x64)
 
-Download `ZYGOTE-TUNE-v0.6.0-windows-x64-VST3.zip` from the
+Download `ZYGOTE-TUNE-v0.7.0-windows-x64-VST3.zip` from the
 [Releases](https://github.com/ZygoteCode/ZYGOTE-TUNE/releases) page and copy the whole
 `ZYGOTE TUNE.vst3` folder to `C:\Program Files\Common Files\VST3\` (administrator rights needed),
 then rescan plug-ins in your host. The Standalone build is in the `-Standalone.zip` archive. The
@@ -224,7 +225,7 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 
 ## Status and known limitations
 
-Version 0.6.0 is validated on synthetic signals, public datasets, pluginval (strictness 10, GUI tests skipped) and a VST3
+Version 0.7.0 is validated on synthetic signals, public datasets, pluginval (strictness 10, GUI tests skipped) and a VST3
 host test (bit-identical output with blocks of 32, 333, 512 and 4096 samples). Listening tests are still to be done, and
 Rescue has been measured on real voices with simulated errors, not yet with singers who are really off key. Sessions saved
 before 0.5.0 open with the engine of 0.4.1 (identical sample for sample) until they are moved to the new core. The engine
@@ -232,7 +233,8 @@ corrects one voice; chords are detected and left uncorrected, unison choirs are 
 ensemble, but a detuned choir singing a chord is recognised on part of its frames only. In Live
 quality a delay between the stereo channels scales with the pitch shift (inherent to its
 resampling), and the first correction of a note arrives with the analysis delay (about one period of
-the lowest note of the voice range). No ARA2, no macOS build.
+the lowest note of the voice range). Harmony voices, tunings and MIDI out are measured on synthetic notes and covered by
+the tests, not yet on real sessions. No ARA2, no macOS build.
 
 ## Sister project
 

@@ -54,4 +54,7 @@ difetti trovati corretti; 199 preset.
     perde meno voicing nell'uscita. Da studiare dove si perde (giunzioni del Live, grani del PSOLA, attacchi).
 12. Legati lenti in Standard: il 4.1 % delle note arriva oltre 50 ms dopo (0.4.1: 2.5 %). Ogni regola provata nella 0.6.0
     seguiva anche chi scivola dentro una nota: serve una prova che distingua un legato da una deriva.
-13. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).
+13. ~~Latenza minima nel Live~~ (0.7.0, 2.4 ms a 48 kHz), ~~MIDI in uscita~~, ~~accordature e Scala~~, ~~armonie~~ (0.7.0).
+    Idee aperte: armonie guidate da MIDI (accordi suonati), terza voce, armonie nel percorso Out Of Control; Rescue che
+    impara più in fretta all'inizio senza costare ai cantanti intonati.
+14. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).

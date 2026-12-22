@@ -51,6 +51,7 @@ void HarmonyVoices::resetVoice (int v) noexcept
 
 void HarmonyVoices::reset() noexcept
 {
+    noise = 0x1234567u; // the drift starts from the same place after every reset: the same output for the same input
     for (int v = 0; v < kVoices; ++v)
     {
         resetVoice (v);
