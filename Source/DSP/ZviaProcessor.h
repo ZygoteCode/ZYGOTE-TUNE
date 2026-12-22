@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/HarmonicContext/Tunings.h"
 #include "DSP/Analysis/VoiceCalibration.h"
 #include "DSP/Core/LockFree.h"
 #include "DSP/Core/Svf.h"
@@ -61,6 +62,7 @@ struct ZviaParameters
     bool limiter = true;           // output safety limiter (stereo-linked, no added latency)
     double limiterCeilingDb = -0.3;
     bool melodyOut = false;        // MIDI output of the notes the voice is tuned to (0.7.0)
+    TuningTable tuning {};         // twelve-note tuning relative to the key (0.7.0); equal = no change at all
 };
 
 /** A note of the melody being tuned, for the plug-in's MIDI output. sample: output sample index at which it is heard. */
@@ -218,6 +220,8 @@ private:
     // MIDI output of the melody: the note being held (-1: none), voiceless frames since it was last heard, and a queue of
     // events waiting for the output sample at which they are heard.
     int melodyNote = -1, melodyGap = 0;
+    PitchWarp warp;            // the tuning: the note logic sees equal-tempered pitches (MATHEMATICAL_MODEL 4.3)
+    double lastRealShift = 0.0;
     std::array<MelodyEvent, 256> melodyQueue {};
     int melodyHead = 0, melodyCount = 0;
     void pushMelody (long long sample, int note, int velocity, bool on) noexcept;

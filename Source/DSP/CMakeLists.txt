@@ -14,6 +14,7 @@ add_library(zygote_tune_dsp STATIC
     Resynthesis/SpectralShifter.cpp
     Resynthesis/HnmShifter.cpp
     HarmonicContext/KeyDetector.cpp
+    HarmonicContext/Tunings.cpp
     PitchCorrection/CorrectionPlanner.cpp
     PitchCorrection/MelodyDecoder.cpp
     PitchCorrection/NoteTracker.cpp

@@ -126,6 +126,9 @@ private:
     std::vector<std::unique_ptr<ui::Knob>> correctionKnobs, vibratoKnobs, rescueKnobs, naturalKnobs, formantKnobs, midiKnobs, outputKnobs;
     std::unique_ptr<ui::Toggle> velocityToggle, freezeToggle, limiterToggle, lowLatencyToggle, midiOutToggle, rescueToggle, guideToggle, autoToggle, vibratoPageSwitch;
     juce::TextButton forgetSinger { "FORGET SINGER" };
+    juce::TextButton loadScala { "LOAD .SCL" };
+    juce::ComboBox* tuningBox = nullptr;
+    std::unique_ptr<juce::FileChooser> scalaChooser;
     juce::Label rescueStatus;
     ui::FormantView formantView;
     ui::VoicePanel voicePanel;

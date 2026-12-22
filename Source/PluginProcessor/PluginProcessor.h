@@ -96,6 +96,10 @@ public:
     /** Drains the capture, segments and publishes (the 10 Hz timer; public for tools and tests). */
     void pollStudio();
 
+    /** Loads a twelve-note Scala file as the Custom tuning and selects it. False, with the reason, when it cannot. */
+    bool loadScala (const juce::File& file, juce::String& message);
+    [[nodiscard]] juce::String getCustomTuningName() const { return customTuningName; }
+
 private:
     juce::AudioProcessorEditor* createEditor() override;
     void timerCallback() override;
@@ -107,6 +111,8 @@ private:
     juce::UndoManager undoManager;
     juce::AudioProcessorValueTreeState state;
     params::ParameterReader reader;
+    std::array<std::atomic<float>, 12> customTuning {}; // the Custom (Scala) tuning: cents per degree of the key
+    juce::String customTuningName;                        // its description (message thread)
     tune::ZviaProcessor zvia;
     std::unique_ptr<presets::PresetManager> presetManager;
 

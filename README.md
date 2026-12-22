@@ -76,6 +76,8 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   moves every voice coherently. Reverb tails and legato overlaps of a solo voice are not taken for chords.
 - **True-peak safety limiter.** Inter-sample peaks estimated with 4x oversampling, a 24-sample
   lookahead with a smooth attack, bit-transparent below the ceiling.
+- **Tunings.** Just intonation, Pythagorean, historical temperaments, maqam quarter tones and any twelve-note Scala file,
+  relative to the key: the note logic keeps working on semitones and the corrected note lands where the tuning says.
 - **Musical context.** 26 documented scales plus custom note sets, FIND KEY that sets key and scale once it is sure
   and shows its alternatives, a key-change timeline, MIDI target / octave / scale modes with
   velocity and channel, chord context from MIDI or a manual chord, virtual target notes.

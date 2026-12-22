@@ -14,6 +14,7 @@
 //   --set key=value                      any ZAPTE setting, mix, limiter, ceiling, contrast, freeze
 //   --midi 64,67                         held MIDI notes (for the MIDI modes)
 
+#include "DSP/HarmonicContext/Tunings.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/HarmonicContext/Scales.h"
 #include "DSP/ZviaProcessor.h"
@@ -69,6 +70,7 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     else if (key == "preserve") c.formantPreserve = v;
     else if (key == "key") c.keyRoot = (int) v;
     else if (key == "scale") c.scaleMask = kScales[(std::size_t) std::clamp ((int) v, 0, (int) kScales.size() - 1)].mask;
+    else if (key == "tuning") p.tuning.cents = kTunings[(std::size_t) std::clamp ((int) v, 0, (int) kTunings.size() - 1)].cents;
     else if (key == "ref") c.referenceHz = v;
     else if (key == "transpose") c.transposeCents = v;
     else if (key == "midiMode") c.midiMode = (MidiMode) (int) v;
@@ -274,6 +276,18 @@ int main (int argc, char** argv)
         else if (k == "--min") config.minHz = std::atof (v.c_str());
         else if (k == "--max") config.maxHz = std::atof (v.c_str());
         else if (k == "--frames") framesPath = v;
+        else if (k == "--scala") // a twelve-note Scala file as the tuning
+        {
+            std::ifstream f (v);
+            std::stringstream text;
+            text << f.rdbuf();
+            std::string name, error;
+            if (! parseScala (text.str(), params.tuning, name, error))
+            {
+                std::fprintf (stderr, "%s: %s\n", v.c_str(), error.c_str());
+                return 2;
+            }
+        }
         else if (k == "--lowlatency") // 1: Low Latency (Live: 0.5 ms splices, output stage without lookahead)
             config.lowestLatency = v != "0";
         else if (k == "--legacy") // 1: the engine of 0.4.1, as for a session saved before 0.5.0

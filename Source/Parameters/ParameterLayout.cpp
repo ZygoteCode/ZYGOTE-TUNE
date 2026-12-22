@@ -1,6 +1,7 @@
 #include "Parameters/ParameterLayout.h"
 
 #include "DSP/HarmonicContext/Scales.h"
+#include "DSP/HarmonicContext/Tunings.h"
 
 namespace zygote::params
 {
@@ -204,6 +205,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout createLayout()
     layout.add (std::make_unique<B> (pid (id::rescueAuto), "Rescue Auto", false));
     layout.add (std::make_unique<B> (pid (id::lowLatency), "Low Latency", false));
     layout.add (std::make_unique<B> (pid (id::midiOut), "MIDI Out", false));
+    {
+        juce::StringArray tunings;
+        for (const auto& t : tune::kTunings)
+            tunings.add (t.name);
+        layout.add (std::make_unique<C> (pid (id::tuning), "Tuning", tunings, 0));
+    }
     return layout;
 }
 
@@ -305,7 +312,7 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& s)
       vibratoOn (get (s, id::vibratoOn)), outOfControl (get (s, id::outOfControl)), rescue (get (s, id::rescue)),
       rescueAmount (get (s, id::rescueAmount)), rescueHold (get (s, id::rescueHold)), rescueLearn (get (s, id::rescueLearn)),
       rescueGuide (get (s, id::rescueGuide)), rescueAuto (get (s, id::rescueAuto)),
-      lowLatency (get (s, id::lowLatency)), midiOut (get (s, id::midiOut))
+      lowLatency (get (s, id::lowLatency)), midiOut (get (s, id::midiOut)), tuning (get (s, id::tuning))
 {
     for (int n = 0; n < 12; ++n)
         notes[(std::size_t) n] = get (s, id::notes[(std::size_t) n]);
@@ -412,7 +419,13 @@ tune::ZviaParameters ParameterReader::read (double bpm) const noexcept
     p.limiter = limiterOn->load() > 0.5f;
     p.limiterCeilingDb = limiterCeiling->load();
     p.melodyOut = midiOut->load() > 0.5f;
+    p.tuning.cents = tune::kTunings[(std::size_t) tuningIndex()].cents;
     return p;
+}
+
+int ParameterReader::tuningIndex() const noexcept
+{
+    return juce::jlimit (0, (int) tune::kTunings.size() - 1, juce::roundToInt (tuning->load()));
 }
 
 } // namespace zygote::params

@@ -209,6 +209,23 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     midiPage.addAndMakeVisible (*velocityToggle);
     midiOutToggle = std::make_unique<ui::Toggle> (s, pid::midiOut, "MIDI OUT", "Sends the melody as MIDI notes on channel 1: the note the voice is tuned to, with the velocity of its attack, at the sample where it is heard. Record the plug-in's MIDI output on a track to get the melody as notes.");
     midiPage.addAndMakeVisible (*midiOutToggle);
+    tuningBox = &addCombo (pid::tuning, "Tuning of the notes, relative to the key: equal temperament, just intonation (pure thirds and fifths), Pythagorean, historical temperaments, maqam quarter tones, or a twelve-note Scala file (LOAD .SCL). The key's root never moves.", &midiPage);
+    loadScala.setTooltip ("Loads a twelve-note Scala (.scl) file as the Custom tuning and selects it. The tuning is saved with the session.");
+    loadScala.onClick = [this] {
+        scalaChooser = std::make_unique<juce::FileChooser> ("Load a Scala tuning", juce::File::getSpecialLocation (juce::File::userDocumentsDirectory), "*.scl");
+        scalaChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this] (const juce::FileChooser& fc) {
+            const auto file = fc.getResult();
+            if (! file.existsAsFile())
+                return;
+            juce::String message;
+            const bool ok = processor.loadScala (file, message);
+            loadScala.setTooltip (message);
+            juce::AlertWindow::showMessageBoxAsync (ok ? juce::MessageBoxIconType::InfoIcon : juce::MessageBoxIconType::WarningIcon, "Tuning", message);
+        });
+    };
+    if (processor.getCustomTuningName().isNotEmpty())
+        loadScala.setTooltip ("Custom tuning: " + processor.getCustomTuningName());
+    midiPage.addAndMakeVisible (loadScala);
     chordMode = &addCombo (pid::chordMode, "Chord context: MIDI = held notes are the chord (when MIDI Mode is Off), Manual = the chord below", &midiPage);
     chordRoot = &addCombo (pid::chordRoot, "Root of the manual chord", &midiPage);
     chordType = &addCombo (pid::chordType, "Type of the manual chord", &midiPage);
@@ -492,7 +509,9 @@ void ZygoteTuneEditor::layoutPages()
     chordRoot->setBounds (532, box, 72, 24);
     chordType->setBounds (614, box, 130, 24);
     row (midiKnobs, 1, 1, 756, 110);
-    midiPage.groups = { { "MIDI", { 0, 0, 390, h } }, { "CHORDS", { 408, 0, 470, h } } };
+    tuningBox->setBounds (900, box, 230, 24);
+    loadScala.setBounds (900, box + 34, 120, 26);
+    midiPage.groups = { { "MIDI", { 0, 0, 390, h } }, { "CHORDS", { 408, 0, 470, h } }, { "TUNING", { 890, 0, 252, h } } };
     // Output
     row (outputKnobs, 0, 3, 4, 100);
     row (outputKnobs, 3, 3, 318, 100);

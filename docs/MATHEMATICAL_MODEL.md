@@ -118,6 +118,25 @@ Ogni scala è un insieme di 12 bit relativo alla tonica (26 scale documentate + 
 assoluta: rotazione a sinistra della tonica. Nota consentita più vicina: ricerca su `n0 ± 7`
 semitoni della griglia `100 n + o`.
 
+### 4.1b Accordature (dopo la 0.6.0) — `HarmonicContext/Tunings.h`
+Un'accordatura a dodici note è la deviazione `d_k` (cent) di ogni grado `k` della tonalità dal temperamento equabile;
+la tonica non si muove (`d_0 = 0`). Incluse: naturale a 5 limiti (1/1 16/15 9/8 6/5 5/4 4/3 45/32 3/2 8/5 5/3 9/5 15/8),
+pitagorica, mesotonica a 1/4 di comma, Werckmeister III, Kirnberger III, maqam Rast (terza e settima un quarto di tono
+sotto) e Bayati (seconda un quarto di tono sotto), e un file Scala (`.scl`) a dodici note: righe con il punto in cent,
+le altre rapporti; l'ultima è l'ottava; ogni grado entro ±60 cent dal suo semitono e almeno 20 cent sopra il precedente.
+
+La logica delle note non cambia: lavora su un asse deformato. Con i nodi `x_n = 100 n + o + d_{(n − r) mod 12}` (`r`
+tonica, `o` scarto del riferimento A4) e `y_n = 100 n + o`, la mappa lineare a tratti
+`W(c) = y_n + (c − x_n) · 100 / (x_{n+1} − x_n)` per `x_n ≤ c < x_{n+1}` è monotona e porta ogni grado dell'accordatura
+sul suo semitono. Prima del pianificatore l'altezza misurata (e quella della guida) diventa `W(c)`; dopo, ingresso,
+centro, target e uscita tornano con `W⁻¹` e lo shift applicato è `W⁻¹(uscita′) − W⁻¹(ingresso′)`; i frame senza voce
+tengono l'ultimo shift reale. Rescue, accordi, Studio e note MIDI in uscita vedono quindi i semitoni di sempre, e la nota
+corretta cade dove l'accordatura la vuole (misurato: Mi cantato temperato in Do → 5/4, −13.7 cent, entro 1 cent in Live
+e Standard; Rast −50 cent entro 1.5). Fra due gradi la mappa ha pendenza `100 / (x_{n+1} − x_n)` (0.87–1.15 per
+l'accordatura naturale): un vibrato largo fra due note di deviazione diversa viene letto un po' più largo o più stretto.
+Con il temperamento equabile la mappa non viene applicata: uscita identica bit per bit. Le sessioni sul motore 0.4.1 la
+ignorano.
+
 ### 4.2 Auto Key — `HarmonicContext/KeyDetector.cpp`
 Istogramma delle classi di altezza `h[pc] += Δ·c` per i frame in fase body/sustain con `c > 0.5`
 (classe = nota più vicina al centro), con memoria esponenziale `τ = 40 s`. Per ognuna delle 24

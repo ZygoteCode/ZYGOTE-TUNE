@@ -257,6 +257,7 @@ void ZviaProcessor::reset() noexcept
     melodyNote = -1;
     melodyGap = 0;
     melodyHead = melodyCount = 0;
+    lastRealShift = 0.0;
     timeline.reset();
     sumIn = sumOut = 0.0;
     levelCount = 0;
@@ -273,6 +274,8 @@ void ZviaProcessor::setParameters (const ZviaParameters& p) noexcept
     gInTarget = dbToAmplitude (std::clamp (p.inputGainDb, -48.0, 48.0));
     gOutTarget = dbToAmplitude (std::clamp (p.outputGainDb, -48.0, 48.0));
     planner.setSettings (params.correction);
+    warp.set (config.legacy041 ? TuningTable {} : params.tuning, params.correction.keyRoot,
+              1200.0 * std::log2 (std::clamp (params.correction.referenceHz, 380.0, 500.0) / 440.0));
     spectral.setEnvelopeProcessing (params.formantContrast, params.formantFreeze);
     envFilter.setProcessing (params.formantContrast, params.formantFreeze);
     legacyEnvFilter.setProcessing (params.formantContrast, params.formantFreeze);
@@ -409,7 +412,10 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             f0Track.push ((double) frame.centreSample, { frame.voiced ? frame.f0Hz : 0.0, frame.voicing });
             if (plan != nullptr && timeline.hostTime (frame.centreSample, fs, hostTime))
                 edit = plan->query (hostTime);
-            planner.setGuide (guideFrame.cents, guideFrame.confidence, guideFrame.voiced && guideFrame.f0Hz > 0.0);
+            planner.setGuide (warp.isActive() ? warp.toGrid (guideFrame.cents) : guideFrame.cents, guideFrame.confidence,
+                              guideFrame.voiced && guideFrame.f0Hz > 0.0);
+            if (warp.isActive())
+                frame.cents = warp.toGrid (frame.cents); // the note logic works on equal-tempered pitches
             if (planner.push (frame, planned, edit))
             {
                 if (params.melodyOut)
@@ -439,6 +445,26 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 {
                     pushMelody ((long long) planned.time + latency + outputDelay, melodyNote, 0, false);
                     melodyNote = -1;
+                }
+                if (warp.isActive())
+                {
+                    // Back to the tuning: the shift that takes the real input to the tuned output pitch.
+                    if (planned.voiced)
+                    {
+                        planned.inputCents = warp.fromGrid (planned.inputCents);
+                        planned.outputCents = warp.fromGrid (planned.outputCents);
+                        planned.centreCents = warp.fromGrid (planned.centreCents);
+                        planned.targetCents = warp.fromGrid (planned.targetCents);
+                        planned.shiftCents = lastRealShift = planned.outputCents - planned.inputCents;
+                    }
+                    else
+                    {
+                        planned.shiftCents = lastRealShift;
+                    }
+                }
+                else
+                {
+                    lastRealShift = planned.shiftCents;
                 }
                 shiftTrack.push ((double) planned.time, { planned.shiftCents, planned.formantRatio, planned.wet });
                 engineTrack.push ((double) planned.time, { config.engine == ResynthesisEngine::Auto ? planned.engineWeight

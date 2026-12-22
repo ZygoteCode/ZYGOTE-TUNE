@@ -112,6 +112,15 @@ La tastiera mostra le note consentite (scala sulla tonalità), la nota cantata (
 target (barra verde) e le note MIDI tenute (punto). Un clic su un tasto passa alla scala **Custom**
 partendo dalla scala corrente.
 
+## Accordature (scheda MIDI & CHORDS, gruppo TUNING)
+**Tuning** sceglie dove cadono le note, rispetto alla tonica della tonalità (che non si muove mai): Equal (temperamento
+equabile, il default), Just (terze e quinte pure, 5/4 e 3/2), Pythagorean, Meantone 1/4, Werckmeister III, Kirnberger III,
+Rast e Bayati (maqam con i quarti di tono) o **Custom (Scala)**: **LOAD .SCL** carica un file Scala a dodici note e lo
+seleziona; l'accordatura personalizzata si salva con la sessione. Tutto il resto (stabilizzatore, Rescue, accordi, Studio,
+MIDI OUT) continua a ragionare in note: cambia solo l'altezza su cui la nota viene intonata. Scegli la tonalità giusta:
+l'accordatura naturale in Do mette il Mi 13.7 cent sotto il temperato, in Mi lo lascia dov'è. I file Scala con un numero
+di note diverso da dodici, o con gradi a più di 60 cent dal loro semitono, vengono rifiutati con il motivo.
+
 ## MIDI
 **MIDI Mode**: Target (nota tenuta più vicina, qualsiasi ottava), Target (Octave) (nota tenuta
 esatta), Scale (le note tenute definiscono la scala). Invia la traccia MIDI al plugin dal tuo host.

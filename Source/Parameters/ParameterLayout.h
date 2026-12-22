@@ -51,6 +51,7 @@ namespace id
     inline constexpr const char* limiterCeiling = "limiterCeiling";
     inline constexpr const char* lowLatency = "lowLatency";
     inline constexpr const char* midiOut = "midiOut";
+    inline constexpr const char* tuning = "tuning";
     inline constexpr const char* midiMode = "midiMode";
     inline constexpr const char* inputGain = "inputGain";
     inline constexpr const char* outputGain = "outputGain";
@@ -150,6 +151,9 @@ public:
     [[nodiscard]] tune::ZviaConfiguration configuration() const noexcept;
     [[nodiscard]] int midiChannel() const noexcept { return juce::roundToInt (midiChannelValue->load()); }
 
+    /** Index of the Tuning parameter (tune::kTunings; the last is the custom Scala table, filled in by the processor). */
+    [[nodiscard]] int tuningIndex() const noexcept;
+
 private:
     std::atomic<float>* get (juce::AudioProcessorValueTreeState& s, const char* pid);
 
@@ -161,7 +165,7 @@ private:
         *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
         *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
         *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice, *formantContrast, *formantFreeze, *limiterOn, *limiterCeiling,
-        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide, *rescueAuto, *lowLatency, *midiOut;
+        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide, *rescueAuto, *lowLatency, *midiOut, *tuning;
     std::array<std::atomic<float>*, 12> notes {};
 };
 

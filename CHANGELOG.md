@@ -13,7 +13,12 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
   pitch, vibrato, voicing and level are those of normal Live.
 - **MIDI OUT** (off by default): the melody as MIDI notes on channel 1 - the note the voice is tuned to, with the velocity of
   its attack, at the sample where it is heard. Incoming MIDI no longer passes through.
-- 86 parameters (Low Latency, MIDI Out).
+- **Tunings**: just intonation, Pythagorean, quarter-comma meantone, Werckmeister III, Kirnberger III, maqam Rast and Bayati
+  (quarter tones) and any twelve-note **Scala (.scl)** file, relative to the key (its root never moves). The note logic keeps
+  working on semitones through a monotonic warp of the pitch axis, so Rescue, chords, the Studio and MIDI Out are
+  unchanged; the corrected note lands where the tuning says (E sung equal-tempered in C: -13.7 cents in just intonation,
+  within 1 cent). Equal temperament leaves the output bit for bit as before. The custom table is saved with the session.
+- 87 parameters (Low Latency, MIDI Out, Tuning).
 
 ### Changed
 - **Pitch analysis 40 % cheaper** (every quality): the correlation and spectrum transforms are real FFTs, and the spectral

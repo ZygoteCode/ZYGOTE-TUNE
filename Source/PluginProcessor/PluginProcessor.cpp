@@ -1,4 +1,6 @@
 #include "PluginProcessor/PluginProcessor.h"
+
+#include "DSP/HarmonicContext/Tunings.h"
 #include "PluginEditor/PluginEditor.h"
 
 #include "DSP/HarmonicContext/Scales.h"
@@ -182,7 +184,11 @@ void ZygoteTuneProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     zvia.setHeldNotes (targets);
     zvia.setHeldVelocity (targets.any() ? maxVelocity : 1.0);
-    zvia.setParameters (reader.read (bpm));
+    auto engineParameters = reader.read (bpm);
+    if (reader.tuningIndex() == tune::kCustomTuning)
+        for (std::size_t k = 0; k < 12; ++k)
+            engineParameters.tuning.cents[k] = customTuning[k].load (std::memory_order_relaxed);
+    zvia.setParameters (engineParameters);
     const long long blockStart = zvia.getSampleIndex();
     zvia.process (buffer.getArrayOfWritePointers(), numCh, buffer.getNumSamples(),
                   guideChannels > 0 ? buffer.getArrayOfReadPointers() + mainIn : nullptr, guideChannels);
@@ -258,6 +264,13 @@ void ZygoteTuneProcessor::getStateInformation (juce::MemoryBlock& destData)
     copy.setProperty ("stateVersion", params::kStateVersion, nullptr);
     copy.setProperty ("pluginVersion", ZYGOTE_VERSION_STRING, nullptr);
     copy.setProperty ("legacyCore", legacyCore.load (std::memory_order_relaxed), nullptr);
+    {
+        juce::StringArray cents;
+        for (const auto& c : customTuning)
+            cents.add (juce::String (c.load (std::memory_order_relaxed), 4));
+        copy.setProperty ("customTuning", cents.joinIntoString (","), nullptr);
+        copy.setProperty ("customTuningName", customTuningName, nullptr);
+    }
     if (legacyCore.load (std::memory_order_relaxed))
         copy.setProperty ("legacyVersion", legacyVersion, nullptr);
     if (juce::MessageManager::existsAndIsCurrentThread())
@@ -296,7 +309,13 @@ void ZygoteTuneProcessor::setStateInformation (const void* data, int sizeInBytes
             const bool legacy = tree.hasProperty ("legacyCore") ? (bool) tree.getProperty ("legacyCore") : isBefore050 (version);
             legacyVersion = legacy ? (tree.hasProperty ("legacyVersion") ? tree.getProperty ("legacyVersion").toString() : version) : juce::String();
             legacyCore.store (legacy, std::memory_order_relaxed);
-            for (const char* key : { "legacyCore", "legacyVersion", "pluginVersion", "stateVersion" })
+            {
+                const auto cents = juce::StringArray::fromTokens (tree.getProperty ("customTuning").toString(), ",", {});
+                for (int k = 0; k < 12; ++k)
+                    customTuning[(std::size_t) k].store (k < cents.size() ? cents[k].getFloatValue() : 0.0f, std::memory_order_relaxed);
+                customTuningName = tree.getProperty ("customTuningName").toString();
+            }
+            for (const char* key : { "legacyCore", "legacyVersion", "pluginVersion", "stateVersion", "customTuning", "customTuningName" })
                 tree.removeProperty (key, nullptr);
             state.replaceState (tree);
             if (juce::MessageManager::existsAndIsCurrentThread())
@@ -431,6 +450,24 @@ void ZygoteTuneProcessor::pollStudio()
 juce::AudioProcessorEditor* ZygoteTuneProcessor::createEditor()
 {
     return new ZygoteTuneEditor (*this);
+}
+
+bool ZygoteTuneProcessor::loadScala (const juce::File& file, juce::String& message)
+{
+    tune::TuningTable table;
+    std::string name, error;
+    if (! tune::parseScala (file.loadFileAsString().toStdString(), table, name, error))
+    {
+        message = error;
+        return false;
+    }
+    for (std::size_t k = 0; k < 12; ++k)
+        customTuning[k].store ((float) table.cents[k], std::memory_order_relaxed);
+    customTuningName = name.empty() ? file.getFileNameWithoutExtension() : juce::String (name);
+    if (auto* p = state.getParameter (params::id::tuning))
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) tune::kCustomTuning));
+    message = "Tuning: " + customTuningName;
+    return true;
 }
 
 } // namespace zygote
