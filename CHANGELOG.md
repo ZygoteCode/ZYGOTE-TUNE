@@ -4,6 +4,68 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-22
+
+Every price that 0.5.0 paid for its improvements, measured again and paid back where the measurement says it can be;
+where it cannot, the reason is measured too. Nothing in this release makes a number of 0.5.0 worse unless said below.
+
+### Added
+- **Rescue Auto** (new switch, off by default): Rescue waits while the singer has shown to be in tune and steps in as soon
+  as they are not. A singer in tune keeps 96–97 % of the time on the right note with Rescue on (0.5.0: 94–95 %); a singer
+  always ~70 cents off keeps 83–84 % instead of 86–87 %, because Auto first has to learn that they are off. Hence a switch.
+- **The singer, in words**: the Rescue card tells how sharp or flat the singer is, how squeezed the intervals and how large
+  the errors, also with Rescue off.
+- **Old sessions sound as they did.** A session saved before 0.5.0 opens with the engine of 0.4.1, identical to it sample
+  for sample (real and synthetic voices, Live, Standard and High, Formant Contrast included), with a banner and
+  **USE THE NEW CORE** to move it on. The choice is saved with the session.
+- Research tools: `zygote_tune_host`, a VST3 host that renders WAV files through any plug-in block by block like a DAW, and
+  `run_transposition_meter.py`, a transposition meter that a change of timbre cannot fool.
+
+### Fixed
+- **No tail after a sudden silence in Live.** A transposed voice cut to digital silence rang for ~35 ms at −41…−66 dBFS (the
+  formant filter's 20 Hz split let the fundamental through). Now, after 32 samples of digital silence, that part fades out in
+  1 ms and starts again from rest: the output is exactly silent within 7 ms of the engine's delay. Anything that is not
+  exactly silent comes out as in 0.5.0, and DC still passes exactly.
+- **Samples that are not numbers** (NaN, ±∞ from a broken host or plug-in upstream) continue the last good one and fade out
+  instead of becoming zeros: the output stays within −63…−65 dB of the clean one (0.5.0: −22…−30 dB) and no longer shifts.
+
+### Changed
+- **Live formant filter about 60 % cheaper** (real FFTs, float taps with AVX2, vector exponentials), same output within
+  −140 dB. The one number that moves: artefacts with a DC offset at ±500 cents, −162 → −156 dB (0.4.1: −113 dB), below the
+  noise of a 24-bit file.
+  Measured against 0.5.0 with the machine busy (two interleaved runs, numbers inflated for every version): Live
+  8.7–9.3 % instead of 9.6–9.9 %, transposing 11.9–12.4 % instead of 12.9–13.5 % (an earlier, quieter run: 10.8–11.4 %
+  instead of 13.2–14.0 %). Still above 0.4.1 (7.4–8.8 / 7.8–8.4 %), whose formants simply followed the pitch.
+- 84 parameters (Rescue Auto).
+
+### Measured, not changed
+- **Slow legato steps** still wait for a little more evidence than in 0.4.1 (Standard on vocadito: 4.1 % of the notes more
+  than 50 ms late, 0.4.1: 2.5 %). A rule that changes note sooner once the voice rests elsewhere made them arrive sooner
+  (2.7 %), but it also followed singers who drift 50 cents inside a note instead of bringing them back (note centres
+  1.35 → 1.58 cents), and every narrower version kept the cost with less of the gain. Not adopted.
+- **Live transposition precision**: the 0.5.0 "1.3–1.6 cents instead of 0.8–0.9" was mostly the meter. A pitch tracker on
+  the output reads a different pitch when the spectral envelope changes: a fixed ±12 dB EQ on a plain resampler, which cannot
+  move a pitch, raised that number from 0.76 to 1.23 cents. Measured with the new meter (the same EQ moves it by 0.00): Live
+  with the formants kept 0.60 / 0.65 cents median at +300 / −300, formants moving with the pitch (0.4.1) 0.40 / 0.41, and
+  Standard (PSOLA, which has always kept them) 0.73 / 0.84. Keeping formants still while the pitch moves costs a fraction of
+  a cent; Live pays it less than Standard. On steady synthetic notes the error is 0.000 cents.
+- **Vibrato 100 %** stays as in 0.5.0 (3 cents smaller on average in Standard and High, medians as in 0.4.1): every way of
+  keeping more of it made the notes less precise (a notch at the vibrato rate: +1.7 cents of vibrato for up to +0.7 cents on
+  the 90th percentile of the note centres; a slow centre: the whole vibrato, but note centres 8 times less precise).
+- **Full-scale input transposed in Live** comes out 2–3 dB lower, as in 0.5.0: with the formants put back the waveform has
+  higher peaks and the true-peak limiter keeps them under the ceiling. Not a defect.
+
+### Validation
+- pluginval 1.0.4, strictness 10 (GUI tests skipped): **SUCCESS**, including Steinberg's VST3 validator, state restoration,
+  automation, parameter thread safety and fuzzing.
+- In a VST3 host the plug-in gives bit-identical output with blocks of 32, 333, 512 and 4096 samples (Live, Standard, High).
+- Standard, High and Ultra give the output of 0.5.0 sample for sample; Live matches 0.5.0 on every measured number (sung
+  recordings of vocadito and VocalSet, vibrato, note decisions, Rescue, transposition, level); sessions saved before 0.5.0
+  match 0.4.1 sample for sample; Out Of Control: 1656 planner renders identical.
+- 134 DSP and 12 plug-in test cases pass.
+- Compared internally with other pitch correctors installed on the development machine, through the same host and meter;
+  those numbers are not published.
+
 ## [0.5.0] - 2026-12-21
 
 A professional producer tried 0.4.1 and told us what was wrong with it. Every point was reproduced with a measurement

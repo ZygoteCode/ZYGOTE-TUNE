@@ -171,11 +171,19 @@ davvero stonato. Ogni punto è stato prima riprodotto con una misura.
   0.2 cent contro i formanti che seguono l'altezza, lo Standard (PSOLA) 0.35–0.4. Su note ferme sintetiche l'errore è zero.
   Provati senza frutto: hop di 128 campioni, lisciatura di 30–120 ms (formanti meno precisi), filtro tenuto fermo finché
   l'inviluppo non cambia, compensazione della fase più forte o tolta (senza, l'hard tune Live passa da 0.80 a 0.91 cent).
-- **Coda dopo un silenzio** (35 ms a −41…−66 dBFS): il pareggio di livello di ogni progetto agiva anche sotto 60 Hz e la
-  separazione a 20 Hz lasciava passare la fondamentale a −40 dB. Provati: separazione a 5 Hz (−70 dBFS per 30 ms a −500 cent),
-  pareggio lento con separazione a 2 Hz sull'uscita (coda a −83 dBFS per centinaia di ms). Tenuto: tutto nel filtro, neutro sotto
-  60 Hz, continua con guadagno esattamente 1 (la somma dei tappi corretta con una Hann larga) e nessun pareggio di livello in
-  Live: silenzio 6 ms dopo il ritardo del motore, continua esatta.
+- **Coda dopo un silenzio** (35 ms a −41…−66 dBFS): la separazione a 20 Hz lasciava passare la fondamentale a −40 dB e
+  risuonava. Provati: separazione a 5 Hz (−70 dBFS per 30 ms a −500 cent), pareggio lento con separazione a 2 Hz sull'uscita
+  (coda a −83 dBFS per centinaia di ms), tutto nel filtro con la continua esatta per progetto (pareggio solo in banda, somma
+  dei tappi corretta con una Hann larga) e nessun pareggio lento in Live. Quest'ultimo chiudeva la coda, ma le misure finali
+  hanno mostrato prezzi: il pareggio che cambia a ogni progetto solo in una banda ruota la fase delle armoniche e sul
+  vibrato tenuto gli scatti crescevano (0.41 → 0.48 al secondo), i cambi di nota pure (0.38 → 0.45); senza pareggio lento lo
+  scarto di livello nelle trasposizioni si allargava (+0.84 → +0.91 dB in su, +0.89 → +1.14 in giù). Isolati uno per uno con
+  interruttori di prova (pareggio in banda o uniforme, correzione della continua, separazione, regola dei legati): con tutto
+  come nella 0.5.0 le misure tornano identiche. Varianti provate per tenere la continua esatta senza separazione: pareggio
+  lisciato a 40 ms (scatti a posto, livello peggio), pareggio uniforme (continua a ±15–20 %), fasi confrontate alla stessa
+  frequenza (misto). **Tenuto**: il percorso audio della 0.5.0 (separazione, pareggio uniforme, pareggio lento) e in più,
+  dopo 32 campioni di silenzio digitale, la parte sotto 20 Hz si spegne in 1 ms e riparte da ferma. Coda: zero 20 ms dopo
+  il taglio; continua: 0.04998 / 0.05009 su 0.05.
 - **CPU del filtro Live**: il conto dei cicli (QueryThreadCycleTime) diceva ~128 mila cicli per progetto e ~940 per campione.
   FFT reali, tappi in float con AVX2, exp vettoriali: circa −60 %. Progettare ogni 512 campioni costava formanti (scartato).
   La ricerca ristretta nell'analisi breve del Live costava precisione nell'hard tune (0.80 → 0.83 cent): tenuta solo
@@ -185,13 +193,12 @@ davvero stonato. Ogni punto è stato prima riprodotto con una misura.
   La prima versione ("più di 45 cent dalla nota") faceva ondeggiare una nota tenuta a metà fra due semitoni: il test vecchio
   l'ha trovato. Una versione più stretta (entro 35 cent da un'altra nota) toglieva tutto il guadagno: su vocadito la nota
   nuova arriva spesso a 35–50 cent. "Ha lasciato la nota" = era entro 25 cent da essa nei 300 ms prima. Le misure finali
-  sull'audio hanno poi mostrato che in Standard e High la regola seguiva anche chi scivola di 50 cent dentro una nota
-  (centri 1.35 → 1.58 cent; con "lasciata in meno di 150 ms" ancora 1.40): tenuta solo nel Live, dove non toglie niente.
-  Anche la media della correzione sul periodo nel PSOLA è stata tolta (hard tune meno esatto). Standard, High e Ultra
-  danno così l'uscita della 0.5.0 bit per bit.
-- **Live, vibrato tenuto**: i salti brevi misurati sull'uscita crescono un poco (0.41 → 0.48 al secondo su un gruppo di
-  registrazioni, uguali o +0.05 su altri due). Causa: la compensazione di fase del filtro (senza: 0.31, ma l'hard tune passa
-  da 0.80 a 0.89 cent e il vibrato spento lascia più cambi sbagliati). Tenuta com'è.
+  sull'audio hanno poi mostrato che la regola segue anche chi scivola di 50 cent dentro una nota: in Standard e High i
+  centri delle note peggiorano (vocadito 1.35 → 1.58 cent; con "lasciata in meno di 150 ms" ancora 1.40), nel Live il p90
+  dei centri su VocalSet (34.8 → 36.2) e i cantanti stonati simulati (+0.01…0.03 cambi al secondo; pesarla con quanto il
+  cantante appreso è stonato toglie metà del costo e metà del guadagno). **Tolta del tutto**: il tracciatore è quello
+  della 0.5.0. Anche la media della correzione sul periodo nel PSOLA è stata tolta (hard tune meno esatto). Standard,
+  High e Ultra danno così l'uscita della 0.5.0 bit per bit.
 - **Vibrato 100 %** in media 3 cent più piccolo: ogni modo di tenerne di più costa precisione sulle note (filtro a tacca alla
   velocità del vibrato: +1.7 cent di vibrato, p90 dei centri +0.1–0.7 cent; centro lento: vibrato intero ma centri 8 volte
   meno precisi). Non cambiato.

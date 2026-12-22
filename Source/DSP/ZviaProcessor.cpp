@@ -469,24 +469,22 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             eDry += dryAc[c] * dryAc[c];
             eWet += wetOut[c] * wetOut[c];
         }
-        // Live needs no level match: its engine is a delay line, and its formant filter keeps the level of the voice
-        // design by design. So DC and consonants pass at their level and a sudden silence ends as soon as the filter's
-        // taps run out. (The engine of 0.4.1, for its sessions, matches as it did.)
-        const bool matchLevel = ! useLive || config.legacy041;
-        if (wet > 0.5 && matchLevel)
+        if (wet > 0.5)
         {
             levelDry = eDry + aLevel * (levelDry - eDry);
             levelWet = eWet + aLevel * (levelWet - eWet);
         }
-        const double gainTarget = matchLevel ? std::clamp (std::sqrt ((levelDry + 1.0e-12) / (levelWet + 1.0e-12)), 0.708, 1.413) : 1.0;
-        levelGain = matchLevel ? gainTarget + aLevelGain * (levelGain - gainTarget) : 1.0;
+        const double gainTarget = std::clamp (std::sqrt ((levelDry + 1.0e-12) / (levelWet + 1.0e-12)), 0.708, 1.413);
+        levelGain = gainTarget + aLevelGain * (levelGain - gainTarget);
 
         double dryMono = 0.0, tunedMono = 0.0, dryOut[PsolaShifter::kMaxChannels] {}, yOut[PsolaShifter::kMaxChannels] {};
         double peak = 0.0;
         for (int c = 0; c < C; ++c)
         {
             const double dry = dryAc[c] + dcOut[c];
-            const double tuned = dry + wet * (wetOut[c] * levelGain + dcOut[c] - dry);
+            // The level match leaves DC and the subsonic part of the Live path alone.
+            const double low = useLive && config.liveFormants.enabled ? (1.0 - levelGain) * envFilter.subsonicPart (c) : 0.0;
+            const double tuned = dry + wet * (wetOut[c] * levelGain + low + dcOut[c] - dry);
             dryMono += dry;
             tunedMono += tuned;
             dryOut[c] = dry;

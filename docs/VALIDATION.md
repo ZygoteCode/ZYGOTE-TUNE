@@ -58,9 +58,10 @@ confidenza, 5 classi). Esclusi i frame entro 30 ms dai bordi di voicing e i prim
   superiore.
 
 ## 6. Confronto con prodotti commerciali
-Non eseguito: richiede le licenze dei prodotti e lo stesso materiale reale a pari tonalità, target,
-loudness e latenza. Il protocollo resta quello della specifica (sez. 16.5); nessuna superiorità è
-dichiarata finché non viene eseguito.
+Eseguito internamente nella 0.6.0 con i correttori installati sulla macchina di sviluppo: stesso host VST3
+(`zygote_tune_host`), stesse registrazioni (vocadito), stessa tonalità e stesso misuratore. I risultati non sono
+pubblicati e **nessuna superiorità è dichiarata**: un solo dataset, impostazioni scelte da noi, nessun test d'ascolto, un
+prodotto non caricabile nell'host. Il confronto ha aperto le voci 10 e 11 della roadmap.
 
 ## 7. Test d'ascolto
 Previsti (ABX/MUSHRA su naturalezza, timbro, vibrato, transizioni, artefatti, intonazione
@@ -328,3 +329,103 @@ renderer 0.4.1 non ha il modo `--plan`).
   sbavature, glissati e slur, Rescue, guida (mai udibile: uscita identica bit per bit), Formant in ogni qualità e motore, manopole trascinate col mouse
   nelle due viste, FIND KEY.
 - Ancora da fare: prove d'ascolto, prove con cantanti stonati veri, DAW e pluginval.
+
+### 8.11 v0.6.0 — i prezzi della 0.5.0
+
+Ogni prezzo della 0.5.0 rimisurato sulle stesse registrazioni e con gli stessi strumenti della 8.10, contro la 0.5.0
+(`Research/Tools/zygote_tune_render_v0.5.0.exe`) e, dove dice qualcosa, contro la 0.4.1. Dove si poteva ripagare senza
+peggiorare un altro numero è stato fatto; dove no, la ragione è misurata ("Provato e non tenuto").
+
+#### Uscita identica dove nulla doveva cambiare
+
+- **Standard, High, Ultra**: l'uscita della 0.5.0 campione per campione (3 brani vocadito, impostazioni naturali, hard e
+  ±300 cent: differenza massima 0). Su vocadito e VocalSet ogni numero della 8.10 è uguale.
+- **Live**: l'uscita della 0.5.0 a meno della precisione dei tappi in float e del silenzio digitale (sotto). Su vocadito
+  (hard, naturale, ±300 cent, livelli), VocalSet e vibrato ogni numero della 8.10 è uguale.
+- **Pianificatore**: identico alla 0.5.0 in ogni qualità: nota giusta, cambi sbagliati, arrivo sulla nota, Rescue.
+- **Sessioni salvate prima della 0.5.0**: motore della 0.4.1, uguale al renderer 0.4.1 campione per campione (5 ingressi
+  × Live, Standard, High × predefiniti 0.4.1, hard, ±300 cent, Formant Contrast: differenza massima 0).
+- **Out Of Control**: 1656 render del pianificatore identici bit per bit (alla 0.5.0 e quindi alla 0.4.1).
+
+#### Rescue Auto (`run_rescue_benchmark.py`, 91 melodie, Live / Standard / High)
+
+| cantante | Rescue (come nella 0.5.0) | Rescue + **Auto** |
+|---|---|---|
+| intonato | 0.938 / 0.938 / 0.950 | **0.962 / 0.962 / 0.969** |
+| sempre calante o crescente (~70 cent) | 0.859 / 0.855 / 0.866 | 0.829 / 0.839 / 0.841 |
+| intervalli stretti (75 %) | 0.713 / 0.716 / 0.732 | 0.705 / 0.710 / 0.714 |
+| irregolare (75 cent per nota) | 0.618 / 0.613 / 0.625 | 0.613 / 0.607 / 0.604 |
+| scarso (tutto insieme) | 0.602 / 0.589 / 0.595 | 0.599 / 0.593 / 0.594 |
+| disperato | 0.392 / 0.381 / 0.380 | 0.387 / 0.388 / 0.384 |
+
+- Auto aspetta finché il cantante non si mostra stonato: chi è intonato perde con Rescue acceso 1 punto invece di 3–4; chi
+  stona sempre ne perde 2–3, perché Auto deve prima impararlo. Per questo è un interruttore, spento di default.
+- La lettura del cantante (scarto, intervalli, errori) si impara anche con Rescue spento (test: −68 cent letti entro 25).
+
+#### Silenzio improvviso, continua, campioni non numerici (`run_quality_benchmark.py`, robustezza)
+
+- Stop digitale in Live trasposto di ±500 cent: coda 33–48 ms → **5 ms**, poi zero esatto (prima: energia a −76…−84 dB
+  ancora dopo 20 ms, ultimo campione non nullo dopo un secondo). Continua di 0.05 in ingresso: 0.04998 / 0.05009 in uscita.
+- NaN e ±∞ in ingresso: scarto massimo dall'uscita senza errori −22…−30 dB → **−63…−65 dB**, nessuno spostamento (era
+  3.4 ms a +500 cent).
+- THD+N, rumore fra le armoniche, IMD, clic, transitori e stereo: identici alla 0.5.0. Unico numero più alto: gli
+  artefatti con un ingresso in continua nel Live a ±500 cent, −162 → −156 dB (tappi in float, sotto il rumore di un file a
+  24 bit; 0.4.1: −113 dB).
+
+#### Precisione della trasposizione (`run_transposition_meter.py`, vocadito, mediana in cent, +300 / −300)
+
+| | 0.4.1 | 0.5.0 | 0.6.0 |
+|---|---|---|---|
+| Live | 0.40 / 0.41 | 0.60 / 0.65 | **0.60 / 0.65** |
+| Standard | 0.74 / 0.83 | 0.73 / 0.84 | **0.73 / 0.84** |
+| EQ fisso sull'uscita di un ricampionatore (controllo) | | | 0.41 / 0.41 |
+
+- Il misuratore trova ogni armonica chiara dell'ingresso nell'uscita e prende la mediana dei rapporti di frequenza: un EQ
+  fisso non lo sposta (il vecchio "scarto di shift" passava da 0.76 a 1.23 cent con ±12 dB di EQ). Tenere fermi i formanti
+  mentre l'altezza si sposta costa al Live 0.2 cent rispetto alla 0.4.1, che li spostava con l'altezza: invariato dalla
+  0.5.0 e molto sotto la soglia d'udibilità. Lo Standard (PSOLA, che li ha sempre tenuti fermi) è uguale nelle tre versioni.
+
+#### CPU (`zygote_tune_perf`, 48 kHz, stereo, un core)
+
+| | 0.4.1 | 0.5.0 | 0.6.0 |
+|---|---|---|---|
+| Live, naturale | 7.4–8.8 % | 9.6–9.9 % | **8.7–9.3 %** |
+| Live, +300 cent | 7.8–8.4 % | 12.9–13.5 % | **11.9–12.4 %** |
+| Standard | 13.9–15.3 % | 15.5–16.3 % | 14.7–15.0 % |
+| High | 13.8–14.5 % | 15.4–15.9 % | 14.8–15.1 % |
+| Ultra | 14.0–14.4 % | 14.1–15.5 % | 13.7–15.8 % |
+
+- Due esecuzioni alternate con la macchina occupata da altre sessioni: numeri gonfiati per tutte le versioni e rumorosi.
+  Una misura precedente con meno carico, sul filtro quasi uguale: Live 9.5 contro 9.7–10.0 %, +300 cent 10.8–11.4 contro
+  13.2–14.0 %. Standard, High e Ultra hanno l'uscita della 0.5.0: le loro differenze sono rumore.
+- Il filtro dei formanti del Live costa circa il 60 % di cicli in meno (conto dei cicli del thread: progetto ~128 → ~80 mila
+  cicli, FIR −70 %). Il Live resta sopra la 0.4.1, che non teneva fermi i formanti.
+
+#### Host VST3, pluginval, confronto
+
+- pluginval 1.0.4 (Windows), strictness 10, `--skip-gui-tests`: **SUCCESS**, 21 gruppi di test compreso il validatore VST3
+  di Steinberg, ripristino dello stato, automazione, thread safety dei parametri e fuzzing.
+- `zygote_tune_host` (nuovo, JUCE): l'uscita del VST3 è identica bit per bit con blocchi di 32, 333, 512 e 4096 campioni
+  (Live, Standard, High, anche trasposti di due ottave). Ripetuto sul binario finale, come pluginval.
+- Confronto interno con altri correttori: sezione 6.
+
+#### Provato e non tenuto
+
+- **Legati lenti** (5.10): un cambio di nota a metà prova quando la voce ha lasciato la nota e riposa altrove anticipava i
+  legati (VocalSet in Live: note oltre 50 ms 4.8 → 3.7 %; vocadito in Standard 4.1 → 2.7 %) ma seguiva chi scivola dentro
+  una nota (centri: VocalSet Live p90 34.8 → 36.2, vocadito Standard mediana 1.35 → 1.58, High p90 21.3 → 24.5).
+- **Correzione media sul periodo nel PSOLA**: −0.4 dB di rumore fra le armoniche, ma hard tune meno esatto (vocadito, p90
+  3.9 → 4.0 cent, frame oltre 25 cent 1.8 → 1.9 %).
+- **Filtro Live senza separazione a 20 Hz** (continua esatta per progetto, pareggio solo in banda, niente pareggio lento):
+  coda chiusa, ma più scatti sul vibrato tenuto (0.41 → 0.48 al secondo) e scarto di livello più largo nelle trasposizioni
+  (fino a +1.14 dB invece di +0.89). Varianti (pareggio lisciato, uniforme, fasi confrontate alla stessa frequenza) in 8.4.
+- **Scivolate nette** per il cantante calante (roadmap 10): attesa più breve ma più cambi sbagliati sul vibrato (Live
+  +0.03, Standard +0.04 al secondo).
+- **Vibrato 100 % più largo**: filtro a tacca (+1.7 cent di vibrato, p90 dei centri fino a +0.7), centro lento (vibrato
+  intero, centri 8 volte meno precisi).
+
+#### Test
+
+- 134 casi DSP e 12 del plug-in, tutti verdi. Nuovi: coda dopo uno stop digitale, campioni non numerici, legato lento seguito una volta sola, Rescue Auto e
+  lettura del cantante, sessioni vecchie col motore 0.4.1.
+- Ancora da fare: prove d'ascolto, cantanti stonati veri, prove a mano nelle DAW, voci 10–12 della roadmap.

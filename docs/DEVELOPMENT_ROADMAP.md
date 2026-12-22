@@ -45,6 +45,11 @@ difetti trovati corretti; 199 preset.
    produttore). ~~Confronto con i correttori commerciali~~ (0.6.0, interno, non pubblicato). Da fare con persone vere: prove
    d'ascolto di Rescue con cantanti stonati.
 10. Aperto dal confronto (0.6.0): un cantante calante che sale di un tono con una scivolata resta sulla nota vecchia finché la
-    voce non passa la metà strada (8 % dei frame a due semitoni dalla nota intesa, 5 % con Rescue; altri correttori 3–4 %).
-    Una regola sulle scivolate nette accorciava l'attesa ma faceva tornare i cambi sbagliati sul vibrato: da studiare.
-11. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).
+    voce non passa la metà strada (8 % dei frame a due semitoni dalla nota intesa, 5 % con Rescue; gli altri correttori
+    provati ne fanno meno). Una regola sulle scivolate nette accorciava l'attesa ma faceva tornare i cambi sbagliati sul
+    vibrato: da studiare.
+11. Aperto dal confronto (0.6.0): con le impostazioni naturali un altro correttore conserva meglio la periodicità della voce e
+    perde meno voicing nell'uscita. Da studiare dove si perde (giunzioni del Live, grani del PSOLA, attacchi).
+12. Legati lenti in Standard: il 4.1 % delle note arriva oltre 50 ms dopo (0.4.1: 2.5 %). Ogni regola provata nella 0.6.0
+    seguiva anche chi scivola dentro una nota: serve una prova che distingua un legato da una deriva.
+13. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).

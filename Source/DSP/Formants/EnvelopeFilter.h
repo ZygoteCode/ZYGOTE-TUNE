@@ -93,7 +93,7 @@ public:
         harmonic, which bends the pitch by a few cents; the engine bends it back. 1 at rest. */
     [[nodiscard]] double pitchTrim() const noexcept { return trimRatio; }
 
-    /** The part of the current output below 20 Hz, which passed unfiltered (0 for Live: there it is filtered, with gain 1). */
+    /** The part of the current output below 20 Hz, which passed unfiltered. */
     [[nodiscard]] double subsonicPart (int channel) const noexcept { return low[(std::size_t) channel]; }
 
 private:
@@ -138,7 +138,6 @@ private:
     std::array<double, kMaxHarmonics + 1> harmonicLevel {}, harmonicPhase {}; // input level (ln), phase of the current design
     std::array<double, kMaxHarmonics + 1> harmonicPower {};                    // exp (2 harmonicLevel)
     std::array<double, 32> tailTaper {};                                       // raised cosine over the last 32 taps
-    std::array<double, kMaxTaps> dcShape {};                                   // Live: where the missing DC gain goes
     int harmonicCount = 0;
     double trimRatio = 1.0;
 
@@ -157,6 +156,8 @@ private:
     std::array<std::array<float, 2 * kMaxTaps>, kMaxChannels> history {}; // newest first, written twice
     std::array<Svf, kMaxChannels> subsonic; // below 20 Hz: passes unfiltered
     std::array<double, kMaxChannels> low {};
+    int silentRun = 0, silentNeeded = 32; // Live: samples of digital silence so far, and how many stop the subsonic part
+    double lowFade = 1.0, fadeStep = 1.0 / 48.0;
     int historyPos = 0;
 
     double envContrast = 0.0;

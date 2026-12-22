@@ -31,14 +31,6 @@ void EnvelopeFilter::prepareLive (double sampleRate, int numChannels, const Live
 {
     prepare (sampleRate, numChannels, 0);
     liveMode = true;
-    // Live: everything goes through the filter (a 20 Hz split let the fundamental of a voice through at -40 dB, to ring
-    // on for 35 ms after a sudden silence), and each design passes DC with gain 1 exactly: what the 256 taps leave of
-    // the sum is added back as a broad Hann over all of them, which moves nothing above a few hundred Hz.
-    double sum = 0.0;
-    for (int i = 0; i < taps; ++i)
-        sum += dcShape[(std::size_t) i] = 0.5 - 0.5 * std::cos (kTwoPi * (i + 0.5) / taps);
-    for (int i = 0; i < taps; ++i)
-        dcShape[(std::size_t) i] /= sum;
     tuning = constants;
     hop = std::clamp (constants.hop, 32, kHop) * std::max (1, (int) std::lround (fs / 48000.0));
     settleUpdates = std::max (1, (int) std::lround (0.032 * fs / hop));
@@ -51,6 +43,8 @@ void EnvelopeFilter::prepare (double sampleRate, int numChannels, int latencySam
     settleUpdates = 6;
     liveMode = false;
     fs = sampleRate > 0.0 ? sampleRate : 48000.0;
+    silentNeeded = std::max (8, (int) std::lround (fs / 1500.0)); // 32 samples at 48 kHz
+    fadeStep = 1.0 / std::max (1.0, 0.001 * fs);                  // 1 ms
     taps = fs > 100000.0 ? kMaxTaps : kMaxTaps / 2; // the formants need the same resolution in Hz
     grid = 2 * taps;
     channels = std::clamp (numChannels, 1, kMaxChannels);
@@ -130,6 +124,8 @@ void EnvelopeFilter::reset() noexcept
     envWeight = 1.0;
     harmonicPhase.fill (0.0);
     harmonicCount = 0;
+    silentRun = 0;
+    lowFade = 1.0;
     trimRatio = 1.0;
     frozenValid = false;
     voicedUpdates = 0;
@@ -337,8 +333,8 @@ void EnvelopeFilter::design (double beta, double engineBeta, bool voiced, bool w
         for (int h = 1; h <= harmonicCount; ++h)
             after += harmonicPower[(std::size_t) h] * twice[(std::size_t) h - 1];
         const double match = after > 0.0 ? std::clamp (0.5 * std::log (before / after), -1.0, 1.0) : 0.0;
-        for (int k = 0; k <= grid / 2; ++k)
-            logGain[(std::size_t) k] += match * gainBand[(std::size_t) k];
+        for (int k = 0; k <= grid / 2; ++k) // the same at every frequency: a level, which turns no phase
+            logGain[(std::size_t) k] += match;
     }
 
     // 4. Minimum-phase FIR: folded real cepstrum of ln G, exp, inverse transform, 256 taps. Every sequence is real, so
@@ -358,15 +354,6 @@ void EnvelopeFilter::design (double beta, double engineBeta, bool voiced, bool w
     for (int i = 0; i < taps; ++i)
     {
         hTarget[(std::size_t) i] = cepstrum[(std::size_t) i] * (i < taps - 32 ? 1.0 : tailTaper[(std::size_t) (i - (taps - 32))]);
-    }
-    if (liveMode)
-    {
-        double sum = 0.0;
-        for (int i = 0; i < taps; ++i)
-            sum += hTarget[(std::size_t) i];
-        const double missing = std::exp (logGain[0]) - sum;
-        for (int i = 0; i < taps; ++i)
-            hTarget[(std::size_t) i] += missing * dcShape[(std::size_t) i];
     }
     identity = false;
 }
@@ -479,11 +466,29 @@ void EnvelopeFilter::run (double* io, int numChannels, double beta, double engin
 {
     const int C = std::min (numChannels, channels);
     historyPos = (historyPos + taps - 1) & (taps - 1);
-    // PSOLA / HNM: DC and anything below 20 Hz pass as they are (the LPC designs have no exact gain there). Live: its
-    // designs are neutral below 60 Hz and exact at DC, so everything goes through and a silence ends with the taps.
+    // DC and anything below 20 Hz pass as they are: the designs have no exact gain there. Live: when the voice stops
+    // dead (a digital silence, 32 samples at 48 kHz) that part fades out in 1 ms and its filter starts again from rest,
+    // so the output ends with the filter's taps instead of ringing on for ~35 ms (the SVF lets the fundamental of a
+    // voice through at -40 dB). Anything that is not exactly silent is left as it was.
+    if (liveMode)
+    {
+        bool silent = true;
+        for (int c = 0; c < C; ++c)
+            silent = silent && io[c] == 0.0;
+        silentRun = silent ? std::min (silentRun + 1, silentNeeded) : 0;
+        if (silentRun >= silentNeeded)
+            lowFade = std::max (0.0, lowFade - fadeStep);
+        else
+            lowFade = lowFade == 0.0 ? 1.0 : std::min (1.0, lowFade + fadeStep); // from rest: as at the start
+        if (lowFade == 0.0)
+            for (int c = 0; c < C; ++c)
+                subsonic[(std::size_t) c].reset();
+    }
     for (int c = 0; c < C; ++c)
     {
-        low[(std::size_t) c] = liveMode ? 0.0 : subsonic[(std::size_t) c].process (io[c]).lp;
+        low[(std::size_t) c] = subsonic[(std::size_t) c].process (io[c]).lp;
+        if (liveMode && lowFade < 1.0)
+            low[(std::size_t) c] *= lowFade;
         history[(std::size_t) c][(std::size_t) historyPos] = history[(std::size_t) c][(std::size_t) (historyPos + taps)] = (float) (io[c] - low[(std::size_t) c]);
     }
     if (++hopCounter >= hop)

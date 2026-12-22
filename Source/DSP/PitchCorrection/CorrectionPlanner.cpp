@@ -47,8 +47,6 @@ void CorrectionPlanner::prepare (double sampleRate, double hopSeconds, int looka
     fs = sampleRate > 0.0 ? sampleRate : 48000.0;
     hop = std::clamp (hopSeconds, 0.0005, 0.02);
     frameRate = 1.0 / hop;
-    settleFrames = std::max (4, (int) std::lround (0.030 * frameRate));
-    leftFrames = std::max (8, (int) std::lround (0.300 * frameRate));
     lookahead = std::clamp (lookaheadFrames, 0, kMaxLookahead);
 
     // Calibrate the humanisation band-pass so that its output has unit RMS at this frame rate.
@@ -399,31 +397,6 @@ void CorrectionPlanner::track() noexcept
         if (settings.rescue)
             cost *= 1.0 + 3.0 * clamp01 (settings.rescueHold) * rescueNeed();
         cost *= (melisma ? 0.6 : 1.0) * (early + (1.0 - early) * smoothstep (ageMs, 40.0, 100.0));
-        // Live (no lookahead): a voice that has left the note it held and come to rest elsewhere, with no vibrato in
-        // sight, has changed note: half the evidence will do. At rest means within 12 cents for 30 ms, which a vibrato
-        // never is (its peaks stay that long only within ~35 cents); left means more than 45 cents away now and within
-        // 25 cents of the held note in the 300 ms before (a voice that rests half-way between two notes, or wanders
-        // there, has left nothing). With lookahead the path already sees where the voice goes, and there this rule also
-        // followed singers who drift 50 cents off within a note, instead of bringing them back.
-        if (const int heldNote = tracker.noteAt (0);
-            lookahead == 0 && heldNote >= 0 && seen.hint < 0.3 && k - trackedRunStart >= settleFrames)
-        {
-            double lo = 1.0e9, hi = -1.0e9;
-            for (long long j = k - settleFrames + 1; j <= k; ++j)
-            {
-                lo = std::min (lo, slot (j).in.cents);
-                hi = std::max (hi, slot (j).in.cents);
-            }
-            const double heldCents = 100.0 * heldNote + offset;
-            if (hi - lo < 12.0 && std::abs (0.5 * (lo + hi) - heldCents) > 45.0)
-            {
-                bool left = false;
-                for (long long j = k - settleFrames; j >= std::max (trackedRunStart, k - settleFrames - leftFrames) && ! left; --j)
-                    left = std::abs (slot (j).in.cents - heldCents) < 25.0;
-                if (left)
-                    cost *= 0.5;
-            }
-        }
         // A pitch that rests says more than one that moves.
         double speed = 0.0;
         if (voicedAt (k - 3) && voicedAt (k - 6))

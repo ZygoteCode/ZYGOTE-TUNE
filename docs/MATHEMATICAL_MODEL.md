@@ -250,15 +250,15 @@ suonata: una nota di meno di 30 ms è saltata, e con ≥ 30 ms di lookahead non 
 Note giuste (98 registrazioni con vibrato, note entro 35 cent dal semitono), 0.4.1 → 0.5.0: Live 0.860 → 0.990, Standard
 0.902 → 0.989, High 0.944 → 0.998; cambi di nota sbagliati al secondo 5.0 → 0.26, 3.3 → 0.23, 1.8 → 0.08.
 
-**Legati lenti nel Live** (v0.6.0). Senza lookahead un passaggio legato lento di un semitono, cantato senza vibrato,
-aspettava che la voce andasse lontano prima di pagare il cambio. Nel Live ora basta metà della prova (`c × 0.5`) quando la
-voce **ha lasciato** la nota tenuta e **riposa** altrove: ferma entro 12 cent per 30 ms (un vibrato non lo è mai: i suoi
-picchi restano così a lungo solo entro ~35 cent), a più di 45 cent dalla nota tenuta adesso ed entro 25 cent da essa nei
-300 ms prima, senza vibrato riconosciuto (`hint < 0.3`). L'ultima condizione distingue un legato da una voce che sta a
-metà fra due semitoni o vi oscilla lentamente: quella non ha lasciato niente e non cambia nota. In Standard, High e Ultra
-la stessa regola anticipava i legati (note oltre 50 ms 4.1 → 2.7 %) ma seguiva anche chi scivola calante o crescente di
-50 cent dentro una nota, invece di riportarlo (centri delle note su vocadito 1.35 → 1.58 cent, p90 in High 21.3 → 24.5):
-lì non c'è, e quelle qualità danno l'uscita della 0.5.0 bit per bit. Out Of Control non ne è toccato.
+**Legati lenti** (provato nella 0.6.0, non tenuto). Un passaggio legato lento di un semitono, cantato senza vibrato,
+aspetta che la voce vada lontano prima di pagare il cambio. Provata una regola a metà prova (`c × 0.5`) quando la voce
+**ha lasciato** la nota tenuta (entro 25 cent da essa nei 300 ms prima) e **riposa** altrove (ferma entro 12 cent per
+30 ms, a più di 45 cent, senza vibrato riconosciuto). Anticipa i legati (VocalSet in Live: note oltre 50 ms 4.8 → 3.7 %;
+vocadito in Standard 4.1 → 2.7 %) ma segue anche chi scivola di 50 cent dentro una nota invece di riportarlo: centri delle
+note su VocalSet in Live p90 34.8 → 36.2 cent, su vocadito in Standard mediana 1.35 → 1.58, in High p90 21.3 → 24.5; con
+la regola solo nel Live, sui cantanti stonati simulati più cambi dentro una nota (+0.01…0.03 al secondo). Le varianti
+provate (finestra di 100–200 ms invece di 300, regola pesata da quanto il cantante appreso è stonato) riducono il costo
+insieme al guadagno senza toglierlo. Non tenuta: il tracciatore resta quello della 0.5.0.
 
 ### 5.11 Osservatore del vibrato (v0.5.0) — `PitchCorrection/VibratoObserver`
 Nove osservatori (4–8 Hz, passo 0.5) modellano l'altezza come costante più fasore rotante e correggono entrambi con
@@ -450,14 +450,21 @@ minima della 8.3 lo riporta dove chiede il rapporto formantico `β`, senza laten
 - **Intonazione.** Un filtro che cambia ruota la fase di ogni armonica: `Δφ_h` in un hop `T` sposta la sua frequenza di
   `Δφ_h/(2π h f T)`. La media pesata con `a_h² h²` (il peso con cui le armoniche fissano il periodo della forma d'onda)
   è lo scarto d'altezza che il filtro introdurrebbe: il rapporto di lettura viene moltiplicato per il suo inverso.
-- **Livello e continua** (v0.6.0). Ogni progetto conserva da sé la potenza delle armoniche (`Σ a_h² G²(h f) = Σ a_h²`, entro
-  ±8.7 dB), con la correzione applicata solo dove il filtro lavora (`× gainBand`: nulla sotto 60 Hz). Sotto 60 Hz il filtro
-  è quindi neutro e la continua passa con guadagno **esattamente 1**: quel che la troncatura a 256 tappi toglie alla somma
-  dei tappi (fino al 3 % a ±500 cent) viene rimesso con una Hann larga quanto il filtro, che non sposta nulla sopra qualche
-  centinaio di Hz. Tutto il segnale attraversa il filtro e in Live non c'è il pareggio lento di livello della sezione 9 (il
-  motore è una linea di ritardo): un silenzio digitale finisce con i tappi del filtro, **6 ms** dopo il ritardo del motore e
-  poi zero esatto. Nella 0.5.0 il pareggio di ogni progetto agiva anche sotto 60 Hz e la parte sotto 20 Hz era separata con un
-  SVF che lasciava passare la fondamentale di una voce a −40 dB: dopo un silenzio improvviso risuonava per ~35 ms a −41…−66 dBFS.
+- **Livello, continua e silenzio** (v0.6.0). Ogni progetto conserva da sé la potenza delle armoniche
+  (`Σ a_h² G²(h f) = Σ a_h²`, entro ±8.7 dB) con lo stesso guadagno a tutte le frequenze: un livello, che non ruota la fase
+  di nessuna armonica. La parte sotto 20 Hz (SVF del secondo ordine) aggira il filtro e il pareggio lento della sezione 9,
+  quindi la continua passa esatta. Quell'SVF lascia però passare la fondamentale di una voce a −40 dB: dopo uno stop netto
+  risuonava per ~35 ms a −41…−66 dBFS. Ora, dopo 32 campioni (a 48 kHz) di **silenzio digitale** su tutti i canali, la parte
+  sotto 20 Hz si spegne in 1 ms e l'SVF riparte da fermo: l'uscita finisce con i tappi del filtro, al più 7 ms dopo il
+  ritardo del motore, poi zero esatto. Un segnale che non è esattamente zero non cambia.
+  Provato e scartato nella 0.6.0: tutto il segnale nel filtro, ogni progetto con la continua esatta (pareggio solo dove il
+  filtro lavora, somma dei tappi corretta con una Hann larga) e niente pareggio lento. Un guadagno che a ogni progetto cambia
+  in una banda sola ruota la fase delle armoniche (fase minima: trasformata di Hilbert del logaritmo del modulo; la rampa a
+  6–7.5 kHz pesa di più sulle armoniche forti fra 1 e 3 kHz): sul vibrato tenuto il misuratore contava più scatti (0.41 →
+  0.48 al secondo) e più cambi di nota (0.38 → 0.45). Lisciato nel tempo (τ = 40 ms) gli scatti tornavano quelli della 0.5.0
+  ma lo scarto di livello nelle trasposizioni si allargava (fino a +1.23 dB invece di +0.89); lo stesso guadagno a tutte le
+  frequenze toglieva gli scatti ma faceva uscire la continua con guadagno `e^m` (±15–20 % a ±500 cent); confrontare le fasi
+  del progetto vecchio e nuovo alla stessa frequenza nella compensazione dell'intonazione dava guadagni e perdite misti.
 - Progetto ogni 256 campioni, coefficienti interpolati campione per campione, dissolvenza verso l'identità in un hop.
   Progettare ogni 512 campioni allarga lo scarto dell'inviluppo (2.33 → 2.55 dB) e i salti di livello: resta 256.
 - **Calcolo** (v0.6.0). I tre passi del cepstrum e i livelli delle armoniche sono FFT di sequenze reali (`RealFft`: una
@@ -474,8 +481,8 @@ di EQ statico sull'uscita di un ricampionatore puro portano lo "scarto di shift"
 0.76 a 1.23 cent, quanto il filtro dei formanti. Il misuratore a rapporti trova ogni armonica chiara dell'ingresso
 nell'uscita (1–8, entrambe 20 dB sopra l'intorno) e prende la mediana dei rapporti di frequenza, senza pesi di livello:
 lo stesso EQ non lo sposta (0.40 → 0.40 cent). Con questo, sulle stesse registrazioni: formanti che seguono l'altezza
-(0.4.1) 0.40 / 0.41 cent mediani a +300 / −300; Live con i formanti al loro posto 0.60 / 0.66; Standard (PSOLA, che i
-formanti li tiene da sempre) 0.73 / 0.83 contro 0.38 / 0.43 senza. Su note ferme sintetiche l'errore è 0.000 cent con
+(0.4.1) 0.40 / 0.41 cent mediani a +300 / −300; Live con i formanti al loro posto 0.60 / 0.65; Standard (PSOLA, che i
+formanti li tiene da sempre) 0.73 / 0.84 contro 0.38 / 0.43 senza. Su note ferme sintetiche l'errore è 0.000 cent con
 e senza filtro: il resto è il prezzo di tenere fermi i formanti mentre l'altezza si muove (le armoniche cambiano livello
 attraversandoli, come in una voce vera), e il Live lo paga meno dello Standard. Hop più corto, lisciatura più lunga o
 filtro tenuto fermo finché l'inviluppo non cambia non lo riducono; la compensazione della fase (`trim`) serve
@@ -490,9 +497,9 @@ nell'hard tune (senza, 0.80 → 0.91 cent mediani su vocadito) e resta.
   Un offset non viene quindi modulato dalle finestre (niente ronzio verso il basso) e dry/bypass restano esatti.
   In Live la stima non serve (una linea di ritardo lascia passare la continua) e dalla 0.5.0 non è usata.
 - Livello: energie esponenziali (τ = 200 ms, solo nei frame voiced) `E_d` del dry AC e `E_w` del wet AC,
-  `g* = clamp(√((E_d+ε)/(E_w+ε)), 0.708, 1.413)`, `g` lisciato con τ = 50 ms e applicato al wet AC. Non in Live (v0.6.0): il
-  motore è una linea di ritardo e il filtro dei formanti conserva il livello progetto per progetto (8.4); solo il motore
-  0.4.1 delle vecchie sessioni (5.14) lo usa ancora.
+  `g* = clamp(√((E_d+ε)/(E_w+ε)), 0.708, 1.413)`, `g` lisciato con τ = 50 ms e applicato al wet AC. In Live la parte sotto
+  20 Hz che aggira il filtro dei formanti resta a guadagno 1 (8.4). Provato nella 0.6.0 senza pareggio in Live: lo scarto
+  di livello di una voce trasposta di ±300 cent si allargava (massimo +0.89 → +1.14 dB; scartato).
 - Campioni non numerici (NaN, ±∞; v0.6.0): proseguono l'ultimo campione buono e si spengono (×0.995 per campione a 48 kHz,
   −40 dB in ~20 ms). Un campione isolato non cambia l'uscita se non nei millisecondi attorno; in Live il motore può però
   giuntare su un altro periodo (la 0.5.0 li faceva diventare zeri, che lo spostavano più spesso: residuo dopo

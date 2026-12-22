@@ -334,8 +334,6 @@ private:
     double vibratoShare = 0.0;                // smoothed Separation::share
     double slowOffset = 0.0;                  // offset of the note body, smoothed over ~80 ms, carried across a glide
     long long trackedRunStart = 0;            // start of the voiced run at the newest frame
-    int settleFrames = 12;                    // 30 ms: how long a voice must rest to count as having changed note ...
-    int leftFrames = 120;                     // ... after it was on the note held within the 300 ms before
     double flat = 0.0, flat2 = 0.0;           // retune response of the vibrato-free path
     MelodyDecoder decoder;                    // Rescue: what the singer meant; it survives reset() (a stop)
     bool decoderReady = false;

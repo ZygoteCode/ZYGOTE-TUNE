@@ -42,7 +42,10 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
 - **Rescue, for singers who are far off key.** The nearest note is often not the one they meant. A Bayesian decoder learns, note by
   note, how flat or sharp the singer is, how much the intervals are squeezed and how large the errors are, and reads
   every syllable through those habits and the key. When the voice alone is not enough, a **guide** is: any voice or
-  instrument on the side-chain input tells the melody, in any octave, and is never heard.
+  instrument on the side-chain input tells the melody, in any octave, and is never heard. **Auto** lets Rescue wait while
+  the singer shows to be in tune, and the Rescue card tells in words how sharp or flat they sing, even with Rescue off.
+- **Old sessions stay as they were.** A session saved before 0.5.0 plays with the engine it was made with, sample for
+  sample, until you move it to the new core with one click.
 - **A vibrato worth adding.** It opens up, wanders from swing to swing as much as that of trained singers, hurries at the
   end of the note, and deepens the singer's own instead of beating against it.
 - **Retune Speed with a definition.** `R > 0` is the time to reach 90 % of the note (exponential,
@@ -100,8 +103,9 @@ with 200-step undo/redo and an A/B switch. (No ARA2: the Studio works from the p
 ## Measured results (synthetic material with exact ground truth, plus public datasets)
 
 All numbers come from the reproducible benchmarks in [`Research/Reports`](Research/Reports) and the
-test suite. Listening tests, DAW tests and comparisons with commercial products have **not** been
-done, so **no superiority over any product is claimed**.
+test suite. The VST3 passes pluginval at strictness 10 and gives bit-identical output with any host block size. Listening
+tests have **not** been done, and comparisons with commercial products are run internally only and not published, so
+**no superiority over any product is claimed**.
 
 | Pitch detection | ZVIA consensus | reference YIN |
 |---|---|---|
@@ -134,7 +138,7 @@ done, so **no superiority over any product is claimed**.
 | Strength 0 (transparency) | identical to the latency-aligned input in every quality, on real singing too (residual below −260 dB) |
 | Chords | intervals, triads, seventh chords and pure-tone dyads left uncorrected (C4 + E4 sines: IMD+N −153 dB, 0.3.0: −12 dB); a detuned unison choir is flagged as an ensemble and still corrected |
 | True-peak limiter, ceiling −1 dB | an fs/4 sine with samples at −3 dBFS and a 0 dBFS true peak comes out at −1.002 dBFS |
-| CPU, stereo, 48 kHz, one core (`zygote_tune_perf`) | Live 5.9 % (up to about twice that with hard-tune settings, where the formant filter always works), Standard, High and Ultra with the Auto hybrid 8.7–8.9 % |
+| CPU, stereo, 48 kHz, one core (`zygote_tune_perf`) | Live about 5.5 % (about 7 % while it transposes or hard-tunes, where the formant filter works; 0.5.0: 5.8 and 7.8 %), Standard, High and Ultra with the Auto hybrid 8.7–8.9 % |
 
 ### Latency (48 kHz, reported to the host)
 
@@ -154,10 +158,10 @@ limiter off so that toggling it never shifts the timing.
 
 - 10 modes with documented strategies: Natural, Studio, Live, Modern, Classic, Hard Tune, Robot,
   Electronic, Natural Vibrato, Manual.
-- 83 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
+- 84 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
   strength, Flex Tune with soft knee and Dynamic Flex, confidence gate, Note Stabilizer with its own
   hysteresis and persistence, Hold Note, transitions (Natural, Quantize, Glide, Steps), vibrato switch, vibrato and
-  micro-variation gains, natural vibrato rate, Rescue (amount, syllable hold, learning, guide), Out Of Control, short/long note response, duration
+  micro-variation gains, natural vibrato rate, Rescue (amount, syllable hold, learning, guide, auto), Out Of Control, short/long note response, duration
   sensitivity, Natural Sustain, Pitch Sustain, Humanize and its four components, release
   preservation, artificial vibrato (depth, rate or tempo sync, shape, delay, attack, release, seeded
   variation), formant shift, preservation, contrast and freeze, engine choice, true-peak safety limiter, chord context and gravity, MIDI
@@ -175,7 +179,7 @@ limiter off so that toggling it never shifts the timing.
 
 ## Installation (Windows 10/11 x64)
 
-Download `ZYGOTE-TUNE-v0.5.0-windows-x64-VST3.zip` from the
+Download `ZYGOTE-TUNE-v0.6.0-windows-x64-VST3.zip` from the
 [Releases](https://github.com/ZygoteCode/ZYGOTE-TUNE/releases) page and copy the whole
 `ZYGOTE TUNE.vst3` folder to `C:\Program Files\Common Files\VST3\` (administrator rights needed),
 then rescan plug-ins in your host. The Standalone build is in the `-Standalone.zip` archive. The
@@ -213,9 +217,10 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 
 ## Status and known limitations
 
-Version 0.5.0 is validated on synthetic signals and public datasets
-only: listening tests, automated DAW tests and pluginval runs are still to be done, and Rescue has been measured on real
-voices with simulated errors, not yet with singers who are really off key. The engine
+Version 0.6.0 is validated on synthetic signals, public datasets, pluginval (strictness 10, GUI tests skipped) and a VST3
+host test (bit-identical output with blocks of 32, 333, 512 and 4096 samples). Listening tests are still to be done, and
+Rescue has been measured on real voices with simulated errors, not yet with singers who are really off key. Sessions saved
+before 0.5.0 open with the engine of 0.4.1 (identical sample for sample) until they are moved to the new core. The engine
 corrects one voice; chords are detected and left uncorrected, unison choirs are corrected as an
 ensemble, but a detuned choir singing a chord is recognised on part of its frames only. In Live
 quality a delay between the stereo channels scales with the pitch shift (inherent to its
