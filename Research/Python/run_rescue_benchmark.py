@@ -12,7 +12,7 @@ promising a result on a person.
 The first run analyses the recordings with the LAST renderer given and caches the tracks (Research/Signals/generated/real/rescue,
 gitignored; --fresh to redo it); the planner alone is then run on them
 (--plan), a few seconds for each configuration. With rescueGuide=1 the guide is the same melody sung in tune, up to 40 ms early
-or late and possibly an octave away.
+or late and possibly an octave away. model=<file.ztn> gives the planner a network (with rescueMemory=1).
 
 Columns, for every kind of singer: share of the sung time spent on the note that was meant, share of time more than two semitones
 away from it, changes of target inside a note per second.
@@ -150,8 +150,10 @@ def score(job):
         for f, _ in items:
             shutil.copy(f, i / f.name)
         guide = ["--guide", str(WORK / f"guide_{mode}")] if "rescueGuide=1" in settings else []
+        guide += [a for s in settings.split() if s.startswith("model=") for a in ("--model", s[6:])]
         subprocess.run([exe, "--plan", str(i), str(o), "--lookahead", str(MODES[mode][1])] + guide
-                       + [a for s in ["retune=15", f"key={root}", f"scale={1 + minor}"] + settings.split() for a in ("--set", s)], check=True, capture_output=True)
+                       + [a for s in ["retune=15", f"key={root}", f"scale={1 + minor}"] + [s for s in settings.split() if not s.startswith("model=")]
+                          for a in ("--set", s)], check=True, capture_output=True)
         for f, z in items:
             b = np.fromfile(o / f"{f.stem}.f32", dtype=np.float32).reshape(-1, 8).astype(float)
             t, v, target = b[:, 0], b[:, 1] > 0.5, b[:, 4]

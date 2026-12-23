@@ -120,7 +120,7 @@ void MelodyDecoder::visit (double cents, Add&& add) const noexcept
             const double inverse = 1.0 / (kError[(std::size_t) e] * stretch);
             for (int b = 0; b < kOffsets; ++b)
             {
-                if (belief[(std::size_t) s][(std::size_t) e][(std::size_t) b] < kNegligible)
+                if (! settings.thorough && belief[(std::size_t) s][(std::size_t) e][(std::size_t) b] < kNegligible)
                     continue;
                 const double meant = y - (b - kOffsets / 2) * kStep;
                 for (int k = 0; k < count; ++k)
@@ -168,6 +168,45 @@ int MelodyDecoder::decode (double cents, int current, double& ratio) const noexc
             }
     ratio = note == current ? 1.0 : best / std::max (current >= 0 ? p[(std::size_t) current] : 0.0, 1.0e-9);
     return note;
+}
+
+void MelodyDecoder::likelihood (double cents, int lowest, std::array<float, 72>& out, double& missed) const noexcept
+{
+    // The densities depend on offset and note only through their difference, and five offsets make a semitone.
+    constexpr int notesAround = 20;
+    const int low = (int) std::floor ((cents - 900.0) / 100.0);
+    std::array<double, notesAround> p {};
+    for (int s = 0; s < kStretches; ++s)
+    {
+        const double stretch = kStretch[(std::size_t) s];
+        const double y = pivotWeight > 0.0 ? pivot + (cents - pivot) * stretch : cents;
+        for (int e = 0; e < kErrors; ++e)
+        {
+            const double inverse = 1.0 / (kError[(std::size_t) e] * stretch);
+            std::array<double, kOffsets + 5 * (notesAround - 1)> density {};
+            for (int k = 0; k < (int) density.size(); ++k)
+            {
+                const double z = (y - 100.0 * low + 200.0 - kStep * k) * inverse, t = 1.0 / (1.0 + z * z / 3.0);
+                density[(std::size_t) k] = 40.0 * inverse * t * t;
+            }
+            const auto& row = belief[(std::size_t) s][(std::size_t) e];
+            for (int n = 0; n < notesAround; ++n)
+                for (int b = 0; b < kOffsets; ++b)
+                    p[(std::size_t) n] += row[(std::size_t) b] * density[(std::size_t) (b + 5 * n)];
+        }
+    }
+    out.fill (-12.0f);
+    double sum = 0.0, mean = 0.0;
+    for (int n = 0; n < notesAround; ++n)
+    {
+        const int note = low + n, r = note - lowest;
+        if (r >= 0 && r < (int) out.size())
+            out[(std::size_t) r] = (float) std::log (p[(std::size_t) n] + 1.0e-5);
+        const double q = p[(std::size_t) n] * priorOf (note);
+        sum += q;
+        mean += q * 100.0 * note;
+    }
+    missed = sum > 1.0e-12 ? cents - mean / sum : 0.0;
 }
 
 double MelodyDecoder::straighten (double cents) const noexcept

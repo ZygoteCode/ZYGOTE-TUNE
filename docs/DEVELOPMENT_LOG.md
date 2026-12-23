@@ -248,3 +248,21 @@ Il confronto interno (stesso host, stesse registrazioni, stesso misuratore; risu
   per vocoder, HNM e multi-F0; le sessioni sul motore 0.4.1 tengono le trasformate di prima (identiche alla 0.4.1).
   Studiato e non fatto: spegnere il vocoder del modo Auto quando non serve (lavora nel 53 % dei frame: al più un punto di
   CPU, cambiando l'audio).
+
+## 2026-12-23 — Reti neurali: prima la domanda, poi la rete
+
+- **Dove serve una rete** si è misurato prima di farne una: non per l'altezza (98.3 % già giusto), non per il timbro (0–4 % su cantanti mai
+  sentiti), non per l'audio trasposto (lì il margine c'è, 1.2–1.8 dB di timbro, ma il bersaglio è noto e basta un filtro). Serve a capire
+  quale nota si voleva. La prima misura sull'audio diceva 0.5 dB: era fatta a ±0.5…12 *cent*, non semitoni, e avrebbe chiuso la
+  questione con un numero falso.
+- **La memoria delle frasi** è la scoperta: il tetto teorico sui cantanti a 40–70 cent sale da 0.84 a 0.92 (0.7.0: 0.77). Prima versione sbagliata (ogni
+  ripetizione come prova indipendente: intonati da 0.96 a 0.75); quella giusta è un filtro di Markov in cui le copie sono una sola ipotesi.
+- **Provato e scartato**: far imparare le abitudini del cantante dalle note che la memoria suggerisce (si conferma da sola: intervalli
+  stretti 0.89 → 0.80).
+- **Rete come correzione** del filtro esatto, non da zero: a parità di minuti parte dal plug-in invece che dal nulla.
+- **Tre errori trovati prima di spendere tempo di GPU**: piloti allenati su poche canzoni le imparavano a memoria; sequenze pulite
+  mentre il plug-in vede note spezzate e scivolate; melodie generate che non cominciavano sulla tonica né ripetevano le note come quelle
+  vere (con le melodie del banco la rete perdeva, con le nostre vinceva, a parità di cantanti).
+- **C++**: `PhraseMemory`, `IntentNet`, `IntentDecoder` dietro `rescueMemory`, senza parametro. 36 render e 546 piani identici alla 0.7.0
+  byte per byte. PyTorch e C++ concordano; la scorciatoia del filtro della 0.5.0 (stati sotto 10⁻⁴ saltati) li faceva divergere: resta
+  com'era nel percorso di sempre, spenta in quello nuovo.

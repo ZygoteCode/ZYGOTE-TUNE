@@ -2,6 +2,7 @@
 
 #include "DSP/Core/MathUtils.h"
 #include "DSP/HarmonicContext/KeyDetector.h"
+#include "DSP/PitchCorrection/IntentDecoder.h"
 #include "DSP/PitchCorrection/MelodyDecoder.h"
 #include "DSP/PitchCorrection/NoteTracker.h"
 #include "DSP/PitchCorrection/VibratoObserver.h"
@@ -117,6 +118,7 @@ struct CorrectionSettings
     double rescueHold = 0.6;              // 0..1: one note per syllable, however much the voice wanders in it
     bool rescueGuide = false;             // the melody is the one of the guide input (setGuide), in the singer's octave
     bool rescueAuto = false;              // Rescue steps back while the singer shows to be in tune (rescueNeed)
+    bool rescueMemory = false;            // research: the note is read by IntentDecoder (phrases sung before, network); needs prepareIntent
 
     // Speed, strength, tolerance
     double retuneMs = 20.0;               // > 0 lag (90 % time), 0 instant, < 0 anticipation (needs lookahead)
@@ -261,10 +263,14 @@ public:
     [[nodiscard]] double getMaxAnticipationMs() const noexcept { return lookahead * hop * 1000.0; }
     [[nodiscard]] KeyDetector::Result getKeyEstimate() const noexcept { return keyDetector.evaluate(); }
     void resetKeyDetection() noexcept { keyDetector.reset(); }
+    /** Rescue with the memory of the phrases (rescueMemory) and, when there is a model, the network. Allocates: not for
+        the audio thread. */
+    void prepareIntent (std::shared_ptr<const IntentModel> model) { intent.prepare (std::move (model)); }
     /** Rescue: forgets what it has learned about the singer. */
     void forgetSinger() noexcept
     {
         decoder.reset();
+        intent.reset();
         stretchSum = stretchFrames = 0.0;
     }
 
@@ -349,6 +355,9 @@ private:
     int meant = -1, stretchNote = -1;         // decoded note and tracked note of the stretch being decided
     long long stretchStart = 0;
     double stretchSum = 0.0, stretchFrames = 0.0;
+    IntentDecoder intent;                     // research: Rescue with the memory of the phrases
+    long long lastSung = -1;                  // newest frame meantNote() has seen
+    double stretchGap = 0.0;                  // seconds of silence before the stretch
     double loud = -200.0, quiet = -200.0;     // level before and inside a dip (syllables)
     bool inDip = false;
     bool wasGliding = false;                  // the previous decided frame was between two notes

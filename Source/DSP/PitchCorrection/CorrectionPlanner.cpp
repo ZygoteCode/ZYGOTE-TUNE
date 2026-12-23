@@ -511,10 +511,19 @@ int CorrectionPlanner::meantNote (long long i) noexcept
         }
     }
 
+    const bool reading = settings.rescue && settings.rescueMemory && ! settings.rescueGuide && intent.ready();
+    const int silence = lastSung >= 0 ? (int) std::min<long long> (i - lastSung - 1, 4000) : 400;
+    lastSung = i;
     if (i == runStart || s.noteNumber != stretchNote || syllable)
     {
         if (const double seconds = stretchFrames * hop; seconds > 0.06) // passing notes teach nothing
-            decoder.learn (stretchSum / stretchFrames, seconds);
+        {
+            if (reading)
+                intent.learn (decoder, stretchSum / stretchFrames, seconds, stretchGap);
+            else
+                decoder.learn (stretchSum / stretchFrames, seconds);
+        }
+        stretchGap = std::max (0, silence) * hop;
         stretchNote = s.noteNumber;
         stretchStart = i;
         stretchSum = stretchFrames = 0.0;
@@ -582,10 +591,13 @@ int CorrectionPlanner::meantNote (long long i) noexcept
     d.learn = clamp01 (settings.rescueLearn);
     if (guided.any())
         d.tonal = false;
+    d.thorough = reading;
     decoder.setSettings (d);
     decoder.setContext (guided.any() ? guided : allowedNotes(), root, minorKey, guided.any() ? (std::uint16_t) 0 : chordMask());
     double ratio = 1.0;
-    const int note = decoder.decode (sum / std::max (n, 1.0e-9), meant, ratio);
+    if (reading)
+        intent.setContext (decoder, root, (std::uint16_t) (((allowedMask() >> root) | (allowedMask() << (12 - root))) & 0xFFF), d.tonal);
+    const int note = reading ? intent.decode (decoder, sum / std::max (n, 1.0e-9), n * hop, meant, ratio) : decoder.decode (sum / std::max (n, 1.0e-9), meant, ratio);
     // While a stretch is young its reading may still change; later only strong evidence moves it.
     const double need = 1.2 * std::pow (1.0 + 10.0 * clamp01 (settings.rescueHold), smoothstep (age, 0.06, 0.5));
     if (meant < 0 || (note != meant && ratio > need))

@@ -4,6 +4,16 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+Nothing that can be heard has changed: with every published setting the output is that of 0.7.0, byte for byte.
+
+### Added
+- **Research: which note was meant, read from the whole song.** A phrase memory (an exact hidden Markov model of phrases that
+  come back), key and singer inferred together when no key is set, and a small network that weighs these experts. Pilot
+  networks only; the engine code is behind a research switch without a parameter. Design, maths, results and limits:
+  `docs/NEURAL_DESIGN.md`; training lab: `ML/`.
+
 ## [0.7.0] - 2026-12-22
 
 What the other pitch correctors have and ZYGOTE TUNE did not: a lower latency for Live, the melody as MIDI, tunings other

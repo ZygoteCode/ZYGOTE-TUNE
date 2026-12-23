@@ -6,6 +6,7 @@
 //                                        correction planner alone on every track in <dir> (*.trk, float32 rows of the
 //                                        kTrackColumns below): float32 rows time, voiced, input, centre, target, shift,
 //                                        vibrato, phase
+//   zygote_tune_render --check-model <file.ztn>   the network inside gives what the training environment gave
 //
 // Options:
 //   --quality live|standard|high|ultra   --min <Hz> --max <Hz>
@@ -20,10 +21,15 @@
 #include "DSP/ZviaProcessor.h"
 #include "RenderTool/WavFile.h"
 
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -54,6 +60,7 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     else if (key == "rescueHold") c.rescueHold = v;
     else if (key == "rescueGuide") c.rescueGuide = v != 0.0;
     else if (key == "rescueAuto") c.rescueAuto = v != 0.0;
+    else if (key == "rescueMemory") c.rescueMemory = v != 0.0;
     else if (key == "sustainThr") c.sustainThresholdMs = v;
     else if (key == "shortResp") c.shortNoteResponse = v;
     else if (key == "natSustain") c.naturalSustain = v;
@@ -90,8 +97,83 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
 // Columns of a .trk file (made from the CSV of --analyze): what the planner needs of a PitchFrame.
 constexpr int kTrackColumns = 9; // time_s, voiced, f0_hz, cents, confidence, voicing, periodicity, level_db, voice_state
 
+std::shared_ptr<const IntentModel> readModel (const std::string& path)
+{
+    std::ifstream in (path, std::ios::binary);
+    const std::vector<char> data ((std::istreambuf_iterator<char> (in)), std::istreambuf_iterator<char>());
+    std::string error;
+    auto model = IntentModel::load (data.data(), data.size(), error);
+    if (model == nullptr)
+        std::fprintf (stderr, "%s: %s\n", path.c_str(), error.c_str());
+    return model;
+}
+
+/** The stretches inside a network file, read again here: the largest difference from the training environment. */
+int checkModel (const std::string& path)
+{
+    const auto model = readModel (path);
+    if (model == nullptr || model->check.size() < 3)
+        return 1;
+    const float* c = model->check.data();
+    const int stretches = (int) c[0], mask = (int) c[1];
+    const bool known = c[2] > 0.5f, minor = ((mask >> 3) & 1) != 0 && ((mask >> 4) & 1) == 0;
+    const float* in = c + 3;
+    const float* expected = in + 3 * stretches;
+    NoteTracker::NoteSet notes;
+    for (int n = 0; n < NoteTracker::kNotes; ++n)
+        notes.set ((std::size_t) n, ((mask >> (n % 12)) & 1) != 0);
+    MelodyDecoder singer;
+    singer.reset();
+    singer.setSettings ({ 0.6, known, 1.0, true });
+    singer.setContext (notes, 0, minor, 0);
+    singer.reset();
+    singer.setSettings ({ 0.6, known, 1.0, true });
+    singer.setContext (notes, 0, minor, 0);
+    IntentDecoder decoder;
+    decoder.prepare (model);
+    decoder.setContext (singer, 0, (std::uint16_t) mask, known);
+    double worst = 0.0, sum = 0.0;
+    int same = 0, compared = 0;
+    for (int j = 0; j < stretches; ++j)
+    {
+        const double cents = 100.0 * (in[3 * j] + 24.0), seconds = in[3 * j + 1];
+        std::array<float, IntentDecoder::kAround> logp {};
+        decoder.weigh (singer, cents, seconds, logp);
+        const float* e = expected + j * IntentDecoder::kAround;
+        same += std::max_element (logp.begin(), logp.end()) - logp.begin() == std::max_element (e, e + IntentDecoder::kAround) - e;
+        for (int k = 0; k < IntentDecoder::kAround; ++k)
+            if (e[k] > -7.0f)
+            {
+                const double d = std::abs (e[k] - logp[(std::size_t) k]);
+                worst = std::max (worst, d);
+                sum += d;
+                ++compared;
+            }
+        decoder.learn (singer, cents, seconds, in[3 * j + 2]);
+    }
+    std::printf ("%d stretches: same note %d, log p differs by %.5f on average, %.5f at most\n", stretches, same, sum / std::max (compared, 1), worst);
+    using Clock = std::chrono::steady_clock; // the cost, with the memory full: the best of many
+    double learning = 1.0e9, weighing = 1.0e9;
+    std::array<float, IntentDecoder::kAround> logp {};
+    for (int j = 0; j < 600; ++j)
+    {
+        const double cents = 100.0 * (in[3 * (j % stretches)] + 24.0);
+        const auto a = Clock::now();
+        decoder.weigh (singer, cents, 0.2, logp);
+        const auto b = Clock::now();
+        decoder.learn (singer, cents, 0.3, 0.0);
+        const auto c2 = Clock::now();
+        weighing = std::min (weighing, std::chrono::duration<double, std::micro> (b - a).count());
+        if (j > 250)
+            learning = std::min (learning, std::chrono::duration<double, std::micro> (c2 - b).count());
+    }
+    std::printf ("%.0f microseconds for every stretch, %.1f for every look at the note (one core)\n", learning, weighing);
+    return same == stretches && worst < 0.05 ? 0 : 1;
+}
+
 /** The correction planner alone, on analyses written by --analyze: seconds for hours of singing. */
-int planFolder (const std::string& inDir, const std::string& outDir, int lookahead, const ZviaParameters& params, const std::string& guideDir)
+int planFolder (const std::string& inDir, const std::string& outDir, int lookahead, const ZviaParameters& params, const std::string& guideDir,
+                const std::shared_ptr<const IntentModel>& model)
 {
     namespace fs = std::filesystem;
     fs::create_directories (outDir);
@@ -116,6 +198,8 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
         auto& planner = *owned;
         planner.prepare (48000.0, 0.0025, lookahead);
         planner.setSettings (params.correction);
+        if (params.correction.rescueMemory)
+            planner.prepareIntent (model);
         std::vector<float> rows;
         rows.reserve (data.size());
         CorrectionFrame f;
@@ -232,24 +316,28 @@ int main (int argc, char** argv)
     int lag = 0, checks = PitchAnalyzerSettings {}.checks;
     double debugFrom = 0.0, debugTo = 0.0;
     bool liveTrack = false;
+    if (std::string (argv[1]) == "--check-model" && argc >= 3)
+        return checkModel (argv[2]);
     if (std::string (argv[1]) == "--plan" && argc >= 4)
     {
         ZviaParameters p;
         int lookahead = 8;
         std::string guideDir;
+        std::shared_ptr<const IntentModel> model;
         for (int i = 4; i + 1 < argc; i += 2)
         {
             const std::string k = argv[i], val = argv[i + 1];
             const auto eq = val.find ('=');
             if (k == "--lookahead") lookahead = std::atoi (val.c_str());
             else if (k == "--guide") guideDir = val;
+            else if (k == "--model") model = readModel (val);
             else if (k != "--set" || eq == std::string::npos || ! applySetting (p, val.substr (0, eq), std::atof (val.substr (eq + 1).c_str())))
             {
                 std::fprintf (stderr, "unknown option %s %s\n", k.c_str(), val.c_str());
                 return 2;
             }
         }
-        return planFolder (argv[2], argv[3], lookahead, p, guideDir);
+        return planFolder (argv[2], argv[3], lookahead, p, guideDir, model);
     }
     if (std::string (argv[1]) == "--analyze")
     {

@@ -18,6 +18,9 @@ add_library(zygote_tune_dsp STATIC
     HarmonicContext/Tunings.cpp
     PitchCorrection/CorrectionPlanner.cpp
     PitchCorrection/MelodyDecoder.cpp
+    PitchCorrection/PhraseMemory.cpp
+    PitchCorrection/IntentDecoder.cpp
+    Neural/IntentNet.cpp
     PitchCorrection/NoteTracker.cpp
     PitchCorrection/VibratoObserver.cpp
     Formants/FormantAnalyzer.cpp
