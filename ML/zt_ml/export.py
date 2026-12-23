@@ -16,7 +16,7 @@ import numpy as np
 import torch
 
 from . import songs
-from .intent import IntentNet
+from .intent import IntentNet, nearest
 
 ABOUT = {
     "what": "ZYGOTE TUNE: which note was meant, read from the melody sung so far",
@@ -42,11 +42,13 @@ def ordered(net):
 
 
 @torch.no_grad()
-def checks(net, count=6, length=120, seed=9):
-    """Songs, one question at every stretch, and what the network answers."""
-    x = songs.make(count, length, torch.Generator().manual_seed(seed), "cpu", tries=1, live=True)
+def checks(net, guard, count=6, length=120, seed=9):
+    """Songs, one question at every stretch, and what the plug-in must answer: log p with the guard (intent.choose)."""
+    x = songs.make(count, length, torch.Generator().manual_seed(seed), "cpu", tries=1, live=True, studio=not net.causal)
     x.pop("split")
-    _, logp, _ = net(**x)
+    notes, logp, _, calm = net(**x)
+    if net.causal:
+        logp = torch.log_softmax(logp + guard * calm[..., None, None] * (notes == nearest(x["heard"], x["mask"])[..., None]), -1)
     out = []
     for b in range(count):
         n = int(x["count"][b])
@@ -55,14 +57,15 @@ def checks(net, count=6, length=120, seed=9):
     return np.concatenate(out).astype("<f4")
 
 
-def write(net, path, about):
+def write(net, path, about, safety=None):
+    safety = safety or {"margin": [3.5, 3.5], "guard": 0.0}
     text = json.dumps(ABOUT | about, ensure_ascii=False).encode("utf-8")
     weights = np.concatenate([p.detach().cpu().numpy().ravel() for p in ordered(net)]).astype("<f4")
     if len(weights) != sum(p.numel() for p in net.parameters()):
         raise SystemExit("a part of the network has no place in the file")
-    proof = checks(net)
+    proof = checks(net, safety["guard"])
     c = net.config
-    data = b"ZTN2" + struct.pack("<6i", c["d"], c["layers"], c["heads"], len(text), len(weights), len(proof)) + text + weights.tobytes() + proof.tobytes()
+    data = b"ZTN2" + struct.pack("<7i", c["d"], c["layers"], c["heads"], int(not net.causal), len(text), len(weights), len(proof)) + struct.pack("<3f", *safety["margin"], safety["guard"]) + text + weights.tobytes() + proof.tobytes()
     h = 14695981039346656037
     for b in data:
         h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
@@ -73,13 +76,12 @@ def write(net, path, about):
 def main():
     torch.set_num_threads(1)
     z = torch.load(sys.argv[1], map_location="cpu", weights_only=True)
-    if not z["config"]["causal"]:
-        raise SystemExit("the studio network does not run in the plug-in")
-    if z["config"]["parts"] != "fgkmbcx":
-        raise SystemExit("a network with parts missing, made to compare")
     net = IntentNet(**z["config"])
     net.load_state_dict(z["weights"])
-    write(net.eval(), sys.argv[2], {"stretches": z["notes"], "minutes": round(z["minutes"], 1), "steps": z["steps"]})
+    safety = Path(sys.argv[1]).parent / "safety.json"
+    if not safety.exists() and net.causal:
+        raise SystemExit("calibrate it first: python -m zt_ml.calibrate " + sys.argv[1])
+    write(net.eval(), sys.argv[2], {"stretches": z["notes"], "minutes": round(z["minutes"], 1), "steps": z["steps"]}, json.loads(safety.read_text(encoding="utf-8")) if safety.exists() else None)
 
 
 if __name__ == "__main__":

@@ -14,16 +14,17 @@ class SongFilter;
 /** Weights of the network that reads which note was meant (docs/NEURAL_DESIGN.md section 3; training: ML/zt_ml/intent.py).
     Read once, never changed, shared by all instances.
 
-    File: "ZTN2", then 32-bit integers: width d, rounds, heads, length of the description, number of weights, number of
-    check values; the description (JSON: data and their licences, training); the weights as 32-bit floats in the order of
+    File: "ZTN2", then 32-bit integers: width d, rounds, heads, 1 for the network that reads a whole take, length of the
+    description, number of weights, number of check values; three floats (margins and guard, below); the description (JSON: data and their licences, training); the weights as 32-bit floats in the order of
     load(); a check (stretches, looks and the answers of the training environment); an FNV-1a hash of all before it. */
 struct IntentModel
 {
-    static constexpr int kReach = 8, kWindow = 2 * kReach + 1, kRows = 72, kKeys = 24, kLeap = 16, kMixture = 4, kPoint = 32, kSmall = 16;
-    static constexpr int kRead = 12 + 2 + 5 + 25 + 12, kHabits = 12, kBelief = 4, kExact = 7;
+    static constexpr int kReach = 8, kWindow = 2 * kReach + 1, kRows = 72, kKeys = 24, kLeap = 16, kMixture = 4, kPoint = 32, kSmall = 16, kKinds = 2;
+    static constexpr int kRead = 12 + 2 + 5 + 25 + 12, kHabits = 12, kBelief = 4, kExact = 7 + kKinds - 1;
     // The head: intervals, degrees, then weight, shift, bend and width of the ways to treat a note, how much of it is the filter's, sources, trust.
     static constexpr int kDegree = 2 * kLeap + 1, kWeight = kDegree + 12, kShift = kWeight + kMixture, kBend = kShift + kMixture, kWide = kBend + kMixture;
     static constexpr int kPart = kWide + kMixture, kSource = kPart + 1, kTrust = kSource + 5, kHead = kTrust + 2;
+    using Window = std::array<float, kWindow>; // the notes around a pitch
 
     /** Null and a reason when the data is damaged or unknown. Not for the audio thread. */
     [[nodiscard]] static std::shared_ptr<const IntentModel> load (const void* data, std::size_t size, std::string& error);
@@ -41,6 +42,11 @@ struct IntentModel
     };
 
     int d = 0, rounds = 0, heads = 0;
+    bool studio = false; // reads a whole take (TakeReader), not live
+    // Never hurting a singer in tune (ML/zt_ml/calibrate.py). Normal mode: another note than the nearest must be exp (margin) times more
+    // likely, with a key set and with none. Rescue: the nearest is exp (guard x how surely the singer sings in tune) times better.
+    std::array<float, 2> margin { 3.5f, 3.5f };
+    float guard = 0.0f;
     std::string description;
     Dense enter, start, pause, exact, head, ask, point, note1, note2, sure1, sure2;
     std::array<std::array<float, kKeys>, 3> set {}; // what a major key, a minor key and none say of the key of the song
@@ -58,8 +64,14 @@ struct IntentModel
 class IntentNet
 {
 public:
-    using Window = std::array<float, IntentModel::kWindow>;
+    using Window = IntentModel::Window;
 
+    IntentNet();
+    ~IntentNet();
+    IntentNet (const IntentNet&) = delete;
+    IntentNet& operator= (const IntentNet&) = delete;
+
+    /** A network for whole takes is refused. */
     void prepare (std::shared_ptr<const IntentModel> m);
     [[nodiscard]] bool ready() const noexcept { return model != nullptr; }
 
@@ -77,43 +89,17 @@ public:
     void depart (float pitch, float seconds, float steady, const Window& exact, const Window& belief) noexcept;
 
     /** P (key) after the last round, major on twelve roots, then minor. */
-    [[nodiscard]] const std::array<float, IntentModel::kKeys>& keys() const noexcept { return memory.empty() ? none : memory.back().key; }
+    [[nodiscard]] const std::array<float, IntentModel::kKeys>& keys() const noexcept;
 
 private:
-    static constexpr int kPast = 512, kEdge = 2 * IntentModel::kReach, kLine = IntentModel::kRows + 2 * kEdge;
-    using Rows = std::array<float, IntentModel::kRows>;
-    struct Habits
-    {
-        std::array<float, 2> centre {}, offset {}, factor {}, error {}, weight {}; // over the song, and lately
-    };
-    struct Memory // of one round
-    {
-        // of the stretches that are over
-        std::array<std::array<float, 6>, 2> sums {};
-        std::array<float, IntentModel::kKeys> evidence {};
-        Rows last {};
-        std::vector<float> keys, values, points, copies, logReal; // rings of kPast: attention, pointer, beliefs
-        std::vector<int> base;
-        std::vector<float> back;
-        // for the stretch going on
-        Habits habits;
-        std::array<float, IntentModel::kKeys> key {};
-        std::array<float, 12> root {};
-        std::array<float, IntentModel::kHead> out {};
-        std::array<float, IntentModel::kPoint> point {};
-        std::array<float, kLine> known {};
-    };
-    void expect (Memory& m, const float* ask) noexcept;
-    float weigh (const Memory& m, float pitch, float seconds, float steady, bool over, const Window& exact, Window& logp) const noexcept;
+    static constexpr int kPast = 512;
+    struct Memory; // of one round
+    struct Song;   // of the song
 
     std::shared_ptr<const IntentModel> model;
     std::vector<Memory> memory;
+    std::unique_ptr<Song> song;
     std::vector<float> x, a, b, c;
     std::array<float, IntentModel::kKeys> none {};
-    std::array<bool, 12> allowed {};
-    std::array<float, 12> mask {};
-    int state = 0; // 0 a major key is set, 1 a minor one, 2 none
-    long long place = 0;
-    float gapNow = 1.0f, pitchBefore = 0.0f, pitchTwo = 0.0f, secondsBefore = 0.0f, steadyBefore = 0.0f, runWeight = 0.0f, runPitch = 0.0f, register_ = 0.0f;
 };
 } // namespace zygote::tune

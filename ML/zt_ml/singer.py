@@ -26,11 +26,11 @@ def length_factor(seconds, power=0.45):
 
 def draw(batch: int, gen: torch.Generator, device="cpu"):
     """Parameters of `batch` singers, in semitones. Each habit is drawn by itself: a steady singer may be flat, a
-    singer in tune may be erratic."""
+    singer in tune may be erratic. Two in five are precise: most people who use a corrector sing decently, and must not lose by it."""
     n = lambda: torch.randn(batch, 1, generator=gen, device=device)
     r = lambda: torch.rand(batch, 1, generator=gen, device=device)
     kind, sort, track = r(), r(), r() < 0.5
-    error = 0.9 * torch.where(kind < 0.28, 0.05 + 0.09 * r(), torch.where(kind < 0.66, 0.12 + 0.20 * r(), torch.where(kind < 0.88, 0.28 + 0.34 * r(), 0.55 + 0.60 * r())))
+    error = 0.9 * torch.where(kind < 0.40, 0.05 + 0.09 * r(), torch.where(kind < 0.72, 0.12 + 0.20 * r(), torch.where(kind < 0.91, 0.28 + 0.34 * r(), 0.55 + 0.60 * r())))
     loose = (error / 0.5).clamp(max=1.0)
     alone = n() * torch.where(sort < 0.40, 0.14, torch.where(sort < 0.80, 0.50, 0.90))
     over = -0.10 + n() * torch.where(sort < 0.65, 0.12, torch.where(sort < 0.90, 0.40, 0.90))

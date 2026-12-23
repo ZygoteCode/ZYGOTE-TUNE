@@ -60,10 +60,12 @@ public:
 private:
     [[nodiscard]] float above (double cents) const noexcept { return (float) (cents * 0.01 - origin); }
 
+    static constexpr float kGuard = 2.0f; // of the filter alone (IntentModel::guard)
     void arrive (double gap) noexcept;
 
     SongFilter filter;
     IntentNet net;
+    float guard = kGuard;
     bool arrived = false;     // the network knows of the stretch going on, which began this long after the one before:
     double arrivedAfter = 0.0;
     Context context;

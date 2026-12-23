@@ -1,8 +1,7 @@
 # ZYGOTE TUNE — Reti neurali: che cosa possono dare, come sono fatte, come si allenano
 
-Stato: progetto, simulatore, motore C++ e programma di training pronti; **rete non ancora allenata sul serio**. I numeri della
-sezione 7 vengono da reti pilota minuscole (75 mila pesi, 9–12 minuti su un solo thread del processore): dicono se la strada è
-giusta, non quanto si arriverà lontano. Nel plug-in pubblicato non è cambiato nulla.
+Stato: filtro esatto, rete, simulatore, motore C++ (dal vivo e su una ripresa intera) e programma di training pronti; **rete non ancora allenata sul
+serio**. Nel plug-in pubblicato non è cambiato nulla.
 
 ## 1. La domanda
 
@@ -28,122 +27,135 @@ La stessa voce 10 ms dopo dista già 0.73; anche uno spostamento perfetto dista,
 La rete quindi non tocca mai l'audio e non misura l'altezza: **decide**, e il DSP esegue. Conseguenze: nessun artefatto neurale
 possibile, nessuna latenza in più, costo sotto lo 0.2 % di un core, e se la rete non c'è il plug-in funziona come prima.
 
-## 2. Dov'è l'informazione che oggi non usiamo
+## 2. Dov'è il margine
 
-La ricerca della 0.5.0 concludeva: «il limite è l'informazione, non il metodo». Era vero solo per una nota presa da sola. Tetti su
-**300 melodie vere** della banca d'esame (sezione 6), dalla 40ª nota in poi, cantanti simulati, quota di tempo sulla nota intesa per errore
-mediano del cantante. Le tre righe «noto» usano ciò che nessun metodo può sapere per intero: chi è il cantante e quali frasi sono la stessa.
+La ricerca della 0.5.0 concludeva: «il limite è l'informazione, non il metodo». Prima di scrivere una rete si misura quanto resta. Quota del
+tempo cantato sulla nota intesa, Live, media di sei tipi di cantante (da preciso a perso), **nelle domande che il pianificatore C++ fa
+davvero**: ogni pezzo di nota, dal primo istante, scivolate comprese (sezione 7.1).
 
-| Che cosa si sa | 0–20 cent | 20–40 | 40–70 | 70–110 | 110–300 |
-|---|---|---|---|---|---|
-| nota più vicina | 0.983 | 0.907 | 0.705 | 0.482 | 0.248 |
-| plug-in 0.7.0 con Rescue | 0.967 | 0.895 | 0.765 | 0.633 | 0.610 |
-| + memoria delle frasi, senza rete | 0.965 | 0.903 | 0.791 | 0.652 | 0.589 |
-| *rete live pilota (sezione 7)* | *0.983* | *0.931* | *0.817* | *0.695* | *0.619* |
-| *rete studio pilota* | *0.990* | *0.944* | *0.833* | *0.703* | *0.622* |
-| cantante noto alla perfezione | 0.989 | 0.958 | 0.876 | 0.738 | 0.733 |
-| + le volte in cui la frase è già stata cantata | 0.995 | 0.968 | 0.903 | 0.781 | 0.771 |
-| + anche le volte successive (studio) | 0.995 | 0.970 | 0.911 | 0.789 | 0.782 |
+| | nota più vicina | 0.7.0, Rescue | tetto onesto | cantante noto in anticipo |
+|---|---|---|---|---|
+| tonalità impostata, 91 registrazioni brevi | 0.635 | 0.702 | 0.703 | 0.772 |
+| tonalità impostata, 18 canzoni intere | 0.732 | 0.815 | 0.836 | 0.847 |
+| tonalità impostata, melodie vere tenute da parte | 0.698 | 0.763 | 0.782 | 0.816 |
+| **nessuna tonalità** (Chromatic), 91 registrazioni | 0.545 | 0.550 | **0.687** | |
+| **nessuna tonalità**, 18 canzoni intere | 0.565 | 0.597 | **0.820** | |
+| **nessuna tonalità**, melodie vere | 0.550 | 0.580 | **0.773** | |
 
-Il margine c'è, e ha due parti.
+Il *tetto onesto* impara il cantante solo dalle note già cantate, ma ne conosce il nome vero; senza tonalità, conosce anche quella.
 
-- **Il cantante**, la più grande: conoscerlo alla perfezione vale 6–12 punti sopra la 0.7.0. Il filtro di oggi lo impara, ma usa ciò che
-  impara sempre allo stesso modo; Rescue peggiora chi è quasi intonato (0.967 contro 0.983 della nota più vicina).
-- **Le frasi che tornano**: altri 1–4 punti. Chi canta quattro volte la stessa frase la sbaglia in modi diversi, e insieme dicono qual era
-  la nota. Chi non ha studiato è più impreciso (errori diversi a ogni tentativo) che inaccurato (sempre lo stesso errore), e gli
-  imprecisi sono la maggioranza (Pfordresher et al. 2010, 45 persone). Quanto vale dipende dalla canzone: nella banca, fatta soprattutto di
-  inni, corali e polifonia, fra la 40ª e la 96ª nota il 46 % è già passato almeno una volta; nelle melodie popolari da ballo il 71–73 % ha una
-  battuta identica nelle ~20 precedenti (arXiv 2610.02837). Con le melodie generate, che si ripetevano troppo, avevamo stimato 7–9 punti.
+- **Con la tonalità impostata il margine è piccolo**: 0–2 punti. La 0.7.0 fa già quasi tutto quello che si può fare dal vivo. Chi promette di
+  più misura male (l'avevamo fatto anche noi: vedi 7.5).
+- **Senza tonalità il margine è enorme**: 14–22 punti. Ed è il caso di partenza: il plug-in si apre su Chromatic, e nessun correttore fa
+  altro che il semitono più vicino.
+- **A registrazione finita** (Pitch Editing Studio) si conosce anche ciò che viene dopo: altri 1–6 punti.
+- **Le frasi che tornano** valgono 1–4 punti in più, tanto più quanto il cantante sbaglia (Pfordresher et al. 2010: gli imprecisi, che sbagliano
+  ogni volta in modo diverso, sono la maggioranza).
 
-Nessuno dei lavori sulla correzione dell'intonazione che abbiamo trovato usa le ripetizioni dal vivo: leggono la canzone intera, avanti e
-indietro, con reti da 12 strati.
+Senza tonalità e senza accompagnamento, una canzone cantata mezzo semitono sotto **è** la stessa canzone in un'altra tonalità: dalla sola voce
+non si può sapere quale delle due. Si chiede allora che tutta la melodia resti in *una*: gli esami senza tonalità valgono a meno di una
+trasposizione fissa per tutta la canzone.
 
 ## 3. Formulazione
 
-Un *tratto* è un pezzo di canto in cui l'altezza riposa: altezza media `y_j` (semitoni), durata, silenzio prima. Sono 3–5 al secondo.
-Si cerca la nota intesa `n_j`.
+Un *tratto* è un pezzo di canto fra due mosse dell'altezza: altezza media `y_j` (semitoni sopra una tonica), durata, quanto di essa ha riposato,
+silenzio prima. Sono 4–6 al secondo; un terzo sono ritagli di scivolate e attacchi. Si cerca la nota intesa `n_j`.
 
-### 3.1 Il cantante — `MelodyDecoder` (0.5.0), `ML/zt_ml/bayes.py`
-Filtro bayesiano esatto su 336 stati (scarto, intervalli stretti, errore tipico): MATHEMATICAL_MODEL 5.12. Dà `p(y_j | n)`: dove *questo*
-cantante mette ogni nota.
-
-### 3.2 La memoria delle frasi — `PhraseMemory`, `ML/zt_ml/motif.py`
-Un puntatore cammina sui tratti già cantati. A ogni tratto indica `0` («qualcosa di nuovo») o un tratto precedente `i` («è di nuovo
-quella nota»). È un modello di Markov nascosto e il suo filtro è esatto:
+### 3.1 Il filtro esatto — `SongFilter`, `ML/zt_ml/filter.py`
+Un cantante è uno scarto, un fattore degli intervalli e un errore tipico; una canzone ha una di 24 tonalità ed è di uno di due tipi (canzoni;
+triadi, cioè arpeggi e vocalizzi). Dati questi, le note si trattano come indipendenti: quanto bene uno stato spiega la canzone è allora una **somma sui tratti**, e la posteriore in ogni punto è il softmax di
+una somma progressiva. Nessun ciclo lungo la canzone, quindi tutto insieme sulla scheda e un passo per tratto dal vivo:
 
 ```
-A(j, i) = (1 − ℓ)[(1 − 2σ) A'(j−1, i−1) + σ A'(j−1, i) + σ A'(j−1, i−2)] + ℓ α / (j−1)
-P(n | passato) = A(j, 0) ν(n) + Σ_i A(j, i) [(1 − v) q(n; i) + v ν(n)]
-q(n; j) = p(y_j | n) P(n | passato) / Z
-A'(j, i) = A(j, i) · Σ_n [(1 − v) q(n; i) + v ν(n)] p(y_j | n) · p(durata_j | durata_i) / Z
+log P(stato | y_1 … y_{j−1}) = log prior + Σ_{i<j} 0.993^(j−i) w_i log( 0.94 · s · Σ_n D_k(n) f(y_i | n, cantante) + 0.06/12 ) + cost
 ```
 
-`ℓ = 0.2` abbandono della frase, `α = 0.35` salto altrove, `v = 0.08` nota variata, `σ = 0.06` un tratto in più o in meno (nota spezzata o
-persa), `ν(n)` una melodia nuova: passi piccoli dentro la tonalità, a partire da quello che si crede della nota prima.
-`q(·; i)` è ciò che si è **finalmente creduto** la volta precedente: quello che si impara passa di volta in volta e conta una volta sola.
+- 2 × 609 stati con la tonalità impostata (29 scarti × 7 fattori × 3 errori); 2 × 3528 senza (7 × 7 × 3 × 24 tonalità, scarto entro mezzo semitono);
+- `f` è una *t* di Student, più larga sulle note corte; `w_i` cresce con il tempo di riposo; il 6 % dei tratti può essere qualunque cosa;
+- **`s`, il fattore degli intervalli, davanti alla somma è lo jacobiano**: con intervalli stretti ci sono più note per semitono cantato, e senza quel
+  fattore un cantante «strettissimo» spiega qualunque cosa. Mancava nella prima stesura, e il filtro andava peggio della nota più vicina;
+- `D`: quanto spesso compare ogni grado (`steps.py`, `MelodyTables.h`). Contato su 21 918 melodie vere e mescolato col profilo che Rescue usa dalla
+  0.5.0: sulle canzoni i due si equivalgono, su frammenti ed esercizi il secondo vale 2–5 punti (trovato togliendo alla 0.7.0 un ingrediente
+  alla volta). Quale dei due tipi di melodia è, lo decidono le note cantate;
+- 32 stati estratti a passi regolari della cumulata rappresentano tutti gli altri nelle domande sulla nota in corso (5 µs).
 
-Un primo tentativo trattava ogni ripetizione come un testimone indipendente e andava molto peggio della 0.7.0 (0.75 contro 0.96 sui
-cantanti intonati): quattro frasi che cominciano uguali e finiscono diverse schiacciavano la nota giusta. Le copie sono **una**
-ipotesi, non molte prove.
+Non impara niente e non ha bisogno di training. A ripresa finita la somma si fa dai due lati (`SongFilter::readTake`).
 
-Questa ricorsione è un'attenzione: i pesi `A(j, i)` sono derivati invece che imparati, e legge le proprie uscite passate. È importante
-per il training: una rete che deve scoprire la copia da sola la trova solo in circa metà delle prove (arXiv 2610.02837); qui parte già
-sapendola fare.
+### 3.2 La rete — `IntentNet`, `ML/zt_ml/intent.py`
+È **propagazione delle credenze srotolata**: ogni strato è un giro completo dello stesso ragionamento, esatto dove si può, imparato dove no.
 
-### 3.3 La rete — `IntentNet`, `ML/zt_ml/intent.py`
-Tre esperti esatti, ognuno giusto per la propria idea semplice del canto: `e₁` cantante, `e₂` tonalità, `e₃` frasi. La rete legge i tratti
-già cantati e ciò che gli esperti ne hanno detto, e decide quanto fidarsi di ciascuno, che cos'altro sa della melodia e dove questo
-cantante metterebbe ogni nota:
+| Pezzo | Che cosa decide | Come |
+|---|---|---|
+| 0 | prima credenza: singole note, cantante e tonalità insieme | il filtro 3.1 |
+| G | questo tratto è una nota o la strada verso la prossima? | piccola rete su durata, riposo, silenzi, passo |
+| K | la tonalità | somma progressiva di quanto ogni tonalità spiega le note credute, da ciò che l'utente ha impostato (o da niente) |
+| M | le abitudini di questo cantante | minimi quadrati pesati in forma chiusa su note credute e altezze: scarto, fattore, errore; memoria lunga e corta |
+| – | che cosa conta, qui | un blocco di trasformatore causale legge tratti, abitudini e credenze del giro prima |
+| P | che cosa viene dopo | miscela di: gradi della tonalità; passi delle melodie vere dall'ultima nota **vera** (i ritagli si saltano); puntatore che copia ciò che si è creduto dove la canzone andava allo stesso modo |
+| E | la nota | regola di Bayes; la nuova credenza va al giro seguente |
 
 ```
-log p(n | y, passato) = Σ_k a_k log e_k(n) + m(n | passato) + c log f(y | n, passato) − log Z
+log q(n) = a·log[ Σ_k K(k) ( v₀ D_k(n) + v₁ Σ_i G(i) Σ_m q'_i(m) T_k(n | m) ) + v₂ Σ_i A(i) q'_i(n) ] + m(n) + b·log f(y | n) − log Z
 ```
 
-- `a_k` fiducia negli esperti (parte da 1, 1, 0: **il plug-in com'è**), `m` termine melodico (intervalli e gradi), `f` miscela di tre
-  *t* di Student (scarto, allargamento, larghezza) con peso `c` che parte da ~0;
-- trasformatore causale: 128 canali, 4 strati, 4 teste, posizione rotante, 546 mila pesi;
-- gira **una volta per tratto**; la formula sopra costa pochi microsecondi e si ricalcola mentre la nota è ancora in corso, con
-  l'altezza e il tempo ascoltati fin lì;
-- la versione **studio** legge tutta la ripresa, con altri due esperti che la leggono all'indietro.
+- **L'ultima nota vera** prima di ogni punto, `Σ_i g_i q_i Π_{i<k<j}(1 − g_k)`, si calcola in cinque raddoppi invece che nota per nota.
+- `f` è una miscela di *t* di Student (com'è di solito, com'è ultimamente, intonato, qualunque cosa) più ciò che dice il filtro; il gradiente è scritto a
+  mano, in un passaggio invece di trenta.
+- La domanda porta con sé l'altezza sentita **finora**, da quanti secondi e quanto ha riposato: la rete sa quanto fidarsi di 20 ms.
+- **Prima di qualunque training risponde come il filtro**: si parte da lì e si impara solo la differenza.
+- Versione studio: gli stessi giri, prima e dopo ogni nota.
 
-Perché può solo migliorare, sui dati per cui è allenata: il plug-in di oggi è un punto dello spazio delle soluzioni, ed è quello di
-partenza.
+### 3.3 Che cosa si insegna
+Entropia incrociata della nota che si sta cantando, pesata col tempo cantato, in momenti qualunque di ogni tratto: il minimo è la posteriore vera
+del simulatore. In più, **il simulatore sa tutto ciò che un giro deve scoprire per strada**, e a ogni pezzo si insegna il suo mestiere: quali
+tratti sono note (G), la tonalità (K), dove il cantante mirava senza l'incidente del momento (M), quanto sbaglia, quale nota della frase già cantata sta
+tornando (A). Sono bersagli con molto meno rumore della risposta finale; a parità di passi il pilota impara di più (0.760 contro 0.752
+dopo 400 passi). Senza tonalità vale qualunque trasposizione, purché la stessa per tutta la canzone.
 
-**Che cosa impara.** Con dati `(n, y)` estratti dal simulatore, l'entropia incrociata media è `H + E[KL(p ‖ q)]`: il minimo è la
-posteriore vera del simulatore, cioè la decisione migliore possibile. Il training è inferenza bayesiana pagata una volta sola.
-
-### 3.4 Tonalità non impostata — `ML/zt_ml/keys.py`
-Contare le note cantate non trova la tonalità di chi canta calante, e lo scarto non si trova senza la tonalità. Insieme sì: 24 tonalità ×
-336 stati del cantante, filtro esatto; le densità non dipendono dalla tonalità, quindi costa poco più di uno solo. La rete lavora
-così sempre con una tonalità nota. Senza accompagnamento «tutto un semitono sotto» è la stessa canzone: vince lo scarto più piccolo.
-
-### 3.5 Modalità normale: garanzia di non nuocere — `ML/zt_ml/calibrate.py`
+### 3.4 Non nuocere a chi canta giusto — `ML/zt_ml/calibrate.py`
+**In Rescue**: la nota più vicina vale `e^(g·c)` volte di più, dove `c` è quanto il filtro è sicuro che questo cantante sia intonato (errore piccolo, scarto
+sotto 0.3 semitoni, intervalli giusti). Chi non lo è non perde nulla. **In modalità normale**, più severa:
 Fuori da Rescue la rete cambia la nota più vicina solo se la propria è almeno `e^τ` volte più probabile. Il danno (tempo in cui la nota
 più vicina era giusta e la rete la lascia) può solo scendere al crescere di `τ`, quindi vale il controllo conforme del rischio
 (Angelopoulos et al. 2022): il più piccolo `τ` con `(N·danno medio + 1)/(N + 1) ≤ α` garantisce danno atteso ≤ `α` sulla prossima canzone di
-un cantante intonato, qualunque sia la rete. `α = 0.2 %` del tempo. L'ipotesi è che quella canzone somigli a quelle di calibrazione:
-è una garanzia statistica, non assoluta.
+un cantante intonato, qualunque sia la rete. `α = 0.2 %` del tempo, su ogni momento di ogni nota. L'ipotesi è che quella canzone somigli a quelle
+di calibrazione: è una garanzia statistica, non assoluta. `g` si trova allo stesso modo, con danno ≤ 2.5 % (sotto l'1 % non si arriva: nelle prime note nessuno sa ancora chi canta). Se nessun valore basta, il programma si ferma invece di promettere.
 
 ## 4. Simulatore
 
-- **Melodie vere** (`corpus.py`, 65 %): la banca della sezione 6.
-- **Melodie generate** (`melody.py`, 35 %): dieci scale, frasi su una scala di gradi con passi piccoli e ritorno dopo un salto, inizi su tonica,
-  quinta e terza, cadenze, frasi e strofe che tornano, scale e arpeggi. Servono per ciò che la banca non ha: canzoni molto ripetitive,
-  pentatoniche, esercizi.
+**Melodie** (`songs.py`): 65 % vere, dalla banca della sezione 6; 25 % generate (`melody.py`: canzoni molto ripetitive, pentatoniche); 10 % **esercizi**
+(scale, arpeggi, terze, ottave: è ciò che si canta per provare un plug-in).
 
-| | unisono | semitono | tono | terza min. | terza magg. | quarta | inizio su tonica / quinta / terza | note già sentite (dalla 40ª) |
-|---|---|---|---|---|---|---|---|---|
-| vere | 0.24 | 0.17 | 0.32 | 0.09 | 0.05 | 0.07 | 0.35 / 0.35 / 0.21 | 0.46 |
-| generate, come per i piloti | 0.25 | 0.10 | 0.26 | 0.13 | 0.09 | 0.09 | 0.42 / 0.22 / 0.14 | 0.91 |
-| generate, adesso | 0.24 | 0.11 | 0.31 | 0.11 | 0.07 | 0.07 | 0.43 / 0.22 / 0.12 | 0.73 |
+**Che cosa ha impostato l'utente**: la tonalità giusta; niente (Chromatic, 35 % delle canzoni); la relativa, o una scala con altre note (13 %).
 
-- **Cantanti** (`singer.py`): scarto, intervalli stretti, errore per nota con code larghe, riferimento che vaga, errori che si trascinano,
-  errori che tornano con la frase (0–80 % della varianza), salti corti, acuti calanti, note sbagliate.
-- **Che cosa sente il plug-in** (`hearing.py`): note spezzate, perse, attacchi e passaggi. Misurato col pianificatore C++ su 91
-  registrazioni: 2–19 % delle note escono in più pezzi, e il 72 % dei tratti in più sono scivolate. Una rete allenata su sequenze pulite
-  impara a contare su uno spartito che non vedrà mai.
+**Cantanti** (`singer.py`). Due su cinque precisi. Scarto, fattore degli intervalli, errore per nota (*t* di Student, 7 gradi), riferimento che vaga, errori che
+tornano con la frase (20–90 % della varianza) e, in chi è impreciso, si trascinano; prime note di frase basse; estremi attirati verso il centro; note
+sbagliate. Metà canta su una base: scarto piccolo, niente deriva. Misure nostre su 40 canzoni di 29 cantanti veri (vocadito, note scritte da
+due musicisti):
 
-I cantanti del banco di prova (`run_rescue_benchmark.py`) vengono da un altro simulatore, apposta.
+| durata della nota | < 0.15 s | 0.15–0.3 | 0.3–0.6 | > 0.6 |
+|---|---|---|---|---|
+| errore mediano (semitoni) | 0.35 | 0.27 | 0.20 | 0.11 |
+
+Correlazione fra errori vicini −0.03; intervalli 2 % più piccoli; semitoni cantati 0.15–0.26 troppo larghi e toni 0.22–0.25 troppo stretti. Oltre i buoni
+cantanti, misure pubblicate su circa 2000 persone:
+
+| | valore | chi | fonte |
+|---|---|---|---|
+| errore d'intervallo, canzone nota | mediana 48 cent; 14 % oltre 100 | 1189 | Yeom 2022 |
+| idem; dispersione della stessa altezza | 48 ± 21; 36–41 | 50 | Berkowska, Dalla Bella 2013 |
+| errore di nota, dilettanti | 19 ± 5 cent | 24 | Mauch 2014 |
+| note oltre 50 cent, altezza data | 21 % volontari, 44 % studenti | 1046 | Pfordresher 2021 |
+| scarto medio, imitazione | −48 cent; oltre 50 nel 31 % | 45 | Pfordresher 2010 |
+| intervalli cantati / dovuti | 0.88; scarsi 0.69 | 79 | Pfordresher, Brown 2007 |
+| deriva in 50 note | 17 cent | 24 | Mauch 2014 |
+| quota dell'errore che si ripete | 0.49, 0.87, 0.37 | 3 | Dai 2015 |
+
+**Che cosa sente il plug-in** (`hearing.py`, `ML/build_hearing.py`). Non è modellato: è **copiato**. Venti canzoni vere, fuori da ogni esame, passano nel
+pianificatore C++ a otto intonazioni diverse, Live e Standard, con la tonalità e senza. Ogni nota simulata prende poi una nota vera di durata simile e
+alla stessa distanza dal confine fra due note della scala; ogni passo prende un passo vero di ampiezza, pausa e durate simili, con i suoi
+ritagli; ogni domanda è un momento vero, con l'altezza sentita fin lì. Le pause fra le note vengono dalle voci: gli spartiti sono legati al
+91 %, le voci al 38 %.
 
 ## 5. Nel plug-in
 
@@ -151,32 +163,40 @@ I cantanti del banco di prova (`run_rescue_benchmark.py`) vengono da un altro si
 |---|---|---|---|---|
 | Live | tempo reale | nota intesa, dal primo istante | 0 | < 0.2 % di un core |
 | Standard, High, Ultra | la stessa, col lookahead che c'è già | come sopra, con più nota già sentita | 0 | < 0.2 % |
-| Pitch Editing Studio | studio, su tutta la ripresa | bersaglio di ogni nota, modificabile a mano | – | in sottofondo |
+| Pitch Editing Studio | studio, su tutta la ripresa (`TakeReader`) | bersaglio di ogni nota, modificabile a mano | – | in sottofondo |
 
-Misurato nel motore C++ (`zygote_tune_render --check-model`): rete da 546 mila pesi 217 µs per tratto e 7 µs per ogni sguardo alla nota,
-un core. PyTorch e C++ danno la stessa nota in 60 tratti su 60, `log p` entro 0.02. File: `ZTN1`, con pesi, prova incorporata e firma; un
-file rovinato viene rifiutato e il plug-in resta quello di prima.
+Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura. Misurato nel motore C++: filtro
+50–60 µs per tratto; rete da 121 mila pesi 200 µs per tratto, 6 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la stessa nota in 720
+tratti su 720. File `ZTN2`, con pesi, canzoni di prova con le risposte e firma; un file rovinato viene rifiutato.
 
-Nel codice c'è già tutto dietro un interruttore di ricerca spento (`rescueMemory`), senza parametro nel plug-in: l'uscita pubblicata
-non cambia.
+Tutto è dietro un interruttore di ricerca spento (`rescueMemory`), senza parametro nel plug-in: l'uscita pubblicata non cambia di un bit.
 
 ## 6. Training
 
-**Perché è veloce.** Non per trucchi sulla scheda, ma perché c'è poco da calcolare:
+**Perché è veloce**: un gettone è un tratto e non un campione; niente disco (la banca, 5 MB, e la tabella dell'ascolto, 2 MB, si caricano una volta); canzoni,
+cantanti e ascolto sono poche centinaia di operazioni per un gruppo di qualunque dimensione; nessun ciclo lungo la canzone; il filtro in mezza precisione su
+differenze piccole; il puntatore non scrive mai la tabella J × J; il tasso di apprendimento segue l'orologio.
 
-1. un gettone è una **nota**, non un campione: tre minuti di canto sono ~600 gettoni invece di 8 milioni di campioni;
-2. niente disco: la banca di melodie (5 MB) si carica una volta; cantanti, esperti e il resto delle canzoni nascono sulla scheda, sempre nuovi;
-3. gli esperti costano uguale per 200 o per 2000 canzoni: se ne fanno molte insieme e servono sei passi;
-4. il trasformatore gira una volta per tratto, la testa viene allenata su tre «tentativi» della stessa nota (altezze e tempi d'ascolto diversi);
-5. si parte dal plug-in e non da zero, con la memoria delle frasi già derivata;
-6. il tasso di apprendimento segue l'orologio: la corsa finisce sempre assestata, qualunque sia la velocità.
-
-**Piano** (RTX 2060, 6 GB): rete live 25 minuti, rete studio 20, calibrazione e prove 5. Velocità **stimata** 0.5–1 milione di tratti al
-secondo, cioè 0.7–1.5 miliardi di tratti per la rete live (fra 80 e 160 mila ore di canto simulato); si misura nel primo minuto. Il
-pilota ne ha visti da 5 a 12 milioni.
+**Piano** (RTX 2060, 6 GB): rete live 25 minuti, rete studio 20, poi esportazione, controllo in C++, calibrazione ed esami sul processore. Memoria
+misurata: 100–120 KB per tratto, quindi circa 35–40 mila tratti per passo; nel primo mezzo minuto il programma prova da 16 a 65 mila e sceglie da
+solo. Velocità **stimata** 0.15–0.3 milioni di tratti al secondo, cioè 200–450 milioni per la rete live: cento-duecento volte il pilota.
 
 **Rispetto per il computer.** Parte solo se la scheda è libera (`--wait` aspetta, senza toccare gli altri programmi), salva ogni due minuti,
-riprende dopo uno spegnimento, si ferma se esiste `ML/runs/stop`.
+riprende dopo uno spegnimento, torna all'ultimo stato buono se un numero smette di essere tale, si ferma se esiste `ML/runs/stop` (e una corsa fermata non
+passa per finita).
+
+**Controlli prima di partire** (`ML/tests`), tutti superati:
+
+| Controllo | Che cosa esclude |
+|---|---|
+| cambiare il futuro non cambia il passato, bit per bit | fughe di informazione nella rete live |
+| cambiare ciò che sta oltre la fine non cambia nulla; una canzone non dipende dalle altre del gruppo | riempimento letto come musica |
+| sei canzoni imparate a memoria (0.99 di tempo giusto) | pezzi che non imparano |
+| gradiente scritto a mano contro differenze finite; catena delle note vere contro la definizione | errori di matematica |
+| un passo intero su una scheda **immaginata** (tensori finti) | dispositivi e precisioni sbagliati, attese inutili, senza occupare la scheda |
+| mezza precisione contro intera | perdite numeriche |
+| C++ contro PyTorch, pesi a caso, con e senza tonalità, dal vivo e su una ripresa intera | un plug-in che non fa ciò che si è allenato |
+| fermata a metà e ripresa; un peso avvelenato a metà corsa | corse perse, o corse a metà prese per finite |
 
 **La banca di melodie vere** (`corpus.py`, `ML/build_corpus.py`). Da PDMX, versione 9 (CC BY 4.0; spartiti messi nel pubblico dominio dai loro
 autori), solo il MIDI e la tabella, 440 MB, scaricati da `scripts/fetch_datasets.ps1 -Only pdmx` con le impronte verificate:
@@ -186,99 +206,59 @@ autori), solo il MIDI e la tabella, 440 MB, scaricati da `scripts/fetch_datasets
 3. tonalità da armatura, basso finale e profilo; fuori le linee che nessuna voce canta così (estensione, salti, durate);
 4. edizioni diverse dello stesso canto riunite (almeno il 35 % degli intervalli in comune): 27 590 canzoni, 23 546 melodie;
 5. **via tutto ciò che sta negli esami**: 984 canzoni, trovate dalle note, dal titolo e dalle loro altre edizioni;
-6. il 4 % delle melodie (887) resta da parte per gli esami, con tutte le sue edizioni: la rete non le vedrà mai.
+6. il 4 % delle melodie resta da parte per gli esami (860; altre 27, note a metà da una linea di training, sono passate di là).
 
 Restano 33 577 linee di 22 805 melodie, 4.3 milioni di note, 4.8 MB. L'archivio non viene mai estratto e i file sono trattati come non fidati:
 lettore MIDI proprio, controllato con 20 000 file rovinati apposta. La banca resta su questo computer; nel repository c'è il programma che la
 rifà. **Limite**: molta musica sacra e corale, poco pop.
 
-Facoltativo, non scaricato: Belyk, Johnson, Kotz 2018 (CC0, 3.4 GB), persone vere che imitano cantando melodie note, per controllare il
-simulatore dei cantanti su errori veri.
+Facoltativo, non scaricato: Belyk, Johnson, Kotz 2018 (CC0, 3.4 GB), persone vere che imitano cantando melodie note, e la tabella pubblica di Dai
+2015 (39 cantanti, tre ripetizioni, 21 762 note): direbbero quanto degli errori si ripete.
 
-## 7. Risultati del pilota
+## 7. Risultati, prima del training vero
 
-Rete live pilota: 75 709 pesi (64 canali, 2 strati), **9 minuti su un solo thread del processore**, 8.5 milioni di tratti: circa un
-centesimo di quello che vedrà la rete vera. Nessuna registrazione né melodia delle prove è stata usata per allenarla.
+### 7.1 Come si misura
+Le domande sono quelle che il pianificatore C++ fa davvero (`ML/build_replay.py`): 91 registrazioni brevi, 18 canzoni intere, sei tipi di cantante, Live. Differenza
+dalla 0.7.0 in punti del tempo cantato, appaiata per brano, con l'intervallo al 95 % di un bootstrap sui brani.
 
-### 7.1 Melodie vere mai viste (livello di nota)
-160 melodie della banca d'esame, 128 note, tagliate in tratti come fa il plug-in. I piloti hanno sentito solo melodie generate. Quota di tempo
-sulla nota intesa:
+### 7.2 La matematica da sola, nessun training (versione attuale, protezione spenta)
 
-| | preciso | calante | stretti | amatore | scarso | perso |
-|---|---|---|---|---|---|---|
-| nota più vicina | 0.993 | 0.772 | 0.717 | 0.832 | 0.610 | 0.440 |
-| 0.7.0, Rescue | 0.961 | 0.933 | 0.827 | 0.804 | 0.632 | 0.467 |
-| + memoria delle frasi, senza rete | 0.960 | 0.935 | 0.807 | 0.806 | 0.634 | 0.466 |
-| **rete live pilota** | **0.990** | **0.950** | 0.849 | **0.851** | **0.679** | **0.498** |
-| rete studio pilota | 0.987 | 0.956 | **0.886** | 0.853 | 0.661 | 0.485 |
-| *solo la prima volta:* 0.7.0, Rescue | 0.955 | 0.927 | 0.814 | 0.798 | 0.625 | 0.459 |
-| *solo la prima volta:* rete live pilota | 0.989 | 0.946 | 0.836 | 0.846 | 0.669 | 0.492 |
+| | nota più vicina | 0.7.0 | adesso | differenza dalla 0.7.0 |
+|---|---|---|---|---|
+| tonalità impostata, registrazioni brevi | 0.635 | 0.701 | 0.693 | −0.8 (da −1.7 a −0.0) |
+| tonalità impostata, canzoni intere | 0.732 | 0.814 | 0.822 | +0.8 (da +0.1 a +1.5) |
+| **nessuna tonalità**, registrazioni brevi | 0.545 | 0.551 | 0.585 | **+3.4** (da +2.4 a +4.4) |
+| **nessuna tonalità**, canzoni intere | 0.565 | 0.598 | 0.703 | **+10.6** (da +8.0 a +13.3) |
 
-Il pilota supera Rescue con ogni cantante, anche la prima volta che la melodia viene cantata. **Su queste melodie la sola memoria delle frasi
-vale quasi niente**: il guadagno viene dalla rete, che sa quanto fidarsi di ogni esperto e lascia stare chi canta giusto.
+### 7.3 Reti pilota
+Versione precedente (senza i due tipi di melodia e senza protezione), 121 mila pesi, 17 minuti su un thread, 1.75 milioni di tratti: −0.8 (da −1.9 a +0.2), **+1.5** (da +0.4 a
++2.3), **+4.3**, **+11.2** nello stesso ordine; il punto di partenza di allora era −1.9, +0.9, +2.9, +11.0. Il training quindi aggiunge, ma poco: con la tonalità
+impostata il tetto è a 1–2 punti. Nel pianificatore C++ chi canta preciso passava da 0.957 a 0.951: per questo ora due cantanti simulati su cinque sono
+precisi e c'è la protezione della 3.4. **Il pilota della versione attuale non è ancora stato fatto.**
 
-### 7.2 Canzoni intere nel pianificatore C++ (`run_song_benchmark.py`)
-18 canti tradizionali con le loro strofe, contorno d'altezza disegnato (scivolate, attacchi, vibrato, consonanti, vagare). Quota del tempo
-cantato sulla nota intesa:
+### 7.4 Protezione per chi è intonato (senza training)
 
-| Standard | preciso | calante (−55 ct) | intervalli stretti | amatore | scarso | perso |
-|---|---|---|---|---|---|---|
-| 0.7.0, nota più vicina | 0.955 | 0.752 | 0.746 | 0.814 | 0.600 | 0.441 |
-| 0.7.0, Rescue | 0.967 | 0.937 | 0.895 | 0.868 | 0.677 | 0.491 |
-| + memoria delle frasi, senza rete | 0.969 | 0.945 | 0.878 | 0.892 | 0.698 | **0.507** |
-| **+ rete pilota** | **0.972** | **0.948** | **0.898** | **0.895** | **0.711** | 0.504 |
+| forza | 0 | 1 | 2 | 4 |
+|---|---|---|---|---|
+| registrazioni, intonato | 0.965 | 0.968 | 0.972 | 0.972 |
+| registrazioni, media dei sei | 0.693 | 0.689 | 0.687 | 0.683 |
+| canzoni, media dei sei | 0.822 | 0.822 | 0.821 | 0.821 |
 
-| Live | preciso | calante | stretti | amatore | scarso | perso |
-|---|---|---|---|---|---|---|
-| 0.7.0, Rescue | 0.957 | 0.926 | 0.878 | 0.863 | 0.673 | 0.488 |
-| **+ rete pilota** | **0.963** | **0.938** | **0.892** | **0.885** | **0.699** | **0.506** |
+### 7.5 Errori trovati prima del training
+I numeri dei primi piloti, in questo documento fino al 23 dicembre, venivano da esami troppo gentili e sono stati tolti.
 
-Dalla seconda strofa in poi, Standard: 0.967 / 0.945 / 0.913 / 0.881 / 0.694 / 0.484 → 0.974 / 0.957 / 0.929 / 0.909 / 0.735 / 0.525. I
-cambi di nota dentro una nota calano per ogni cantante (0.63–0.97 → 0.55–0.95 al secondo).
-
-### 7.3 Le 91 melodie registrate (`run_rescue_benchmark.py`, 7–25 note l'una)
-
-| Standard | intonato | sempre calante | stretti | irregolare | scarso | disperato |
-|---|---|---|---|---|---|---|
-| 0.7.0, Rescue | 0.938 | 0.855 | 0.716 | 0.613 | 0.589 | 0.381 |
-| + rete pilota | 0.937 | 0.842 | 0.690 | 0.609 | 0.579 | 0.381 |
-
-**Qui il pilota è peggiore della 0.7.0**, di 0.9 punti in media. Sono brani troppo corti perché una frase torni, e la rete perde nelle prime
-sei note, quando il cantante è ancora sconosciuto. La causa è stata isolata incrociando melodie e cantanti: con le melodie generate la
-rete vince contro gli stessi cantanti, con queste perde. Rendere più veri gli inizi e le note ripetute ha tolto due terzi del divario
-sul caso peggiore (stretti: da −5.0 a −1.6 punti a livello di nota); le melodie vere di PDMX servono a questo. Paracadute misurato: lasciare
-le prime 12 note al filtro della 0.7.0 riduce il divario a livello di nota da 1.8 a 0.6 punti senza togliere nulla sulle canzoni intere.
-
-### 7.4 Rete studio pilota (livello di nota, tratti come li sente il plug-in, 12 minuti su un thread)
-
-| | preciso | calante | stretti | amatore | scarso | perso |
-|---|---|---|---|---|---|---|
-| 0.7.0, Rescue | 0.998 | 0.965 | 0.876 | 0.847 | 0.639 | 0.507 |
-| rete live | 0.998 | 0.973 | 0.885 | 0.882 | 0.676 | 0.530 |
-| rete studio | 1.000 | 0.980 | 0.890 | 0.887 | 0.667 | 0.472 |
-
-La studio è migliore per i primi quattro e peggiore della live per chi è molto fuori: con poche canzoni impara in parte a memoria.
-
-### 7.5 Tonalità non impostata (livello di nota, a meno di una trasposizione fissa)
-
-| | preciso | calante | stretti | amatore | scarso | perso |
-|---|---|---|---|---|---|---|
-| nota più vicina | 0.978 | 0.640 | 0.506 | 0.621 | 0.460 | 0.332 |
-| 0.7.0, Rescue | 0.941 | 0.664 | 0.578 | 0.624 | 0.471 | 0.336 |
-| **tonalità e cantante insieme**, senza rete | **0.993** | **0.877** | **0.724** | **0.780** | **0.504** | **0.379** |
-
-### 7.6 Modalità normale con garanzia (livello di nota, `α = 0.2 %`, margine 2.75)
-
-| | preciso | calante | stretti | amatore | scarso | perso |
-|---|---|---|---|---|---|---|
-| nota più vicina | 0.992 | 0.760 | 0.734 | 0.812 | 0.578 | 0.448 |
-| rete calibrata | **0.996** | **0.917** | **0.823** | **0.833** | **0.584** | **0.449** |
-
-Sulle 91 melodie: intonati 0.979 → 0.979, sempre calanti 0.735 → 0.754, gli altri uguali. Nessuna riga peggiora.
-
-### 7.7 Che cosa resta da dimostrare
-Su melodie vere il pilota live chiude il 38–49 % del divario fra la 0.7.0 e il tetto dal vivo fra 20 e 110 cent, il 6 % oltre 110. Che cento
-volte più dati, e melodie vere, portino la rete oltre il pilota è un'aspettativa ragionevole, non un risultato: lo dirà la sezione 8.
+| Errore | Effetto |
+|---|---|
+| le note brevi non arrivavano mai alla rete (40–46 % delle note vere) | melodia spezzata a ogni seconda nota |
+| durate dette a metà, silenzi persi | allenata su un mondo, usata in un altro |
+| primi istanti di una nota simulati 2–4 volte troppo puliti | sicura troppo presto, proprio in Live |
+| pause e deriva dei cantanti inventate | note unite che nessuno unisce |
+| Chromatic, la scala di partenza del plug-in, mai vista | peggio della nota più vicina |
+| jacobiano mancante nel filtro | «intervalli strettissimi» spiegavano tutto |
+| profilo dei gradi inadatto a frammenti ed esercizi | −1.5 punti sulle registrazioni brevi |
+| futuro e riempimento visibili, gradienti infiniti | esami falsi, corse perse |
+| 27 melodie d'esame presenti anche nel training | esami troppo facili |
+| una corsa fermata passava per finita; garanzia stampata anche se impossibile | risultati falsi |
 
 ## 8. Quando la rete entra nel plug-in
 

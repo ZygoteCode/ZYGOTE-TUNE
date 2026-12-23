@@ -9,6 +9,7 @@ namespace zygote::tune
 void IntentDecoder::prepare (std::shared_ptr<const IntentModel> model)
 {
     filter.prepare();
+    guard = model != nullptr && ! model->studio ? model->guard : kGuard;
     net.prepare (std::move (model));
     prepared = true;
     const Context c = context;
@@ -63,7 +64,8 @@ void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp)
     }
     // Rescue Amount: 0.6 is what the song says, 0 the nearest note, above it the song counts more than the voice.
     const float amount = (float) std::clamp (context.amount, 0.0, 1.0), song = std::min (1.0f, amount / 0.6f), more = std::max (0.0f, amount - 0.6f);
-    float top = -1.0e30f, sum = 0.0f;
+    float top = -1.0e30f, sum = 0.0f, closest = 1.0e9f;
+    int nearest = -1;
     for (int k = 0; k < kAround; ++k)
     {
         auto& s = logp[(std::size_t) k];
@@ -74,11 +76,20 @@ void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp)
             s = -1.0e4f;
             continue;
         }
+        if (std::abs (apart) < closest) // of two as near the lower, as in intent.nearest
+        {
+            closest = std::abs (apart);
+            nearest = k;
+        }
         s = song * s - (1.0f - song) * 20.0f * apart * apart + more * (s - likelihood[(std::size_t) k]);
         if (context.chord != 0 && ((context.chord >> (absolute % 12)) & 1) != 0)
             s += std::log (1.0f + 4.0f * amount);
-        top = std::max (top, s);
     }
+    // Who sings in tune wants the nearest note, and gets it unless the song says something else loudly.
+    if (nearest >= 0)
+        logp[(std::size_t) nearest] += guard * filter.calm();
+    for (float s : logp)
+        top = std::max (top, s);
     for (float s : logp)
         sum += std::exp (std::max (s - top, -80.0f));
     for (float& s : logp)

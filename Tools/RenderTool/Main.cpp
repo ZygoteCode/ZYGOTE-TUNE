@@ -18,6 +18,7 @@
 
 #include "DSP/HarmonicContext/Tunings.h"
 #include "DSP/Core/MathUtils.h"
+#include "DSP/Neural/TakeReader.h"
 #include "DSP/HarmonicContext/Scales.h"
 #include "DSP/ZviaProcessor.h"
 #include "RenderTool/WavFile.h"
@@ -117,6 +118,7 @@ int checkModel (const std::string& path)
         return 1;
     IntentDecoder decoder;
     decoder.prepare (model);
+    std::vector<TakeReader::Stretch> take;
     double worst = 0.0, sum = 0.0, learning = 0.0, looking = 0.0;
     long long same = 0, looks = 0, compared = 0;
     using Clock = std::chrono::steady_clock;
@@ -128,16 +130,32 @@ int checkModel (const std::string& path)
         decoder.setContext ({ 0, (std::uint16_t) c[1], c[2] > 0.5f, 0, 0.6 });
         decoder.reset();
         at += 3 + (std::size_t) stretches * (7 + IntentDecoder::kAround);
+        const auto row = [c] (int j) { return c + 3 + j * (7 + IntentDecoder::kAround); }; // pitch, length, rest, pause; pitch, seconds, rest of a look; answers
+        std::vector<IntentModel::Window> read;
+        if (model->studio)
+        {
+            take.clear();
+            for (int j = 0; j < stretches; ++j)
+                take.push_back ({ row (j)[0], row (j)[1], row (j)[2], row (j)[3] });
+            const auto a = Clock::now();
+            read = TakeReader::read (take, (std::uint16_t) c[1], c[2] > 0.5f, model.get());
+            learning += since (a);
+        }
         for (int j = 0; j < stretches; ++j)
         {
-            const float* r = c + 3 + j * (7 + IntentDecoder::kAround); // pitch, length, rest, pause; pitch, seconds, rest of a look; answers
+            const float* r = row (j);
             std::array<float, IntentDecoder::kAround> logp {};
-            const auto a = Clock::now();
-            decoder.weigh ({ 100.0 * (r[4] + 24.0), r[5], r[3], r[6] }, logp); // the first look at a stretch: the whole network
-            learning += since (a);
-            const auto b = Clock::now();
-            decoder.weigh ({ 100.0 * (r[4] + 24.0), r[5], r[3], r[6] }, logp);
-            looking += since (b);
+            if (model->studio)
+                logp = read[(std::size_t) j];
+            else
+            {
+                const auto a = Clock::now();
+                decoder.weigh ({ 100.0 * (r[4] + 24.0), r[5], r[3], r[6] }, logp); // the first look at a stretch: the whole network
+                learning += since (a);
+                const auto b = Clock::now();
+                decoder.weigh ({ 100.0 * (r[4] + 24.0), r[5], r[3], r[6] }, logp);
+                looking += since (b);
+            }
             const float* e = r + 7;
             ++looks;
             same += std::max_element (logp.begin(), logp.end()) - logp.begin() == std::max_element (e, e + IntentDecoder::kAround) - e;
@@ -149,6 +167,8 @@ int checkModel (const std::string& path)
                     sum += d;
                     ++compared;
                 }
+            if (model->studio)
+                continue;
             const auto l = Clock::now();
             decoder.learn ({ 100.0 * (r[0] + 24.0), r[1], r[3], r[2] });
             learning += since (l);
@@ -160,7 +180,8 @@ int checkModel (const std::string& path)
 }
 
 /** The exact filter alone, to compare with ML/zt_ml/filter.py. in: mask, minor, number of stretches, then pitch, seconds, steady of
-    each and pitch and seconds of a look at it; out, for each: keys, facts, likelihood of the look, likelihood and posterior of the stretch. */
+    each and pitch and seconds of a look at it; out, for each: keys, facts, the kind of melody and the
+    singer in tune, likelihood of the look, likelihood and belief of the stretch. */
 int filterFile (const std::string& inPath, const std::string& outPath)
 {
     std::ifstream in (inPath, std::ios::binary | std::ios::ate);
@@ -183,6 +204,7 @@ int filterFile (const std::string& inPath, const std::string& outPath)
             std::array<float, SongFilter::kWindow> look {}, whole {}, belief {};
             rows.insert (rows.end(), filter.keys().begin(), filter.keys().end());
             rows.insert (rows.end(), filter.singer().begin(), filter.singer().end());
+            rows.insert (rows.end(), { filter.kinds()[1], filter.calm() });
             filter.look (x[at + 3], x[at + 4], false, look, belief);
             filter.look (x[at], x[at + 1], true, whole, belief);
             for (const auto* v : { &look, &whole, &belief })

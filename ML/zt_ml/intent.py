@@ -17,9 +17,9 @@ reasoning, with what is exact done exactly and everything else learned:
     log q(n) = a log sum_k K(k) ( v0 D_k(n) + v1 sum_i G(i) sum_m q'_i(m) T_k(n | m) ) + v2 sum_i A(i) q'_i(n) + m(n) + b log f(y | n) - log Z
 
 f is a mixture of what the exact filter says and of what this round has learned of the singer. The last round answers the
-questions of the plug-in: which note is being sung, from the pitch heard so far. Untrained it is already a sensible decoder;
-training moves it from there. All stretches are computed at once: no loop over the song.
-causal=False is the studio version: every round sees the whole take, before and after. Pitches are semitones above a tonic.
+questions of the plug-in: which note is being sung, from the pitch heard so far. Untrained it answers as the filter does; training
+moves it from there. All stretches are computed at once: no loop over the song. causal=False is the studio version: every round
+sees the whole take, before and after. Pitches are semitones above a tonic. The same numbers as Source/DSP/Neural.
 """
 from __future__ import annotations
 
@@ -30,32 +30,28 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .filter import listen
+from .filter import KEYS, REACH, SORTS, WINDOW, listen, profiles
 from .hearing import settling
 from .singer import length_factor
-from .steps import DEGREES, STEPS
+from .steps import STEPS
 
-REACH, WINDOW = 8, 17   # notes considered: this many semitones either side of the pitch
 ROWS = 72               # notes told apart: six octaves from the lowest tonic
 LEAP = 16               # intervals told apart by the learned melodic term
 MIXTURE = 4             # ways this singer may treat a note
+FAR = 27                # steps from -13 (anything beyond an octave) to 13
+LIKELY = 4              # how many readings of the last note are followed
 READ = 12 + 2 + 5 + 25 + 12
-HABITS, BELIEF, EXACT = 12, 4, 7
+HABITS, BELIEF, EXACT = 12, 4, 7 + SORTS - 1
 NEVER = -1e4
 
 
-KEYS, FAR = 24, 27     # major and minor on twelve roots; steps from -13 (anything beyond an octave) to 13
-LIKELY = 4              # how many readings of the last note are followed
-
-
 @functools.lru_cache(maxsize=4)
-def _counted(device):
-    """P(note of the octave | key) (KEYS, 12) and P(step | key, note of the octave before) (KEYS, 12, FAR)."""
+def moves(device):
+    """P(step | key, note of the octave before) (KEYS, 12 FAR)."""
     t = torch.tensor(STEPS, device=device)
     edge = torch.full((2, 12, 1), 2e-5, device=device)
-    t, d = torch.cat([edge, t, edge], 2), torch.tensor(DEGREES, device=device) + 0.004
-    c = (torch.arange(12, device=device) - torch.arange(12, device=device)[:, None]) % 12        # root, note -> degree
-    return d[:, c].reshape(KEYS, 12), t[:, c].reshape(KEYS, 12, FAR)
+    turned = (torch.arange(12, device=device) - torch.arange(12, device=device)[:, None]) % 12   # root, note -> degree
+    return torch.cat([edge, t, edge], 2)[:, turned].reshape(KEYS, 12 * FAR)
 
 
 class Mixture(torch.autograd.Function):
@@ -131,15 +127,12 @@ def logs(seconds, steady, gap):
 
 
 class IntentNet(nn.Module):
-    def __init__(self, d=64, layers=3, heads=4, causal=True, parts="fgkmbcx"):
-        """parts, to find out what each is worth: f the exact filter, g stretches that are no notes, k the key found by itself, m the singer in closed
-        form, b counted steps, c copies, x beliefs handed on."""
+    def __init__(self, d=64, layers=3, heads=4, causal=True):
         super().__init__()
-        self.causal, self.parts, self.config = causal, parts, dict(d=d, layers=layers, heads=heads, causal=causal, parts=parts)
-        self.enter, self.start, self.pause = nn.Linear(READ, d), nn.Linear(12, d), nn.Linear(2, d)
+        self.causal, self.config = causal, dict(d=d, layers=layers, heads=heads, causal=causal)
+        self.enter, self.start, self.pause, self.exact = nn.Linear(READ, d), nn.Linear(12, d), nn.Linear(2, d), nn.Linear(EXACT, d)
         self.blocks = nn.ModuleList(Block(d, heads, causal) for _ in range(layers))
         self.norms = nn.ModuleList(nn.LayerNorm(d) for _ in range(layers))
-        self.exact = nn.Linear(EXACT, d)
         self.habits = nn.ModuleList(nn.Linear(HABITS, d) for _ in range(layers))
         self.told = nn.ModuleList(nn.Linear(WINDOW + 12 + BELIEF, d) for _ in range(layers - 1))
         self.sizes = [2 * LEAP + 1, 12, MIXTURE, MIXTURE, MIXTURE, MIXTURE, 1, 5, 2]
@@ -161,7 +154,7 @@ class IntentNet(nn.Module):
         # Before any training the answer is the filter's: single notes in a key. Steps, copies and its own view of the singer have a foot in
         # the door, and grow as far as they help.
         self.register_buffer("sources", torch.log(torch.tensor([0.85, 0.10, 0.05, 0.10, 0.05])))
-        self.first = 2.5 if "f" in parts else 0.0
+        self.first = 2.5
         # shrinkage of offset and intervals, first guess of the error and how much it counts, uncertainty at the start of a note
         self.prior = nn.Parameter(torch.tensor([0.0, 2.0, math.log(0.22), 1.0, 0.0]))
 
@@ -206,23 +199,23 @@ class IntentNet(nn.Module):
             what, none, k = what + none * shift(what, k, 0.0), none * shift(none, k, 1.0), 2 * k
         return what
 
-    def keys(self, full, real, dur, state, heard):
-        """K: P(key) at every place (B, J, KEYS). heard: what the filter says, when no key was set."""
-        degrees, _ = _counted(torch.device(full.device))
-        says = full.reshape(*full.shape[:2], ROWS // 12, 12).sum(2) @ torch.log(12 * degrees).to(full.dtype).T
+    def keys(self, full, real, dur, state, degrees, found):
+        """K: P(key) at every place (B, J, KEYS). degrees: P(note of the octave | key) for the kind of melody it seems to be there;
+        found: what the filter says of the key, when none was set."""
+        chroma = full.reshape(*full.shape[:2], ROWS // 12, 12).sum(2)
+        says = (torch.log(12 * degrees) * chroma[:, :, None]).sum(-1)
         w = real * torch.sqrt((dur / 0.3).clamp(0.1, 2.0)) * self.tonal.exp()[state][:, None]
-        start = self.set[state][:, None] + torch.where((state == 2)[:, None, None], torch.log(heard + 1e-5), 0.0)
+        start = self.set[state][:, None] + torch.where((state == 2)[:, None, None], torch.log(found + 1e-5), 0.0)
         return torch.softmax(start + self.running(w[..., None] * says, 0.99), -1)
 
-    def expect(self, h, w, full, real, there, key, allowed):
+    def expect(self, h, w, full, real, there, key, degrees, allowed):
         """P: log of the mixture of what the keys, real melodies and the song itself lead to expect, on all rows (B, J, ROWS); the
-        last real note; and the scores of the pointer (B, J, J)."""
+        last real note; and what the pointer asks for, what every stretch answers and how much of a note it is."""
         B, J, _ = full.shape
         order = torch.arange(J, device=full.device)
-        degrees, steps = (t.to(full.dtype) for t in _counted(torch.device(full.device)))
-        tune = (key @ degrees).repeat(1, 1, ROWS // 12) * allowed
+        tune = (key[..., None] * degrees).sum(2).repeat(1, 1, ROWS // 12) * allowed
         tune = tune / tune.sum(2, keepdim=True)
-        table = key @ steps.reshape(KEYS, 12 * FAR)                               # steps from every note of the octave, here
+        table = key @ moves(torch.device(full.device)).to(full.dtype)             # steps from every note of the octave, here
         far = torch.arange(FAR, device=full.device)
         last = self.last(real, full)
 
@@ -234,19 +227,28 @@ class IntentNet(nn.Module):
             p = full.new_zeros(B, J, ROWS + 26).scatter_add(2, (n + 13).reshape(B, J, LIKELY * FAR), p.reshape(B, J, LIKELY * FAR))[..., 13:-13] * (tune if back else allowed)
             return p / p.sum(2, keepdim=True).clamp(min=1e-9) * note.sum(2, keepdim=True)
         parts = [tune, walk(last, False)]
-        s = torch.bmm(self.ask(h), self.key(h).transpose(1, 2)) / math.sqrt(32) + torch.log(real.clamp(min=1e-4))[:, None]
-        free = (order[None] < order[:, None] if self.causal else order[None] != order[:, None]) & (there > 0)[:, None]
-        parts.append(torch.bmm(torch.softmax(s.masked_fill(~free, NEVER), -1) * free, full))
-        off = [False, "b" not in self.parts, "c" not in self.parts]
+        # The pointer: attention over the stretches before, scraps counting little. Never written out as a table of J by J, which would not
+        # fit for long songs: "strictly before" is everything moved one place on, behind a first place that says nothing.
+        ask, point, worth = self.ask(h) / math.sqrt(32), self.key(h), torch.log(real.clamp(min=1e-4))[..., None]
+        q, k = torch.cat([ask, torch.ones_like(worth)], -1), torch.cat([point, worth], -1)
+        if self.causal:
+            nothing = torch.cat([torch.zeros_like(point[:, :1]), torch.full_like(worth[:, :1], NEVER)], -1)
+            k, v = torch.cat([nothing, k[:, :-1]], 1), later(full)
+            copy = F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None], is_causal=True, scale=1.0)[:, 0]
+        else:
+            free = (order[None] != order[:, None]) & (there > 0)[:, None]
+            alone = ~free.any(-1)
+            copy = F.scaled_dot_product_attention(q[:, None], k[:, None], full[:, None], attn_mask=(free | (torch.eye(J, dtype=torch.bool, device=h.device) & alone[..., None]))[:, None], scale=1.0)[:, 0]
+            copy = copy * ~alone[..., None]
+        parts.append(copy)
         if not self.causal:                                                      # what the next note says of this one
             parts.append(walk(self.last(real.flip(1), full.flip(1)).flip(1), True))
-            off.append("b" not in self.parts)
         have = torch.stack([p.detach().sum(-1) for p in parts], -1)               # no note before, none after, nothing to copy
-        w = torch.softmax((w[..., :len(parts)] + self.sources[:len(parts)]).masked_fill((have < 1e-3) | torch.tensor(off, device=h.device), NEVER), -1)
+        w = torch.softmax((w[..., :len(parts)] + self.sources[:len(parts)]).masked_fill(have < 1e-3, NEVER), -1)
         mix = 1e-4 * tune + 1e-9
         for i, p in enumerate(parts):
             mix = mix + w[..., i:i + 1] * p
-        return torch.log(mix), last, s.masked_fill(~free, NEVER)
+        return torch.log(mix), last, (ask, point, worth)
 
     def weigh(self, out, habits, known, exact, pitch, seconds, steady, whole):
         """E: log q for the notes around `pitch` (B, J, M). known: everything but the pitch, on all rows, NEVER outside the key.
@@ -257,22 +259,18 @@ class IntentNet(nn.Module):
         middle = torch.round(pitch)
         rows = middle.long()[..., None] + torch.arange(-REACH, REACH + 1, device=pitch.device)
         prior = known.gather(2, (rows + 2 * REACH).clamp(0, known.shape[2] - 1).reshape(B, J, M * WINDOW)).reshape(rows.shape)
-        more = self.sure(torch.cat([logs(seconds, steady, seconds)[..., :2], seconds[..., None] * 0 + (0.0 if whole else 1.0), torch.log(error[:, :, None, :1].expand(B, J, M, 1))], -1))
+        more = self.sure(torch.cat([logs(seconds, steady, seconds)[..., :2], torch.full_like(seconds, 0.0 if whole else 1.0)[..., None], torch.log(error[:, :, None, :1].expand(B, J, M, 1))], -1))
         g = lambda v: v[:, :, None]                                               # B, J, 1, MIXTURE
         both, one = lambda v: torch.cat([v, v[..., :1], v[..., :1]], -1), torch.ones_like(offset)
-        if "m" in self.parts:
-            at, slope = torch.cat([offset, 0 * offset], -1) + shift, torch.cat([factor, one], -1) + 0.5 * torch.tanh(bend)
-            spread = torch.exp(self.wide + wide.clamp(-3, 3)) * both(error)
-        else:
-            at, slope, spread = shift, 1 + 0.5 * torch.tanh(bend), 0.25 * torch.exp(self.wide + wide.clamp(-3, 3))
+        at, slope = torch.cat([offset, 0 * offset], -1) + shift, torch.cat([factor, one], -1) + 0.5 * torch.tanh(bend)
+        spread = torch.exp(self.wide + wide.clamp(-3, 3)) * both(error)
         c = torch.where(g(both(some)) > 1e-5, g(both(centre)), pitch[..., None])  # nothing was sung before: around the note itself
         loose = 0.06 if whole else self.prior[4].exp() * settling(seconds)[..., None]
         scale = torch.sqrt((g(spread) * length_factor(seconds if whole else seconds + 0.12)[..., None]) ** 2 + (loose * torch.exp(more[..., :MIXTURE].clamp(-3, 3))) ** 2)
         slope, sharp = g(slope), torch.reciprocal(scale)
         like = Mixture.apply((pitch[..., None] - c - g(at) - slope * (middle[..., None] - c)) * sharp, slope * sharp, F.log_softmax(g(weight) + more[..., MIXTURE:2 * MIXTURE] + self.usual, -1) - torch.log(scale))
-        if "f" in self.parts:
-            part = self.first + g(part) + more[..., -3:-2]                        # how much of it is the filter's
-            like = torch.logaddexp(F.logsigmoid(part) + exact, F.logsigmoid(-part) + like)
+        part = self.first + g(part) + more[..., -3:-2]                            # how much of it is the filter's
+        like = torch.logaddexp(F.logsigmoid(part) + exact, F.logsigmoid(-part) + like)
         a, b = (2 * torch.sigmoid(g(trust) + more[..., -2:])).split(1, -1)
         total = torch.where(prior > 0.5 * NEVER, a * prior + b * like, NEVER)
         z = torch.logsumexp(total, -1, keepdim=True)
@@ -295,8 +293,9 @@ class IntentNet(nn.Module):
 
     def forward(self, y, dur, steady, gap, mask, minor, count, heard, seconds, rested, split=None, **_):
         """Stretches: pitch, length, how much of it rested, pause before it (B, J). Questions (B, J, M): pitch, seconds and rest heard
-        so far of the stretch of that place. Answers: notes around round(heard) (B, J, M, WINDOW) and their log p; and after every
-        round what is believed of the stretches themselves: a list of (notes, log p, the hidden things it decided on the way)."""
+        so far of the stretch of that place. Answers: notes around round(heard) (B, J, M, WINDOW) and their log p; after every round
+        what is believed of the stretches themselves, a list of (notes, log p, the hidden things it decided on the way); and how sure the
+        filter was, before every stretch, that this singer sings in tune (B, J)."""
         B, J = y.shape
         order = torch.arange(J, device=y.device)
         there = (order < count[:, None]).to(y.dtype)
@@ -316,14 +315,11 @@ class IntentNet(nn.Module):
         edge = lambda v: F.pad(v, (2 * REACH, 2 * REACH), value=NEVER)
         near = lambda v: v.expand(B, J, ROWS + 4 * REACH).gather(2, (rows + 2 * REACH).clamp(0, ROWS + 4 * REACH - 1))
         with torch.autocast(y.device.type, enabled=False):
-            exact, belief, tonic, singer, asked = listen(y, dur, steady, count, mask, minor, heard, seconds, self.causal, split)
-        if "f" in self.parts:
-            logq = torch.log_softmax(belief + near(edge(inside)), -1)
-            spread = singer[..., 2:3] + 1.5
-            x = x + self.exact(torch.cat([singer[..., :1], 3 * singer[..., 1:2], spread, 2 * singer[..., 3:], (state == 2).to(y.dtype)[:, None, None].expand(B, J, 1)], -1))
-        else:                                                                    # the nearest notes of the key
-            tune = (torch.softmax(self.set.detach()[state], -1) @ _counted(torch.device(y.device))[0].to(y.dtype))[:, n % 12]
-            logq = torch.log_softmax(near(edge(torch.log(tune)[:, None] + inside)) - 3 * torch.log1p(((y[..., None] - rows) / 0.45) ** 2 / 5), -1)
+            exact, belief, asked, found, kinds, facts, calm = listen(y, dur, steady, count, mask, minor, heard, seconds, self.causal, split)
+            table = profiles(torch.device(y.device)).to(y.dtype)
+            degrees = sum(kinds[..., z, None, None] * table[z] for z in range(SORTS))                                                    # B, J, KEYS, 12
+        logq = torch.log_softmax(belief + near(edge(inside)), -1)
+        x = x + self.exact(torch.cat([facts[..., :1], 3 * facts[..., 1:2], facts[..., 2:3] + 1.5, 2 * facts[..., 3:], (state == 2).to(y.dtype)[:, None, None].expand(B, J, 1), kinds[..., 1:]], -1))
         rounds = []
         belief = torch.zeros(B, J, BELIEF, device=y.device, dtype=y.dtype)
         times = torch.cat([logs(dur, steady, gap), after, (y - later(y)).abs().clamp(max=6)[..., None] / 3, (steady / dur.clamp(min=0.01))[..., None]], -1)
@@ -331,20 +327,18 @@ class IntentNet(nn.Module):
             with torch.autocast(y.device.type, enabled=False):
                 q = torch.exp(logq)
                 gate = 1.5 + 2.0 * times[..., 1] + 3 * self.note(torch.cat([times, belief], -1))[..., 0]
-                real = there * (torch.sigmoid(gate) if "g" in self.parts else (steady > 0.06).to(y.dtype))
+                real = there * torch.sigmoid(gate)
                 habits = self.singer(q, rows, y, dur, real)
                 centre, offset, factor, error, weight = habits
                 known = (weight > 1e-5).to(y.dtype)
                 told = torch.cat([offset, 3 * (factor - 1), torch.log(error) + 1.5, torch.log1p(weight) - 1.5, ((later(y) if self.causal else y)[..., None] - centre).clamp(-12, 12) / 6 * known, known], -1)
-                full = F.pad(torch.zeros_like(y)[..., None].expand(B, J, 1), (0, ROWS + 4 * REACH - 1)).scatter_add(2, (rows + 2 * REACH).clamp(0, ROWS + 4 * REACH - 1), q)[..., 2 * REACH:-2 * REACH] * there[..., None]
-            if "m" in self.parts:
-                x = x + self.habits[l](told)
-            x = block(x, seen)
+                full = y.new_zeros(B, J, ROWS + 4 * REACH).scatter_add(2, (rows + 2 * REACH).clamp(0, ROWS + 4 * REACH - 1), q)[..., 2 * REACH:-2 * REACH] * there[..., None]
+            x = block(x + self.habits[l](told), seen)
             with torch.autocast(y.device.type, enabled=False):
                 h = self.norms[l](x.to(y.dtype))
                 out = self.head(h)
-                key = self.keys(full, real, dur, state, tonic) if "k" in self.parts else F.one_hot(torch.where(state == 1, 12, 0), KEYS)[:, None].expand(B, J, KEYS).to(y.dtype)
-                expected, last, points = self.expect(h, out[..., -7:-2], full, real, there, key, allowed)
+                key = self.keys(full, real, dur, state, degrees, found)
+                expected, last, points = self.expect(h, out[..., -7:-2], full, real, there, key, degrees, allowed)
                 # The learned melodic term: by interval from the last real note (from its own pitch in the studio), and by degree.
                 base = last.detach().argmax(-1) if self.causal else torch.round(y).long()
                 leap = out[..., :2 * LEAP + 1].gather(2, (n - base[..., None]).clamp(-LEAP, LEAP) + LEAP) * ((last.detach().sum(-1, keepdim=True) > 1e-3) if self.causal else 1.0)
@@ -360,19 +354,33 @@ class IntentNet(nn.Module):
                     q = torch.exp(logq)
                     note = (q * rows).sum(-1)
                     belief = torch.stack([y - note, (q * (rows - note[..., None]) ** 2).sum(-1).clamp(min=1e-6).sqrt(), -(q * logq.clamp(min=-20)).sum(-1), surprise[..., 0].clamp(-12, 4) / 4], -1)
-                    if "x" in self.parts:
-                        chroma = turned(q.new_zeros(B, J, 12).scatter_add(2, rows % 12, q), root, -1)
-                        back = self.told[l](torch.cat([q, chroma, belief], -1) * there[..., None])
-                        x = x + (later(back) if self.causal else back)
+                    chroma = turned(q.new_zeros(B, J, 12).scatter_add(2, rows % 12, q), root, -1)
+                    back = self.told[l](torch.cat([q, chroma, belief], -1) * there[..., None])
+                    x = x + (later(back) if self.causal else back)
         with torch.autocast(y.device.type, enabled=False):
             notes, logp, _ = self.weigh(out, habits, everything, asked, heard, seconds, rested, not self.causal)
-        return notes, logp, rounds
+        return notes, logp, rounds, calm
+
+
+def nearest(pitch, mask):
+    """The allowed note next to every pitch (B, ...): what every corrector plays."""
+    n = torch.round(pitch).long()[..., None] + torch.arange(-6, 7, device=pitch.device)
+    allowed = mask.reshape(len(mask), *[1] * (pitch.dim() - 1), 12).expand(*pitch.shape, 12).gather(-1, n % 12)
+    return n.gather(-1, ((n - pitch[..., None]).abs() + 1e3 * ~allowed).argmin(-1, keepdim=True))[..., 0]
+
+
+def choose(notes, logp, calm, pitch, mask, guard):
+    """The note to play. Who sings in tune wants the nearest one: it is `guard` nats better as far as the singer is known to be such,
+    and a singer who is not loses nothing. (IntentDecoder::weigh does the same.)"""
+    near = nearest(pitch, mask)
+    bonus = guard * calm.reshape(*calm.shape, *[1] * (notes.dim() - calm.dim()))
+    return notes.gather(-1, (logp + bonus * (notes == near[..., None])).argmax(-1, keepdim=True))[..., 0]
 
 
 INNER = dict(gate=0.10, key=0.05, aim=0.10, error=0.03, copy=0.05)               # weights of the hidden things in the loss
 
 
-def inner_loss(hidden, x):
+def inner_loss(hidden, x, causal=True):
     """The simulator knows what a round has to find out on the way to the note: which stretches are notes, the key, where the singer was
     aiming, how much they miss, which earlier note of the song this one repeats. Every exact part is taught its own job."""
     J = x["y"].shape[1]
@@ -386,16 +394,20 @@ def inner_loss(hidden, x):
     known = note * hidden["known"] * (x["whole"] >= 0)
     out["aim"] = mean(F.smooth_l1_loss(off, torch.zeros_like(off), reduction="none").clamp(max=8).mean(-1), known)
     out["error"] = mean((hidden["error"] - torch.log(x["error"])[:, None]) ** 2, known)
-    same = (x["spot"][:, :, None] == x["spot"][:, None]) & (x["spot"][:, None] >= 0) & (hidden["points"] > 0.5 * NEVER)         # sung before, in the same phrase
-    p = torch.log_softmax(hidden["points"].float(), -1)
+    # Which earlier stretch is the same place of the same phrase: a table of J by J, for one song in four.
+    ask, point, worth = (v[::4] for v in hidden["points"])
+    spot, order = x["spot"][::4], torch.arange(J, device=x["y"].device)
+    before = order[None] < order[:, None] if causal else (order[None] != order[:, None]) & (there[::4, None] > 0)
+    p = torch.log_softmax((torch.bmm(ask, point.transpose(1, 2)) + worth.transpose(1, 2)).masked_fill(~before, NEVER), -1)
+    same = (spot[:, :, None] == spot[:, None]) & (spot[:, None] >= 0) & before
     out["copy"] = mean(-torch.logsumexp(p.masked_fill(~same, NEVER), -1).clamp(min=-20), same.any(-1).float())
-    return sum(INNER[k] * v for k, v in out.items()), {k: v.detach() for k, v in out.items()}
+    return sum(INNER[k] * v for k, v in out.items())
 
 
-def loss_of(net, x, help=0.25, inner=True):
-    """Cross-entropy of the note being sung, over the time sung (very long notes capped), and of the stretches after every round.
-    Returns the loss, the cross-entropy of the questions, and the share of the sung time on the right note."""
-    n, logp, rounds = net(**x)
+def loss_of(net, x, help=0.25):
+    """Cross-entropy of the note being sung, over the time sung (very long notes capped), of the stretches after every round, and of the
+    hidden things. Returns the loss, the cross-entropy of the questions, and the share of the sung time on the right note."""
+    n, logp, rounds, _ = net(**x)
     label, w = x["label"], x["weight"] * x["weight"].shape[-1]
 
     def cost(label):
@@ -420,8 +432,8 @@ def loss_of(net, x, help=0.25, inner=True):
     right = (w * known * (logp.argmax(-1) == k[..., 0])).sum() / (w * known).sum().clamp(min=1e-6)
     side, u = 0.0, 0.05 + x["dur"].clamp(max=1.5)
     for r, lq, hidden in rounds:
-        if inner and "spot" in x:
-            side = side + inner_loss(hidden, x)[0] / help
+        if "spot" in x:
+            side = side + inner_loss(hidden, x, net.causal) / help
         k = x["whole"][..., None] - r[..., 0:1]
         ce = -lq.gather(-1, k.clamp(0, WINDOW - 1))[..., 0]
         good = u * ((k >= 0) & (k < WINDOW))[..., 0] * (x["whole"] >= 0) * (ce < -0.5 * NEVER)

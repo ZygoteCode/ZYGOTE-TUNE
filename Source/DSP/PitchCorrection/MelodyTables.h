@@ -2,14 +2,23 @@
 
 namespace zygote::tune
 {
-/** How real melodies move: counted on 21,918 tunes of the PDMX collection (Long et al. 2024, CC BY 4.0; ML/zt_ml/steps.py, docs/NEURAL_DESIGN.md).
-    Major first, then minor. */
+/** How real melodies move: counted on 21,918 tunes of the PDMX collection (Long et al. 2024, CC BY 4.0). Written from ML/zt_ml/steps.py, where
+    it is explained; docs/NEURAL_DESIGN.md section 3. Major first, then minor. */
 
-/** P (degree), semitones above the tonic. */
-inline constexpr float kMelodyDegrees[2][12] {
-    { 0.2047f, 0.0035f, 0.1334f, 0.0057f, 0.1643f, 0.0948f, 0.0114f, 0.1942f, 0.0044f, 0.1012f, 0.0118f, 0.0706f },
-    { 0.1938f, 0.0106f, 0.1123f, 0.1547f, 0.0103f, 0.1309f, 0.0039f, 0.1784f, 0.0660f, 0.0188f, 0.0988f, 0.0215f }
+/** P (degree) in the two kinds of melody: songs; triads (arpeggios and exercises). Semitones above the tonic. */
+inline constexpr int kMelodyKinds = 2;
+inline constexpr float kKindDegrees[kMelodyKinds][2][12] {
+    {
+        { 0.24010f, 0.00408f, 0.11275f, 0.00528f, 0.15176f, 0.10625f, 0.00838f, 0.19236f, 0.00457f, 0.09927f, 0.00859f, 0.06661f },
+        { 0.22771f, 0.00794f, 0.10040f, 0.17309f, 0.00778f, 0.11073f, 0.00430f, 0.16685f, 0.08556f, 0.01240f, 0.08936f, 0.01387f }
+    },
+    {
+        { 0.35644f, 0.00198f, 0.01980f, 0.00198f, 0.25743f, 0.01980f, 0.00198f, 0.29703f, 0.00198f, 0.01980f, 0.00198f, 0.01980f },
+        { 0.35644f, 0.00198f, 0.01980f, 0.25743f, 0.00198f, 0.01980f, 0.00198f, 0.29703f, 0.01980f, 0.00198f, 0.01980f, 0.00198f }
+    }
 };
+/** How usual each kind is before a note is sung. */
+inline constexpr float kKindShare[kMelodyKinds] { 0.88f, 0.12f };
 
 /** P (interval | degree of the note before), -12 to 12 semitones. */
 inline constexpr float kMelodySteps[2][12][25] {

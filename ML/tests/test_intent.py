@@ -30,29 +30,29 @@ for studio in [k == "studio" for k in (sys.argv[1:] or ["live", "studio"])]:
     net = scrambled(IntentNet(32, 3, 4, causal=not studio))
     x = twice(songs.make(6, 40, gen, "cpu", studio=studio))
     with torch.no_grad():
-        _, a, rounds = net(**x)
+        _, a, _, _ = net(**x)
         if not studio:                                                           # the live network: nothing from place k on may matter before it
             for k in (0, 1, 7, 20):
                 z = dict(x)
                 for name, change in (("y", 3.7), ("dur", 0.9), ("steady", 0.3), ("gap", 0.5)):
                     z[name] = x[name].clone()
                     z[name][:, k + (name == "gap"):] += change                  # the pause before a stretch is known when it begins
-                _, b, _ = net(**z)
+                _, b, _, _ = net(**z)
                 assert torch.equal(a[:, :k + 1], b[:, :k + 1]), f"place {k} is seen before its time"
                 assert not torch.equal(a[:, k + 1:], b[:, k + 1:])
         z = dict(x)                                                              # what lies after the end of the song is nothing
         past = torch.arange(40)[None] >= x["count"][:, None]
         for name in ("y", "dur", "steady", "gap"):
             z[name] = torch.where(past.roll(1, 1) & past if name == "gap" and not studio else past, x[name] + 5.0, x[name])
-        _, b, _ = net(**z)
+        _, b, _, _ = net(**z)
         inside = torch.arange(40)[None] <= x["count"][:, None] - (1 if studio else 0)
         assert torch.allclose(a[inside], b[inside], atol=1e-9), "the end of the song leaks"
-        _, b, _ = net(**{k: v[2:3] for k, v in x.items()})                         # a song does not depend on the others of its batch
+        _, b, _, _ = net(**{k: v[2:3] for k, v in x.items()})                         # a song does not depend on the others of its batch
         assert torch.allclose(a[2:3], b, atol=1e-9)
         # The same song an octave higher: the same answers.
         z = x | {k: x[k] + 12 for k in ("y", "heard")}
-        n1, p1, _ = net(**x)
-        n2, p2, _ = net(**z)
+        n1, p1, _, _ = net(**x)
+        n2, p2, _, _ = net(**z)
         assert torch.equal(n1 + 12, n2)
     # It can learn: a handful of songs by heart.
     torch.manual_seed(2)

@@ -9,6 +9,21 @@ DEGREES = [
     [0.1938, 0.0106, 0.1123, 0.1547, 0.0103, 0.1309, 0.0039, 0.1784, 0.0660, 0.0188, 0.0988, 0.0215],
 ]
 
+# What the notes of a melody are, in two kinds of it: major, minor.
+# Songs: 57 % DEGREES, 43 % the profile Rescue has used since 0.5.0 (Krumhansl and Kessler 1982, squared, inside the scale). On whole songs one is as
+# good as the other; on fragments and exercises the second is better by 2 to 5 points. Triads: arpeggios and vocal exercises.
+KINDS = [
+    [
+     [0.24010, 0.00408, 0.11275, 0.00528, 0.15176, 0.10625, 0.00838, 0.19236, 0.00457, 0.09927, 0.00859, 0.06661],
+     [0.22771, 0.00794, 0.10040, 0.17309, 0.00778, 0.11073, 0.00430, 0.16685, 0.08556, 0.01240, 0.08936, 0.01387],
+    ],
+    [
+     [0.35644, 0.00198, 0.01980, 0.00198, 0.25743, 0.01980, 0.00198, 0.29703, 0.00198, 0.01980, 0.00198, 0.01980],
+     [0.35644, 0.00198, 0.01980, 0.25743, 0.00198, 0.01980, 0.00198, 0.29703, 0.01980, 0.00198, 0.01980, 0.00198],
+    ],
+]
+KIND_SHARE = [0.88, 0.12]   # before a note is sung
+
 # P(interval | degree of the note before), -12 .. 12 semitones: major, minor; one row for each degree.
 STEPS = [
     [

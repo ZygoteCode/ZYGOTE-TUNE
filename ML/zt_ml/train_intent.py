@@ -30,7 +30,8 @@ from . import corpus, songs
 from .intent import IntentNet, loss_of
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
-LENGTHS = ((32, 0.25), (96, 0.30), (256, 0.45))   # stretches in a song, share of the stretches: beginnings, verses, songs
+LENGTHS = ((32, 0.20), (128, 0.30), (512, 0.50))   # stretches in a song, share of the stretches: beginnings, verses, songs (what the plug-in remembers)
+SHORTER = ((32, 0.25), (96, 0.30), (256, 0.45))    # for short runs on the processor
 
 
 def card_is_free(need_gb):
@@ -83,7 +84,7 @@ def room(net, a, source, say):
                     torch.cuda.synchronize()
                     begin = time.perf_counter()
                 with torch.autocast("cuda", dtype=torch.float16):
-                    loss = loss_of(net, source.next(), a.help_rounds, not a.plain)[0]
+                    loss = loss_of(net, source.next(), a.help_rounds)[0]
                 loss.backward()
                 net.zero_grad(set_to_none=True)
             torch.cuda.synchronize()
@@ -126,12 +127,10 @@ def main():
     ap.add_argument("--d", type=int, default=128)
     ap.add_argument("--layers", type=int, default=4)
     ap.add_argument("--heads", type=int, default=4)
-    ap.add_argument("--parts", default="fgkmbcx", help="see IntentNet")
     ap.add_argument("--notes", type=int, default=0, help="stretches in a step; 0: what suits the card best")
     ap.add_argument("--tries", type=int, default=4, help="questions for each of them")
-    ap.add_argument("--rate", type=float, default=2e-3)
+    ap.add_argument("--rate", type=float, default=3e-3)
     ap.add_argument("--help-rounds", type=float, default=0.25, help="weight of what every round believes of the stretches themselves")
-    ap.add_argument("--plain", action="store_true", help="teach only the answers, not the hidden things a round has to find out")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--wait", action="store_true", help="start when the graphics card is free")
     ap.add_argument("--fresh", action="store_true", help="forget an interrupted run with this name")
@@ -144,7 +143,7 @@ def main():
         wait_for_card(3.2, a.wait)
     torch.manual_seed(a.seed)
     gen = torch.Generator(a.device).manual_seed(a.seed)
-    net, mean = (IntentNet(a.d, a.layers, a.heads, causal=not a.studio, parts=a.parts).to(a.device) for _ in range(2))
+    net, mean = (IntentNet(a.d, a.layers, a.heads, causal=not a.studio).to(a.device) for _ in range(2))
     mean.load_state_dict(net.state_dict())
     decay, rest = [p for p in net.parameters() if p.dim() > 1], [p for p in net.parameters() if p.dim() <= 1]
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.02}, {"params": rest, "weight_decay": 0.0}], lr=a.rate, betas=(0.9, 0.97), fused=cuda)
@@ -165,10 +164,10 @@ def main():
         gen.manual_seed(a.seed + 1000 + step)                                    # other songs than those already heard
         print(f"goes on from step {step}, {spent / 60:.1f} minutes", flush=True)
     bank = corpus.Bank(a.device) if a.real > 0 else None                          # stops here if the bank is not there
-    source = Songs(a.notes or 1152, gen, a.device, a.studio, bank, a.real, a.tries)
+    source = Songs(a.notes or 1152, gen, a.device, a.studio, bank, a.real, a.tries, LENGTHS if cuda else SHORTER)
     aside = torch.Generator(a.device).manual_seed(777)
     held = corpus.Bank(a.device, exam=True) if corpus.BANK.exists() else None     # real tunes no network has seen
-    exam = [songs.make(n, length, aside, a.device, studio=a.studio, bank=held, real=1.0) for length, n in (((32, 768), (96, 256), (256, 96)) if cuda else ((32, 96), (96, 32), (256, 12)))]
+    exam = [songs.make(n, length, aside, a.device, studio=a.studio, bank=held, real=1.0) for length, n in (((32, 768), (128, 192), (512, 48)) if cuda else ((32, 96), (96, 32), (256, 12)))]
     start = examine(mean, exam)
     text = open(run / "log.txt", "a", encoding="utf-8")
 
@@ -201,7 +200,7 @@ def main():
             g["lr"] = rate
         x = source.next()
         with torch.autocast("cuda", dtype=torch.float16, enabled=cuda):
-            loss, ce, right = loss_of(net, x, a.help_rounds, not a.plain)
+            loss, ce, right = loss_of(net, x, a.help_rounds)
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)

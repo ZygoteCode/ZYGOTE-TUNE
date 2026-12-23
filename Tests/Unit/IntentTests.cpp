@@ -1,4 +1,5 @@
-// Which note was meant (docs/NEURAL_DESIGN.md): the exact filter over singer and key, the network file, the network.
+// Which note was meant (docs/NEURAL_DESIGN.md): the exact filter over singer and key, the network file, the network, a whole take.
+#include "DSP/Neural/TakeReader.h"
 #include "DSP/PitchCorrection/IntentDecoder.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,7 +19,7 @@ constexpr std::uint16_t kMajorScale = 0x0AB5, kEverything = 0x0FFF;
 const std::vector<int> kSong { 0, 2, 4, 7, 9, 7, 4, 2, 0, 4, 7, 12, 11, 9, 7, 0 };
 
 /** A network file with the shapes load() wants. noise 0: the weights before any training, which add nothing to the filter. */
-std::vector<unsigned char> modelFile (int d, int rounds, float noise)
+std::vector<unsigned char> modelFile (int d, int rounds, float noise, bool studio = false)
 {
     using M = IntentModel;
     std::vector<float> w;
@@ -62,10 +63,12 @@ std::vector<unsigned char> modelFile (int d, int rounds, float noise)
         if (l + 1 < rounds)
             dense (M::kWindow + 12 + M::kBelief, d, true);
     }
-    const std::int32_t header[6] { d, rounds, 4, 2, (std::int32_t) w.size(), 0 };
+    const std::int32_t header[7] { d, rounds, 4, studio ? 1 : 0, 2, (std::int32_t) w.size(), 0 };
+    const float safety[3] { 3.0f, 3.0f, 2.0f };
     std::vector<unsigned char> f { 'Z', 'T', 'N', '2' };
     auto add = [&f] (const void* p, std::size_t n) { f.insert (f.end(), static_cast<const unsigned char*> (p), static_cast<const unsigned char*> (p) + n); };
     add (header, sizeof (header));
+    add (safety, sizeof (safety));
     add ("{}", 2);
     add (w.data(), 4 * w.size());
     std::uint64_t h = 14695981039346656037ull;
@@ -75,10 +78,10 @@ std::vector<unsigned char> modelFile (int d, int rounds, float noise)
     return f;
 }
 
-std::shared_ptr<const IntentModel> model (float noise, int d = 32, int rounds = 2)
+std::shared_ptr<const IntentModel> model (float noise, int d = 32, int rounds = 2, bool studio = false)
 {
     std::string error;
-    const auto file = modelFile (d, rounds, noise);
+    const auto file = modelFile (d, rounds, noise, studio);
     auto m = IntentModel::load (file.data(), file.size(), error);
     INFO (error);
     REQUIRE (m != nullptr);
@@ -171,6 +174,57 @@ TEST_CASE ("Passing notes teach the filter next to nothing", "[intent]")
     CHECK (voice.sing (6408.0) == 64);
 }
 
+TEST_CASE ("An arpeggio is known for what it is", "[intent]")
+{
+    SongFilter filter;
+    filter.prepare();
+    filter.setKey (kMajorScale, false);
+    CHECK (filter.kinds()[1] < 0.2f);
+    for (int time = 0; time < 2; ++time)
+        for (int n : { 24, 28, 31, 36, 31, 28 })
+            filter.learn ((float) n, 0.4f, 0.25f);
+    CHECK (filter.kinds()[1] > 0.8f);
+    filter.reset();
+    for (int n : kSong)
+        filter.learn ((float) (24 + n), 0.4f, 0.25f);
+    CHECK (filter.kinds()[1] < 0.2f);
+}
+
+TEST_CASE ("Who sings in tune keeps the nearest note, who does not is not protected", "[intent]")
+{
+    Voice good (kMajorScale), flat (kMajorScale);
+    for (int time = 0; time < 2; ++time)
+    {
+        good.song (60, 5.0);
+        flat.song (60, -65.0);
+    }
+    CHECK (good.decoder.getFilter().calm() > 0.9f);
+    CHECK (flat.decoder.getFilter().calm() < 0.1f);
+    CHECK (good.sing (6440.0) == 64); // 40 cents off once is a bend, not another note
+    CHECK (flat.sing (6335.0) == 64);
+}
+
+TEST_CASE ("A take that is over is read from both ends", "[intent]")
+{
+    // The first notes are 60 cents flat and nothing before them says so; what follows does.
+    for (const auto& m : { std::shared_ptr<const IntentModel> {}, model (0.0f, 32, 2, true) })
+    {
+        std::vector<TakeReader::Stretch> take;
+        for (int time = 0; time < 2; ++time)
+            for (int n : kSong)
+                take.push_back ({ (float) (24 + n) - 0.6f, 0.4f, 0.25f, 0.05f });
+        const auto read = TakeReader::read (take, kMajorScale, false, m.get());
+        REQUIRE (read.size() == take.size());
+        for (std::size_t j = 0; j < take.size(); ++j)
+        {
+            const int k = (int) (std::max_element (read[j].begin(), read[j].end()) - read[j].begin());
+            CHECK ((int) std::nearbyint (take[j].pitch) - 8 + k == 24 + kSong[j % kSong.size()]);
+        }
+        CHECK (TakeReader::read ({}, kMajorScale, false, m.get()).empty());
+        CHECK (TakeReader::read ({ { 24.2f, 0.4f, 0.2f, 1.0f } }, kEverything, false, m.get()).size() == 1);
+    }
+}
+
 TEST_CASE ("Another key keeps the singer; a reset forgets", "[intent]")
 {
     Voice voice (kMajorScale);
@@ -213,18 +267,24 @@ TEST_CASE ("The network file is checked before it is believed", "[intent]")
 
 TEST_CASE ("Before any training the network answers as the filter", "[intent]")
 {
+    // With a key the same notes; with none its rounds find the key sooner, so it may only be right more often.
     for (auto mask : { kMajorScale, kEverything })
     {
         Voice alone (mask), with (mask, model (0.0f));
-        int same = 0, notes = 0;
+        int same = 0, notes = 0, rightAlone = 0, rightWith = 0;
         for (int time = 0; time < 3; ++time)
             for (int n : kSong)
             {
                 const double cents = 100.0 * (60 + n) - 30.0 + 17.0 * ((n * 7 + time) % 5 - 2);
-                same += alone.sing (cents) == with.sing (cents);
+                const int a = alone.sing (cents), b = with.sing (cents);
+                same += a == b;
+                rightAlone += a == 60 + n;
+                rightWith += b == 60 + n;
                 ++notes;
             }
-        CHECK (same >= notes - 1);
+        if (mask == kMajorScale)
+            CHECK (same >= notes - 1);
+        CHECK (rightWith >= rightAlone);
     }
 }
 

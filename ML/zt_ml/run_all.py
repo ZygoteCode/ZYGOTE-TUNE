@@ -1,4 +1,4 @@
-"""The whole thing after the go-ahead: both networks, export, check in the C++ engine, calibration, the exams.
+"""The whole thing after the go-ahead: both networks, calibration, export, check in the C++ engine, the exams.
 
     python -m zt_ml.run_all [--minutes 45] [--wait] [--dry]
 
@@ -31,7 +31,7 @@ def main():
         sys.exit("missing: " + ", ".join(lost))                                  # now, not after an hour
     py = [sys.executable, "-m"]
     train = py + ["zt_ml.train_intent"] + (["--wait"] if a.wait else [])
-    live, studio, weights = RUNS / "intent-live" / "net.pt", RUNS / "intent-studio" / "net.pt", RUNS / "intent-live.ztn"
+    live, studio, weights, whole = RUNS / "intent-live" / "net.pt", RUNS / "intent-studio" / "net.pt", RUNS / "intent-live.ztn", RUNS / "intent-studio.ztn"
     exam = lambda net, s: (f"exam: {s}", py + ["zt_ml.exams", str(net), "--sets", s])
     bench = lambda script, *more: [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-I", str(ROOT / "Research" / "Python" / script), *more]
     engines = [f"{RENDER}::rescue=1", f"{RENDER}::rescue=1 rescueMemory=1", f"{RENDER}::rescue=1 rescueMemory=1 model={weights}"]
@@ -39,11 +39,12 @@ def main():
     # name, commands that may run side by side, what they make, what it is made from
     parts = [("the live network", [("", train + ["--name", "intent-live", "--minutes", f"{a.minutes * LIVE:.1f}"])], live, []),
              ("the studio network", [("", train + ["--name", "intent-studio", "--studio", "--minutes", f"{a.minutes * (1 - LIVE):.1f}"])], studio, []),
-             ("weights for the plug-in", [("", py + ["zt_ml.export", str(live), str(weights)])], weights, [live]),
-             ("the same answers in the C++ engine", [("", [str(RENDER), "--check-model", str(weights)])], None, []),
+             ("never hurting a singer in tune", [("", py + ["zt_ml.calibrate", str(live)])], live.with_name("safety.json"), [live]),
+             ("weights for the plug-in", [("", py + ["zt_ml.export", str(live), str(weights)])], weights, [live, live.with_name("safety.json")]),
+             ("weights for the studio", [("", py + ["zt_ml.export", str(studio), str(whole)])], whole, [studio]),
+             ("the same answers in the C++ engine", [("", [str(RENDER), "--check-model", str(w)]) for w in (weights, whole)], None, []),
              ("exams", [exam(live, s) for s in ("voices-live", "voices-live-free", "songs-live", "songs-live-free", "corpus", "corpus-free")]
               + [exam(studio, s) for s in ("voices-studio", "voices-studio-free", "songs-studio", "songs-studio-free", "corpus-studio")], None, []),
-             ("never hurting a singer in tune", [("", py + ["zt_ml.calibrate", str(live)])], None, []),
              ("the real planner", [(f"whole songs, {m}", bench("run_song_benchmark.py", "--mode", m, "--workers", "2", *engines, *free)) for m in ("live", "standard")]
               + [("91 recorded melodies", bench("run_rescue_benchmark.py", "--modes", "standard,live", "--workers", "2", *engines))], None, [])]
     begin = time.time()
