@@ -43,10 +43,10 @@ def ordered(net):
 
 
 @torch.no_grad()
-def checks(net, guard, count=6, length=120, seed=9):
+def checks(net, guard, use, count=6, length=120, seed=9):
     """Songs, one question at every stretch, and what the plug-in must answer: log p with the guard (intent.choose). In 64 bits: of the 32 states
     that stand for all a rounding could put another in place of one."""
-    x = songs.make(count, length, torch.Generator().manual_seed(seed), "cpu", tries=1, live=True, studio=not net.causal)
+    x = songs.make(count, length, torch.Generator().manual_seed(seed), "cpu", tries=1, live=True, studio=not net.causal, unset=0.0 if not use[1] else 1.0 if not use[0] else 0.35)
     x.pop("split")
     notes, logp, _, calm = copy.deepcopy(net).double()(**{k: v.double() if v.is_floating_point() else v for k, v in x.items()})
     if net.causal:
@@ -60,15 +60,15 @@ def checks(net, guard, count=6, length=120, seed=9):
     return np.concatenate(out).astype("<f4")
 
 
-def write(net, path, about, safety=None):
+def write(net, path, about, safety=None, use=(True, True)):
     safety = safety or {"margin": [3.5, 3.5], "guard": [0.0, 0.0]}
     text = json.dumps(ABOUT | about, ensure_ascii=False).encode("utf-8")
     weights = np.concatenate([p.detach().cpu().numpy().ravel() for p in ordered(net)]).astype("<f4")
     if len(weights) != sum(p.numel() for p in net.parameters()):
         raise SystemExit("a part of the network has no place in the file")
-    proof = checks(net, safety["guard"])
+    proof = checks(net, safety["guard"], use)
     c = net.config
-    data = b"ZTN2" + struct.pack("<7i", c["d"], c["layers"], c["heads"], int(not net.causal), len(text), len(weights), len(proof)) + struct.pack("<4f", *safety["margin"], *safety["guard"]) + text + weights.tobytes() + proof.tobytes()
+    data = b"ZTN2" + struct.pack("<7i", c["d"], c["layers"], c["heads"], int(not net.causal), len(text), len(weights), len(proof)) + struct.pack("<6f", *safety["margin"], *safety["guard"], *map(float, use)) + text + weights.tobytes() + proof.tobytes()
     h = 14695981039346656037
     for b in data:
         h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
@@ -84,7 +84,8 @@ def main():
     safety = Path(sys.argv[1]).parent / "safety.json"
     if not safety.exists() and net.causal:
         raise SystemExit("calibrate it first: python -m zt_ml.calibrate " + sys.argv[1])
-    write(net.eval(), sys.argv[2], {"stretches": z["notes"], "minutes": round(z["minutes"], 1), "steps": z["steps"]}, json.loads(safety.read_text(encoding="utf-8")) if safety.exists() else None)
+    write(net.eval(), sys.argv[2], {"stretches": z["notes"], "minutes": round(z["minutes"], 1), "steps": z["steps"]}, json.loads(safety.read_text(encoding="utf-8")) if safety.exists() else None,
+          z.get("use", (True, True)))
 
 
 if __name__ == "__main__":

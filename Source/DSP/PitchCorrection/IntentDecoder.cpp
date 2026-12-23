@@ -9,9 +9,12 @@ namespace zygote::tune
 void IntentDecoder::prepare (std::shared_ptr<const IntentModel> model)
 {
     filter.prepare();
-    const bool own = model != nullptr && ! model->studio;
-    guard = own ? model->guard : kGuard;
-    margin = own ? model->margin : kMargin;
+    for (std::size_t none = 0; none < 2; ++none)
+    {
+        deep[none] = model != nullptr && ! model->studio && model->use[none];
+        guard[none] = deep[none] ? model->guard[none] : kGuard[none];
+        margin[none] = deep[none] ? model->margin[none] : kMargin[none];
+    }
     net.prepare (std::move (model));
     prepared = true;
     const Context c = context;
@@ -30,7 +33,7 @@ void IntentDecoder::reset() noexcept
 
 void IntentDecoder::arrive (double gap) noexcept
 {
-    if (! net.ready() || (arrived && gap == arrivedAfter))
+    if (! thinks() || (arrived && gap == arrivedAfter))
         return;
     net.arrive ((float) gap, filter);
     arrived = true;
@@ -64,7 +67,7 @@ void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp)
     const float pitch = above (now.cents);
     std::array<float, kAround> likelihood {};
     filter.look (pitch, (float) now.seconds, false, likelihood, logp);
-    if (net.ready())
+    if (thinks())
     {
         arrive (now.gap);
         net.look (pitch, (float) now.seconds, (float) now.steady, likelihood, logp);
@@ -150,7 +153,7 @@ void IntentDecoder::learn (const Stretch& s) noexcept
     last = s;
     last.count = told;
     const float pitch = above (s.cents);
-    if (net.ready())
+    if (thinks())
     {
         arrive (s.gap);
         std::array<float, kAround> likelihood {}, belief {};

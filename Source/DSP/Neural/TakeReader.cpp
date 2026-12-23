@@ -66,7 +66,7 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
         for (std::size_t k = 0; k < q[j].size(); ++k)
             logq[j][k] = q[j][k] > 1.0e-30f ? std::log (q[j][k]) : kNever;
     }
-    if (model == nullptr || ! model->studio)
+    if (model == nullptr || ! model->studio || ! model->use[scale.state == 2 ? 1 : 0])
         return logq;
 
     const auto& net = *model;

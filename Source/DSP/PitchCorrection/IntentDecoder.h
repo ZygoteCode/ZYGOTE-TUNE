@@ -67,11 +67,14 @@ public:
 private:
     [[nodiscard]] float above (double cents) const noexcept { return (float) (cents * 0.01 - origin); }
 
-    static constexpr std::array<float, 2> kGuard { 0.0f, 0.0f }, kMargin { 6.0f, 3.75f }; // of the filter alone (IntentModel::guard, margin)
+    static constexpr std::array<float, 2> kGuard { 0.0f, 0.0f }, kMargin { 3.0f, 3.0f }; // of the filter alone (IntentModel::guard, margin)
     void arrive (double gap) noexcept;
+    /** The network was made for songs like this one: with a key set, or with none. */
+    [[nodiscard]] bool thinks() const noexcept { return deep[(context.mask & 0x0FFF) == 0x0FFF ? 1 : 0]; }
 
     SongFilter filter;
     IntentNet net;
+    std::array<bool, 2> deep { false, false };
     std::array<float, 2> guard = kGuard, margin = kMargin;
     bool arrived = false;     // the network knows of the stretch going on, which began this long after the one before:
     double arrivedAfter = 0.0;

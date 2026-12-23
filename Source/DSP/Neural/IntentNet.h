@@ -15,7 +15,7 @@ class SongFilter;
     Read once, never changed, shared by all instances.
 
     File: "ZTN2", then 32-bit integers: width d, rounds, heads, 1 for the network that reads a whole take, length of the
-    description, number of weights, number of check values; four floats (margins and guards, below); the description (JSON: data and their licences, training); the weights as 32-bit floats in the order of
+    description, number of weights, number of check values; six floats (margins, guards and use, below); the description (JSON: data and their licences, training); the weights as 32-bit floats in the order of
     load(); a check (stretches, looks and the answers of the training environment); an FNV-1a hash of all before it. */
 struct IntentModel
 {
@@ -46,6 +46,8 @@ struct IntentModel
     // Never hurting a singer in tune (ML/zt_ml/calibrate.py). Normal mode: another note than the nearest must be exp (margin) times more
     // likely. Rescue: the nearest is exp (guard x how surely the singer sings in tune) times better. With a key set, with none.
     std::array<float, 2> margin { 3.5f, 3.5f }, guard { 0.0f, 0.0f };
+    // Whether it was made for songs with a key set, and with none. Elsewhere the filter alone answers.
+    std::array<bool, 2> use { true, true };
     std::string description;
     Dense enter, start, pause, exact, head, ask, point, note1, note2, sure1, sure2;
     std::array<std::array<float, kKeys>, 3> set {}; // what a major key, a minor key and none say of the key of the song

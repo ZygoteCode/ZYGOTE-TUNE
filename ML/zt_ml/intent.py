@@ -284,11 +284,11 @@ class IntentNet(nn.Module):
                            (torch.arange(J, device=y.device) == 0).to(y.dtype).expand(B, J), step.clamp(-12, 12) / 4], -1)
         return torch.cat([chroma, one, logs(dur, steady, dur)[..., :2], near, mask.to(y.dtype)[:, None].expand(B, J, 12)], -1)
 
-    def forward(self, y, dur, steady, gap, mask, minor, bold, count, heard, seconds, rested, split=None, **_):
+    def forward(self, y, dur, steady, gap, mask, minor, bold, count, heard, seconds, rested, split=None, exact=None, **_):
         """Stretches: pitch, length, how much of it rested, pause before it (B, J). bold (B): Rescue Amount, 0 in the normal mode. Questions (B, J, M): pitch, seconds and rest heard
         so far of the stretch of that place. Answers: notes around round(heard) (B, J, M, WINDOW) and their log p; after every round
         what is believed of the stretches themselves, a list of (notes, log p, the hidden things it decided on the way); and how sure the
-        filter was, before every stretch, that this singer sings in tune (B, J)."""
+        filter was, before every stretch, that this singer sings in tune (B, J). exact: what filter.listen said, when it was asked before."""
         B, J = y.shape
         order = torch.arange(J, device=y.device)
         there = (order < count[:, None]).to(y.dtype)
@@ -308,7 +308,7 @@ class IntentNet(nn.Module):
         edge = lambda v: F.pad(v, (2 * REACH, 2 * REACH), value=NEVER)
         near = lambda v: v.expand(B, J, ROWS + 4 * REACH).gather(2, (rows + 2 * REACH).clamp(0, ROWS + 4 * REACH - 1))
         with torch.autocast(y.device.type, enabled=False):
-            exact, belief, asked, ahead, found, kinds, facts, calm = listen(y, dur, steady, count, mask, minor, bold, heard, seconds, self.causal, split)
+            exact, belief, asked, ahead, found, kinds, facts, calm = exact or listen(y, dur, steady, count, mask, minor, bold, heard, seconds, self.causal, split)
             ahead = ahead * allowed
             ahead = ahead / ahead.sum(2, keepdim=True).clamp(min=1e-9)
             table = profiles(torch.device(y.device)).to(y.dtype)

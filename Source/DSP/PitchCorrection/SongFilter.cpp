@@ -24,6 +24,7 @@ namespace
     constexpr double kMemory = 0.993, kTurn = 6.283185307179586, kSure = 0.25, kKnown = 0.3;
     constexpr float kLinked = 0.5f; // how much a note follows from the last one that rested; the rest is how usual it is
     constexpr float kRested = 0.06f, kBeyond = 2.0e-5f;
+    constexpr double kRepeated = 0.25; // with a key set, how much a note says when it is the last one again
     // The memory of phrases: what a note that differs still counts; how much of a match new music is worth; how far a memory is trusted at most;
     // how much the lengths of two notes that agree may differ (one sigma of the logarithm).
     constexpr float kTolerant = 0.2f, kNovel = 0.2f, kTrust = 0.9f, kRhythm = 0.35f;
@@ -78,7 +79,7 @@ void SongFilter::prepare()
     pair.assign (wide, 0.0f);
     one = pair;
     table.assign ((std::size_t) (kAhead * kSome), 0.0f);
-    last = { false, 0, near, fit };
+    last = { false, 0, 0.0f, near, fit };
     past.assign (kPast, {});
     compare.assign ((std::size_t) (kContext * kPast), 0.0f);
     forget();
@@ -106,6 +107,7 @@ void SongFilter::move (int semitones) noexcept
 {
     pivot += (float) semitones;
     last.middle += semitones;
+    last.pitch += (float) semitones;
     for (auto& n : past)
         n.lowest += semitones;
 }
@@ -238,12 +240,15 @@ void SongFilter::keep (float pitch) noexcept
             last.whole[(std::size_t) (m * W + k)] = fit[(std::size_t) (m * W + k)] * one[(std::size_t) k] + 1.0e-6f;
     last.known = true;
     last.middle = (int) std::nearbyint (pitch);
+    last.pitch = pitch;
 }
 
 void SongFilter::explain (const Heard& h, bool linked, double scale) noexcept
 {
     put (h.pitch, h.seconds);
-    const double weight = scale * std::clamp ((h.steady - kRest) / kFull, 0.0f, 1.0f);
+    // Twenty times the same note are not twenty witnesses that it is a usual one. With no key set the note that is repeated tells the key.
+    const bool again = ! free && last.known && std::abs (h.pitch - last.pitch) < 0.5f;
+    const double weight = scale * std::clamp ((h.steady - kRest) / kFull, 0.0f, 1.0f) * (again ? kRepeated : 1.0);
     if (weight == 0.0)
         return;
     const int S = singers(), W = padded (S), middle = (int) std::nearbyint (h.pitch), begin = kReach - reach(), end = kReach + reach() + 1;

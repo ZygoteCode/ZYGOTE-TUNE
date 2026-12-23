@@ -1,7 +1,11 @@
 # ZYGOTE TUNE — Reti neurali: che cosa possono dare, come sono fatte, come si allenano
 
-Stato: filtro esatto, rete, simulatore, motore C++ (dal vivo e su una ripresa intera) e programma di training pronti; **rete non ancora allenata sul
-serio**. Nel plug-in pubblicato non è cambiato nulla.
+Stato: filtro esatto, reti, simulatore, motore C++ (dal vivo e su una ripresa intera) e programma di training pronti e provati per intero, anche sulla
+scheda; **reti non ancora allenate sul serio**. Nel plug-in pubblicato non è cambiato nulla.
+
+**In breve.** Quasi tutto il guadagno viene dalla matematica esatta, che non ha bisogno di training: sulle canzoni intere, dal vivo, +2.3 punti del tempo
+cantato con la tonalità impostata e +11.8 senza, contro la 0.7.0. Le reti aggiungono poco, ma in modo misurabile, in due posti: dal vivo **senza
+tonalità** e **a ripresa finita**. Dal vivo con la tonalità non aggiungono niente, e lì non si usano (sezione 7.3).
 
 ## 1. La domanda
 
@@ -49,8 +53,9 @@ Il *tetto onesto* impara il cantante solo dalle note già cantate, ma ne conosce
 - **Senza tonalità il margine è enorme**: 14–22 punti. Ed è il caso di partenza: il plug-in si apre su Chromatic, e nessun correttore fa
   altro che il semitono più vicino.
 - **A registrazione finita** (Pitch Editing Studio) si conosce anche ciò che viene dopo: altri 1–6 punti.
-- **Le frasi che tornano** valgono 1–4 punti in più, tanto più quanto il cantante sbaglia (Pfordresher et al. 2010: gli imprecisi, che sbagliano
-  ogni volta in modo diverso, sono la maggioranza).
+- **Le frasi che tornano**: una memoria perfetta varrebbe 5 punti ad amatori e scarsi ogni volta che la frase torna (un terzo del tempo nelle melodie
+  vere, di più nelle canzoni a strofe), con la tonalità impostata (Pfordresher et al. 2010: gli imprecisi, che sbagliano ogni volta in modo diverso,
+  sono la maggioranza).
 
 Senza tonalità e senza accompagnamento, una canzone cantata mezzo semitono sotto **è** la stessa canzone in un'altra tonalità: dalla sola voce
 non si può sapere quale delle due. Si chiede allora che tutta la melodia resti in *una*: gli esami senza tonalità valgono a meno di una
@@ -90,6 +95,12 @@ E_k(n) = ½ s D_k(n) + ½ √s Σ_m P(m | y_l, stato) T_k(n | m)          m: la 
   accanto, e i nomi delle note saltavano dall'una all'altra. Entro 25 cent, e finché del cantante si sa poco, vale il nome più vicino; oltre, si tiene il
   lato da cui il cantante ci è arrivato, fino a 75 cent. Chi è a metà fra due semitoni guadagna fino a 19 punti; nessuna canzone su 240 di cantanti
   intonati viene chiamata un semitono più in là (con la prima regola provata, senza la seconda condizione, erano 6);
+- **le canzoni si ripetono**: dove le ultime sei note che hanno riposato erano già andate allo stesso modo, in altezza e ritmo, ci si aspetta di nuovo ciò
+  che venne allora (in studio tre prima e tre dopo, contro tutto il resto della ripresa). In forma chiusa: su 100 melodie di training +0.5 punti (da +0.3
+  a +0.8) con la tonalità e +0.3 senza; sulle canzoni intere +1.1 dal vivo e +1.3 in studio, per ogni tipo di cantante. Una rete pilota, dopo 1.75
+  milioni di tratti, guardava il punto giusto della frase il 4 % del tempo;
+- **la stessa nota venti volte non sono venti prove**: con la tonalità impostata una nota ripetuta conta un quarto (un salmo su un tono solo faceva
+  sembrare calante chi cantava giusto). Senza tonalità conta per intero: è lei a dire la tonalità;
 - **chi pesa la nota in corso**: con la tonalità, 32 stati estratti a passi regolari della cumulata bastano (sommarli tutti non cambia niente); senza,
   48 melodie si dividono quei 32 e sulle registrazioni si perdono 1.5 punti: lì si sommano tutti i 147 cantanti, ognuno con le note che ci si
   aspetta da lui in tutte le tonalità insieme. Ciò che si sa del cantante (scarto, intervalli, errore, quanto è intonato) è sempre esatto.
@@ -144,9 +155,9 @@ sotto 0.3 semitoni, intervalli giusti). Ogni briciola di guardia è tolta a chi 
 stanno sulla nota giusta **quanto con la 0.7.0** (non mezzo punto di meno, con il 95 % di sicurezza, canzone per canzone). Prima si chiedeva un danno sotto
 il 2.5 %: la 0.7.0 stessa ne fa il 3.3 % con la tonalità e il 2.5 % senza, e obbedire costava 0.9 punti a tutti gli altri.
 
-Senza training, su 600 canzoni di cantanti simulati intonati: `τ` = 6 con la tonalità e 3.75 senza; `g` = **0** in entrambi i casi, perché gli intonati stanno
-già meglio che con la 0.7.0 (+0.4 punti con la tonalità, +5.5 senza). La calibrazione segue la regola del motore: dodici istanti di ogni tratto, in fila,
-e una nota presa al posto della più vicina che si lascia solo sotto metà margine.
+La promessa costa `1/N` del danno permesso: con 600 canzoni se ne mangiava quasi tutto, e il margine diventava così largo che con la tonalità impostata non
+si correggeva mai niente. Con 3000 la stessa promessa si mantiene con un margine utile (7.4). La calibrazione segue la regola del motore: dodici istanti
+di ogni tratto, in fila, e una nota presa al posto della più vicina che si lascia solo sotto metà margine.
 
 ## 4. Simulatore
 
@@ -197,11 +208,13 @@ Quanto spesso l'altezza sentita dista più di mezzo semitono dalla nota, dopo ta
 
 ## 5. Nel plug-in
 
-| Dove | Rete | Che cosa decide | Latenza in più | Costo |
+| Dove | Chi decide | Che cosa decide | Latenza in più | Costo |
 |---|---|---|---|---|
-| Live | tempo reale | nota intesa, dal primo istante | 0 | < 0.2 % di un core |
-| Standard, High, Ultra | la stessa, col lookahead che c'è già | come sopra, con più nota già sentita | 0 | < 0.2 % |
-| Pitch Editing Studio | studio, su tutta la ripresa (`TakeReader`) | bersaglio di ogni nota, modificabile a mano | – | in sottofondo |
+| Live, Standard, High, Ultra, tonalità impostata | filtro esatto | nota intesa, dal primo istante (col lookahead che c'è già, con più nota già sentita) | 0 | < 0.1 % di un core |
+| gli stessi, nessuna tonalità | filtro esatto e rete live | come sopra | 0 | < 0.3 % |
+| Pitch Editing Studio | filtro esatto e rete studio, su tutta la ripresa (`TakeReader`) | bersaglio di ogni nota, modificabile a mano | – | in sottofondo |
+
+Ogni file di rete dice per quali canzoni è stata fatta (con la tonalità, senza); altrove il motore fa da sé.
 
 Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura. Misurato nel motore C++ su un
 computer occupato: filtro 117 µs per tratto; rete da 36–85 mila pesi 180 µs per tratto e 6 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la

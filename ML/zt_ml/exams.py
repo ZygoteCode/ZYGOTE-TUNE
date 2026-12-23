@@ -110,6 +110,24 @@ def released(x, amount=0.6):
     return (now + torch.log(published.prior_of(x["mask"], x["minor"], known, amount) + 1e-12)[:, None, None]).argmax(-1)
 
 
+class Exact(torch.nn.Module):
+    """The plug-in without a network: what the exact filter says (SongFilter::look). Asked like a network."""
+
+    def __init__(self, causal=True):
+        super().__init__()
+        self.causal, self.guard = causal, (0.0, 0.0)
+        self.register_parameter("nothing", torch.nn.Parameter(torch.zeros(())))    # where to compute
+
+    def forward(self, y, dur, steady, count, mask, minor, bold, heard, seconds, **_):
+        filter.HALF = set()
+        _, _, asked, after, *_, calm = filter.listen(y, dur, steady, count, mask, minor, bold, heard, seconds, self.causal)
+        notes = torch.round(heard).long()[..., None] + torch.arange(-filter.REACH, filter.REACH + 1, device=y.device)
+        flat = notes.flatten(2)
+        inside = mask[:, None].expand(*flat.shape[:2], 12).gather(2, flat % 12) & (flat >= 0) & (flat < filter.ROWS)
+        logp = asked.flatten(2) + torch.log(after.gather(2, flat.clamp(0, filter.ROWS - 1)) + 1e-9)
+        return notes, torch.log_softmax(torch.where(inside, logp, -1e4).reshape(notes.shape), -1), [], calm
+
+
 def network(path, device="cpu"):
     """A trained network, with the guard calibrate.py found for it (0 before). On the card everything is computed in 32 bits, as in the
     plug-in."""
@@ -118,6 +136,7 @@ def network(path, device="cpu"):
     net = intent.IntentNet(**z["config"]).to(device)
     net.load_state_dict(z["weights"])
     net.eval()
+    net.use = z.get("use", [True, True])                                          # with a key set, with none
     safety = Path(path).parent / "safety.json"
     net.guard = json.loads(safety.read_text(encoding="utf-8"))["guard"] if safety.exists() else (0.0, 0.0)
     return net
@@ -125,8 +144,11 @@ def network(path, device="cpu"):
 
 @torch.no_grad()
 def read(net, x):
-    """Notes, their log p, and how sure it is of a singer in tune, for all questions."""
+    """Notes, their log p, and how sure it is of a singer in tune, for all questions. Songs a network was not made for are read without it, as
+    in the plug-in; a batch is all of one case."""
     device, out = next(net.parameters()).device, []
+    if not getattr(net, "use", (True, True))[bool(x["mask"].all())]:
+        net = Exact(net.causal).to(device)
     part = 32 if device.type == "cpu" else 256
     for i in range(0, len(x["y"]), part):
         notes, logp, _, calm = net(**{k: v[i:i + part].to(device) for k, v in x.items()})
@@ -202,6 +224,8 @@ def main():
     a = ap.parse_args()
     torch.set_num_threads(1)
     methods = [("nearest note", nearest), ("0.7.0, Rescue", released)]
+    plain = {causal: functools.partial(answers, Exact(causal).to(a.device)) for causal in (True, False)}
+    methods.append(("no network", lambda x: plain[x["heard"].shape[-1] > 1](x)))  # the studio asks once
     for p in a.nets:
         net = network(p, a.device)
         methods.append((Path(p).parent.name, functools.partial(answers, net)))
@@ -212,11 +236,12 @@ def main():
         said = {}
         report(methods, [s], early=True, answered=said)
         file = DATA / f"replay-{s.replace('studio', 'live')}.npz"
-        if a.nets and file.exists():
+        if file.exists():
             z, sets = np.load(file), [x for _, x in SETS[s]()]
             names = [list(z["song"][z["singer"] == i]) for i in range(len(sets))]
             for m, _ in methods[2:]:
-                print("  %s against 0.7.0: %+.1f points of the time, 95 %% between %+.1f and %+.1f" % (m.strip(), *difference(sets, names, said[s, m], said[s, "0.7.0, Rescue"])), flush=True)
+                for other in ("0.7.0, Rescue", "no network")[:1 if m == "no network" else 2]:
+                    print("  %s against %s: %+.1f points of the time, 95 %% between %+.1f and %+.1f" % (m.strip(), other, *difference(sets, names, said[s, m], said[s, other])), flush=True)
 
 
 if __name__ == "__main__":

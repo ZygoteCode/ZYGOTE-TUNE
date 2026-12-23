@@ -12,14 +12,14 @@ Nothing in this folder ships in the plug-in; only exported weights will, once th
 | `zt_ml/melody.py`, `singer.py`, `hearing.py` | generated songs, singers who miss notes, and what the plug-in hears of them; in batches on the training device |
 | `build_hearing.py` | how the C++ planner cuts twenty real songs into stretches, for the simulator to copy |
 | `zt_ml/steps.py` | how often every degree and interval occurs in real melodies, by key |
-| `zt_ml/filter.py` | what can be known exactly: singer and key together, 609 or 3528 states, no loop over the song; what is believed of the singer beforehand follows Rescue Amount |
+| `zt_ml/filter.py` | what can be known exactly, without any training: singer, key and the last note together, 609 or 3528 states, no loop over the song; phrases that come back; what is believed of the singer beforehand follows Rescue Amount. The plug-in has the same engine in C++ |
 | `zt_ml/intent.py` | the network: belief propagation unrolled, exact layers with learned corrections, starting from that filter |
 | `zt_ml/train_intent.py`, `run_all.py` | training within a time budget; everything in a row, and its rehearsal |
 | `zt_ml/calibrate.py` | how sure the network must be before it overrules the nearest note in the normal mode; that nobody who sings in tune does worse in Rescue than with 0.7.0 |
 | `build_replay.py`, `zt_ml/exams.py`, `tunes.py` | the exams, in the questions the C++ planner asks: 91 recordings, 18 whole songs, 860 real tunes kept aside; with a key and without |
 | `zt_ml/published.py`, `decoder.py` | Rescue of 0.7.0, the baseline |
 | `zt_ml/export.py` | weights for `Source/DSP/Neural/IntentNet` with a built-in check |
-| `tests/` | no sight of the future, padding, exact gradients, C++ against PyTorch, the training step on an imagined graphics card, the baseline, the MIDI reader against damaged files, the bank |
+| `tests/` | no sight of the future, padding, exact gradients, C++ against PyTorch, the training step on an imagined graphics card and (`on_card.py`, half a minute, keeps nothing) on the real one, the baseline, the MIDI reader against damaged files, the bank |
 
 Needs Python 3.11 with PyTorch (CUDA for the real runs), NumPy and SciPy.
 
@@ -32,9 +32,10 @@ cd ML
 python tests/test_intent.py
 python tests/test_card.py
 python tests/test_parity.py ..\build\release\Tools\zygote_tune_render.exe
-python -m zt_ml.run_all --rehearse                (everything but the training, with two tiny networks)
-python -m zt_ml.run_all --minutes 45 --wait
+python tests/on_card.py                           (speed, memory, half precision on the real card)
+python -m zt_ml.run_all --rehearse                (everything but the training)
+python -m zt_ml.run_all --minutes 25 --wait
 ```
 
-`--rehearse` runs every part that comes after the training for real, so that nothing goes wrong for the first time when the card has done its
-work, and writes how long each part takes in `ML/runs/rehearsal-live.times.json`.
+`--rehearse` trains both networks for half a minute and then runs every part that follows for real, so that nothing goes wrong for the first time
+when the card has done its work; it writes how long each part takes in `ML/runs/rehearsal-live.times.json`.

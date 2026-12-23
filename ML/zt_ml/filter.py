@@ -58,6 +58,7 @@ CROWDS = (dict(stretch=(0.04, 0.05, 0.06, 0.07, 0.08, 0.12, 0.58), error=(0.50, 
                offset=((0.35, 0.0, 0.25), (0.40, 0.0, 0.55), (0.25, 0.0, 0.95))))
 STATES, MEMORY = 32, 0.993
 SPREAD, POWER = 3.5, 0.3     # semitones the first note may be from the middle of the song; how fast errors shrink with the length of a note
+REPEATED = 0.25                                           # with a key set, how much a note says when it is the last one again
 CONTEXT, TOLERANT, NOVEL, TRUST = 6, 0.2, 0.2, 0.9        # notes compared; what a note that differs still counts; how much of a match new music is worth; at most
 RHYTHM = 0.35                                             # how much the lengths of two notes that agree may differ (one sigma of the logarithm)
 REST, FULL, STRANGE, FLOOR = 0.01, 0.15, 0.06, 0.06   # seconds of rest that say nothing, and everything; share of stretches that are anything; semitones
@@ -212,6 +213,10 @@ def _some(y, dur, steady, there, mask, minor, bold, heard, seconds, free, causal
     dense, denser = (0.94 * 0.3796 * s).to(small), (0.94 * 0.3796 * torch.sqrt(s)).to(small)
     says = lambda v: v.add_(STRANGE / 12).log_().reshape(B, J, P * S)
     w = there * ((steady - REST) / FULL).clamp(0, 1) * (torch.arange(J, device=device) >= first)     # what came before it cannot be placed yet
+    # Twenty times the same note are not twenty witnesses that it is a usual one: a psalm on one tone made a singer in tune look flat. With no
+    # key set the note that is repeated tells the key, and counts in full.
+    if not free:
+        w = w * torch.where((linked[:, :, 0, 0] > 0) & ((y - y.gather(1, last)).abs() < 0.5), REPEATED, 1.0)
     start = (usual[None, :, None] + crowd[:, None]).reshape(B, 1, P * S)
     if causal:
         post = _running(says(fit.mul_((1 - linked) * dense).addcdiv_(pair.mul_(linked * denser), whole)), w, start, True)
@@ -359,7 +364,7 @@ def listen(y, dur, steady, count, mask, minor, bold, heard, seconds, causal=True
         split = int(free.sum())
     else:
         order = torch.arange(B, device=y.device)
-    songs = max(1, AT_ONCE.get(y.device.type, 256) // J)
+    songs = max(1, AT_ONCE.get(y.device.type, 256) // (1 if y.device.type in HALF or y.device.type == "cpu" else 4) // J)                     # whole numbers of 32 bits, less room
     parts = []
     for some, alone in [(k, True) for k in order[:split].split(songs)] + [(k, False) for k in order[split:].split(songs)]:
         if len(some):

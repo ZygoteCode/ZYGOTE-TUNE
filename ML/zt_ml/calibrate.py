@@ -6,14 +6,16 @@ found on steady simulated singers, heard as the planner hears real ones, at ever
 margin  normal mode: the network may choose another note only if it is at least exp(margin) times more likely. A larger margin can only
         lower the harm (time where the nearest note was right and the network leaves it), so conformal risk control applies
         (Angelopoulos et al. 2022): with n songs, the smallest number with (n mean harm + 1) / (n + 1) <= alpha keeps the expected harm on
-        the next such song under alpha, whatever the network is like;
+        the next such song under alpha, whatever the network is like. The 1 is what the promise costs: few songs make the margin so large
+        that nothing is ever overruled;
 guard   Rescue: the nearest note is exp(guard x how sure the filter is that this singer sings in tune) times better (intent.choose). Every
         bit of it is taken from those who need Rescue, so it is the smallest with which steady singers are on the right note as much of
         the time as with the published 0.7.0: not half a point less, with 95 % confidence, paired by song.
 
 On real recordings both are only measured.
 
-    python -m zt_ml.calibrate runs/<name>/net.pt [--songs 600] [--device cuda]          writes runs/<name>/safety.json, which export.py puts in the file
+    python -m zt_ml.calibrate runs/<name>/net.pt [--songs 3000] [--device cuda]          writes runs/<name>/safety.json, which export.py puts in the file
+    python -m zt_ml.calibrate none                                                      of the plug-in without a network: IntentDecoder.h, kGuard and kMargin
 """
 from __future__ import annotations
 
@@ -41,65 +43,65 @@ def steady(size, gen, device="cpu", bold=None):
     return who | dict(error=0.05 + 0.20 * r, offset=0.12 * n, squeeze=1 + 0.02 * n.flip(0), wander=zero + 0.01, wrong=zero, short=zero, middle=zero, low=0.5 * who["low"])
 
 
-def smallest_margin(harm, songs_, what):
-    good = (songs_ * harm + 1) / (songs_ + 1) <= MARGIN_HARM
-    if not good.any():
-        sys.exit(f"margin, {what}: nothing up to {STEPS[-1]:.0f} keeps the harm under {MARGIN_HARM:.2%} (at the largest it is {harm[-1]:.2%})")
-    return STEPS[good.float().argmax()].item()
-
-
-def smallest_guard(better, what):
-    """better: how much more of the time every song is on the right note than with 0.7.0, for every one of STEPS."""
-    surely = better.mean(1) - 1.645 * better.std(1) / math.sqrt(better.shape[1])
-    if not (surely >= -AS_GOOD).any():
-        print(f"guard, {what}: steady singers may lose {-surely.max():.2%} against 0.7.0 whatever it is")
-        return STEPS[surely.argmax()].item()
-    return STEPS[(surely >= -AS_GOOD).float().argmax()].item()
-
-
 @torch.no_grad()
-def harm(task):
-    """For every one of STEPS, the normal mode: how much of the time steady singers lose; Rescue: how much more of it each of them is on the
-    right note than with 0.7.0, and how much that was."""
+def find(task):
+    """The smallest number that keeps its promise, for the normal mode (margin) or Rescue (guard), with a key set or none; and what to say of it."""
     path, size, device, free, normal = task
     torch.set_num_threads(1)
-    net = exams.network(path, device)
+    net = exams.network(path, device) if path != "none" else exams.Exact().to(device)
+    what = "no key set" if free else "key set"
     # The same songs for both. Normal mode: twelve moments of every stretch, in a row; the planner asks all the time and holds what it took.
     x = songs.make(size, 64, torch.Generator().manual_seed(2026 + free), "cpu", bank=corpus.Bank(exam=True), real=1.0, live=True, unset=float(free), singers=steady,
                    amount=0.0 if normal else exams.AMOUNT, tries=12 if normal else 4)
     x.pop("split")
-    notes, logp, calm = exams.read(net, x)
-    near, w = nearest(x["heard"], x["mask"]), x["weight"] * (x["label"] >= 0)
-    lost = lambda said: ((((said != near) & (near == x["label"])) * w).sum((1, 2)) / w.sum((1, 2)).clamp(min=1e-9)).mean()
-    if not normal:
-        right = lambda said: ((said == x["label"]) * w).sum((1, 2)) / w.sum((1, 2)).clamp(min=1e-9)
-        old = right(exams.released(x))
-        return torch.stack([right(choose(notes, logp, calm, x["heard"], x["mask"], g.item())) - old for g in STEPS]), old.mean()
-    return torch.stack([lost(overrule(notes, logp, x["seconds"], x["heard"], x["mask"], m.item())) for m in STEPS])
+    old = None if normal else exams.released(x)
+    notes, logp, calm = (v.to(device) for v in exams.read(net, x))
+    heard, mask, label, seconds, w = (x[k].to(device) for k in ("heard", "mask", "label", "seconds", "weight"))
+    near, w = nearest(heard, mask), w * (label >= 0)
+    share = lambda good: (good * w).sum((1, 2)) / w.sum((1, 2)).clamp(min=1e-9)   # of the time, song by song
+    if normal:
+        lost = lambda m: share((overrule(notes, logp, seconds, heard, mask, m) != near) & (near == label)).mean().item()
+        kept = lambda m: (size * lost(m) + 1) / (size + 1) <= MARGIN_HARM
+        low, high = -1, len(STEPS) - 1                                           # the harm falls as the margin grows: halve what is left
+        if not kept(STEPS[high].item()):
+            sys.exit(f"margin, {what}: nothing up to {STEPS[-1]:.0f} keeps the harm under {MARGIN_HARM:.2%} (at the largest it is {lost(STEPS[-1].item()):.2%})")
+        while high - low > 1:
+            half = (low + high) // 2
+            low, high = (low, half) if kept(STEPS[half].item()) else (half, high)
+        margin = STEPS[high].item()
+        return margin, f"{what}, normal mode: a steady singer loses {lost(0.0):.2%} of the time with nothing done, {lost(margin):.2%} with margin {margin:.2f} (promised: {MARGIN_HARM:.1%})"
+    right = lambda said: share(said == label)
+    before = right(old.to(device))
+    best, tried = (-9.0, 0.0), []
+    for g in STEPS.tolist():
+        better = right(choose(notes, logp, calm, heard, mask, g)) - before
+        tried.append(better.mean().item())
+        surely = tried[-1] - 1.645 * better.std().item() / math.sqrt(size)
+        best = max(best, (surely, -g))
+        if surely >= -AS_GOOD:
+            break
+    else:
+        print(f"guard, {what}: steady singers may lose {-best[0]:.2%} against 0.7.0 whatever it is")
+    guard = -best[1] if surely < -AS_GOOD else g
+    return guard, (f"{what}, Rescue: steady singers are on the right note {before.mean():.2%} of the time with 0.7.0, {tried[0]:+.2%} with nothing done, "
+                   f"{tried[int(guard / STEPS[1])]:+.2%} with guard {guard:.2f}")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("net")
-    ap.add_argument("--songs", type=int, default=600)
+    ap.add_argument("--songs", type=int, default=3000, help="the promise costs 1 / songs of the harm allowed: with 600 nearly all of it")
     ap.add_argument("--device", default="cpu")
     a = ap.parse_args()
     if a.songs + 1 < 1 / MARGIN_HARM:
         sys.exit(f"{a.songs} songs cannot promise {MARGIN_HARM:.1%}: at least {int(1 / MARGIN_HARM)} are needed")
     tasks = [(a.net, a.songs, a.device, free, normal) for free in (False, True) for normal in (True, False)]
-    if a.device == "cpu":
-        with ProcessPoolExecutor(4) as pool:                                     # one thread each
-            curves = list(pool.map(harm, tasks))
-    else:
-        curves = [harm(t) for t in tasks]
-    margin, guard = [], []
-    for free, sure, (better, old) in ((False, *curves[:2]), (True, *curves[2:])):
-        what = "no key set" if free else "key set"
-        margin.append(smallest_margin(sure, a.songs, what))
-        guard.append(smallest_guard(better, what))
-        k = int((STEPS == guard[-1]).float().argmax())
-        print(f"{what}: in the normal mode a steady singer loses {sure[0]:.2%} of the time with nothing done, under {MARGIN_HARM:.1%} with margin {margin[-1]:.2f}; in Rescue they "
-              f"are on the right note {old:.2%} of the time with 0.7.0, {better[0].mean():+.2%} with nothing done, {better[k].mean():+.2%} with guard {guard[-1]:.2f}")
+    with ProcessPoolExecutor(4 if a.device == "cpu" else 2) as pool:             # one thread each; the songs are made on the processor
+        found = list(pool.map(find, tasks))
+    print("\n".join(text for _, text in found))
+    margin, guard = [found[0][0], found[2][0]], [found[1][0], found[3][0]]
+    if a.net == "none":
+        return print(f"kGuard {guard}, kMargin {margin}")
     out = Path(a.net).parent / "safety.json"
     out.write_text(json.dumps({"margin": margin, "guard": guard}), encoding="utf-8")
     print(out)

@@ -27,6 +27,7 @@ from pathlib import Path
 import torch
 
 from . import corpus, songs
+from .filter import listen
 from .intent import IntentNet, loss_of
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
@@ -57,49 +58,60 @@ def wait_for_card(need_gb, patient):
 
 
 class Songs:
-    """An endless stream of batches of about `notes` stretches, always new."""
+    """An endless stream of batches of about `notes` stretches, with what the exact filter says of them. Every batch comes `again` times, a few
+    steps apart: songs and filter are half of the work of a step and need no gradient, and a network this small, which sees hundreds of
+    thousands of songs, does not learn them by heart."""
 
-    def __init__(self, notes, gen, device, studio, bank, real, tries, lengths=LENGTHS):
+    def __init__(self, notes, gen, device, studio, bank, real, tries, lengths=LENGTHS, again=2, unset=0.35):
         self.notes, self.gen, self.device, self.studio, self.bank, self.real, self.tries, self.lengths, self.turn = notes, gen, device, studio, bank, real, tries, lengths, 0
+        self.again, self.unset, self.waiting = again, unset, []
 
     def next(self):
+        if not self.waiting:
+            self.waiting = [self.fresh() for _ in range(4 if self.again > 1 else 1)] * self.again
+        return self.waiting.pop(0)
+
+    def fresh(self):
         u, k = (self.turn * 0.618033988749895) % 1.0, 0                          # golden ratio: the shares come out even over time
         while k < len(self.lengths) - 1 and u >= sum(s for _, s in self.lengths[:k + 1]):
             k += 1
         self.turn += 1
         length = self.lengths[k][0]
-        return songs.make(max(1, self.notes // length), length, self.gen, self.device, studio=self.studio, tries=self.tries, bank=self.bank, real=self.real)
+        x = songs.make(max(1, self.notes // length), length, self.gen, self.device, studio=self.studio, tries=self.tries, bank=self.bank, real=self.real, unset=self.unset)
+        x["exact"] = listen(*(x[k] for k in ("y", "dur", "steady", "count", "mask", "minor", "bold", "heard", "seconds")), causal=not self.studio, split=x["split"])
+        return x
 
 
 def room(net, a, source, say):
-    """The number of stretches in a step that goes through the card fastest without filling it: a few steps of each, half a minute."""
-    free = torch.cuda.mem_get_info()[0]
-    best, fastest = None, 0.0
-    for notes in (16384, 24576, 32768, 49152, 65536):
-        source.notes = notes
+    """The number of stretches in a step that goes through the card fastest without filling it: a few steps of each, a quarter of a minute."""
+    whole = torch.cuda.mem_get_info()[0] + torch.cuda.memory_reserved()          # what is free, and what this program holds already
+    best, fastest = 8192, 0.0
+    for notes in (16384, 24576, 32768, 40960, 49152, 65536):
+        source.notes, source.waiting = notes, []
         try:
+            torch.cuda.empty_cache()
             torch.cuda.reset_peak_memory_stats()
-            for k in range(2 + 4):
-                if k == 2:
+            for k in range(8 + 8):                                               # four batches, twice; then four more
+                if k == 8:
                     torch.cuda.synchronize()
-                    begin = time.perf_counter()
+                    begin, seen = time.perf_counter(), 0
+                x = source.next()
                 with torch.autocast("cuda", dtype=torch.float16):
-                    loss = loss_of(net, source.next(), a.help_rounds)[0]
+                    loss = loss_of(net, x, a.help_rounds)[0]
                 loss.backward()
                 net.zero_grad(set_to_none=True)
+                seen = seen + x["y"].numel() if k >= 8 else 0
             torch.cuda.synchronize()
-            pace, used = 4 * notes / (time.perf_counter() - begin), torch.cuda.max_memory_reserved()
+            pace, used = seen / (time.perf_counter() - begin), torch.cuda.max_memory_reserved()
         except torch.cuda.OutOfMemoryError:
+            say(f"  {notes} stretches in a step do not fit")
             net.zero_grad(set_to_none=True)
-            torch.cuda.empty_cache()
             break
-        say(f"  {notes} stretches in a step: {pace / 1e3:.0f} k/s, {used / 2 ** 30:.1f} GB")
-        if used > 0.80 * free:                                                   # the next one would not fit
-            break
-        if pace > 1.05 * fastest:
+        say(f"  {notes} stretches in a step: {pace / 1e3:.0f} k/s, {used / 2 ** 30:.1f} of {whole / 2 ** 30:.1f} GB")
+        if pace > 1.03 * fastest and used < 0.90 * whole:                        # beyond that Windows moves memory out of the card, and everything slows down
             best, fastest = notes, pace
-        torch.cuda.empty_cache()
-    source.notes, source.turn = best or 8192, 0
+    torch.cuda.empty_cache()
+    source.notes, source.turn, source.waiting = best, 0, []
     return source.notes
 
 
@@ -129,6 +141,8 @@ def main():
     ap.add_argument("--heads", type=int, default=4)
     ap.add_argument("--notes", type=int, default=0, help="stretches in a step; 0: what suits the card best")
     ap.add_argument("--tries", type=int, default=4, help="questions for each of them")
+    ap.add_argument("--again", type=int, default=2, help="how often every batch is used")
+    ap.add_argument("--unset", type=float, default=0.35, help="share of songs for which nobody set a key")
     ap.add_argument("--rate", type=float, default=3e-3)
     ap.add_argument("--help-rounds", type=float, default=0.25, help="weight of what every round believes of the stretches themselves")
     ap.add_argument("--seed", type=int, default=1)
@@ -166,10 +180,12 @@ def main():
         gen.manual_seed(a.seed + 1000 + step)                                    # other songs than those already heard
         print(f"goes on from step {step}, {spent / 60:.1f} minutes", flush=True)
     bank = corpus.Bank(a.device) if a.real > 0 else None                          # stops here if the bank is not there
-    source = Songs(a.notes or 1152, gen, a.device, a.studio, bank, a.real, a.tries, LENGTHS if cuda else SHORTER)
+    source = Songs(a.notes or 1152, gen, a.device, a.studio, bank, a.real, a.tries, LENGTHS if cuda else SHORTER, a.again, a.unset)
     aside = torch.Generator(a.device).manual_seed(777)
     held = corpus.Bank(a.device, exam=True) if corpus.BANK.exists() else None     # real tunes no network has seen
-    exam = [songs.make(n, length, aside, a.device, studio=a.studio, bank=held, real=1.0) for length, n in (((32, 768), (128, 192), (512, 48)) if cuda else ((32, 96), (96, 32), (256, 12)))]
+    exam = [songs.make(n, length, aside, a.device, studio=a.studio, bank=held, real=1.0, unset=a.unset) for length, n in (((32, 768), (128, 192), (512, 48)) if cuda else ((32, 96), (96, 32), (256, 12)))]
+    for x in exam:
+        x["exact"] = listen(*(x[k] for k in ("y", "dur", "steady", "count", "mask", "minor", "bold", "heard", "seconds")), causal=not a.studio, split=x["split"])
     start = examine(mean, exam)
     text = open(run / "log.txt", "a", encoding="utf-8")
 
@@ -186,7 +202,8 @@ def main():
     def save(name, done):
         z = {"config": config, "net": net.state_dict(), "mean": mean.state_dict(), "opt": opt.state_dict(), "scaler": scaler.state_dict(), "step": step, "seen": seen, "spent": spent}
         if done:
-            z = {"config": net.config, "weights": mean.state_dict(), "steps": step, "notes": seen, "minutes": spent / 60}
+            # use: whether it has learned songs with a key set, and with none; elsewhere the plug-in does without it
+            z = {"config": net.config, "weights": mean.state_dict(), "steps": step, "notes": seen, "minutes": spent / 60, "use": [a.unset < 1, a.unset > 0]}
         torch.save(z, run / (name + ".part"))
         os.replace(run / (name + ".part"), run / name)                           # never a half-written file
 

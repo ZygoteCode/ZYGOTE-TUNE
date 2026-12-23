@@ -21,7 +21,7 @@ constexpr std::uint16_t kMajorScale = 0x0AB5, kEverything = 0x0FFF;
 const std::vector<int> kSong { 0, 2, 4, 7, 9, 7, 4, 2, 0, 4, 7, 12, 11, 9, 7, 0 };
 
 /** A network file with the shapes load() wants. noise 0: the weights before any training, which add nothing to the filter. */
-std::vector<unsigned char> modelFile (int d, int rounds, float noise, bool studio = false)
+std::vector<unsigned char> modelFile (int d, int rounds, float noise, bool studio = false, float keyed = 1.0f)
 {
     using M = IntentModel;
     std::vector<float> w;
@@ -66,7 +66,7 @@ std::vector<unsigned char> modelFile (int d, int rounds, float noise, bool studi
             dense (M::kWindow + 12 + M::kBelief, d, true);
     }
     const std::int32_t header[7] { d, rounds, 4, studio ? 1 : 0, 2, (std::int32_t) w.size(), 0 };
-    const float safety[4] { 3.0f, 3.0f, 2.0f, 2.0f };
+    const float safety[6] { 3.0f, 3.0f, 2.0f, 2.0f, keyed, 1.0f };
     std::vector<unsigned char> f { 'Z', 'T', 'N', '2' };
     auto add = [&f] (const void* p, std::size_t n) { f.insert (f.end(), static_cast<const unsigned char*> (p), static_cast<const unsigned char*> (p) + n); };
     add (header, sizeof (header));
@@ -80,10 +80,10 @@ std::vector<unsigned char> modelFile (int d, int rounds, float noise, bool studi
     return f;
 }
 
-std::shared_ptr<const IntentModel> model (float noise, int d = 32, int rounds = 2, bool studio = false)
+std::shared_ptr<const IntentModel> model (float noise, int d = 32, int rounds = 2, bool studio = false, float keyed = 1.0f)
 {
     std::string error;
-    const auto file = modelFile (d, rounds, noise, studio);
+    const auto file = modelFile (d, rounds, noise, studio, keyed);
     auto m = IntentModel::load (file.data(), file.size(), error);
     INFO (error);
     REQUIRE (m != nullptr);
@@ -322,14 +322,15 @@ TEST_CASE ("In the normal mode the nearest note is overruled only when it is sur
         Voice good (kMajorScale, m), flat (kMajorScale, m);
         good.decoder.setContext (normal);
         flat.decoder.setContext (normal);
-        for (int time = 0; time < 3; ++time)
+        for (int time = 0; time < 6; ++time)
             for (int n : kSong)
             {
                 CHECK (sing (good.decoder, 100.0 * (60 + n) + (n % 3 - 1) * 20.0, 60 + n) == 60 + n);
-                sing (flat.decoder, 100.0 * (60 + n) - 70.0, 60 + n);
+                sing (flat.decoder, 100.0 * (60 + n) - 71.0, 60 + n);
             }
         CHECK (sing (good.decoder, 6440.0, 64) == 64);
-        CHECK (sing (flat.decoder, 6430.0, 64) == 65); // 70 cents flat for three verses: F is meant, E is what everybody else plays
+        sing (flat.decoder, 6629.0, 66);
+        CHECK (sing (flat.decoder, 6429.0, 64) == 65); // 71 cents flat for six verses: after G, F is meant; E is what everybody else plays
     }
 }
 
@@ -429,6 +430,27 @@ TEST_CASE ("Before any training the network answers as the filter", "[intent]")
         if (mask == kMajorScale)
             CHECK (same >= notes - 1);
         CHECK (rightWith >= rightAlone);
+    }
+}
+
+TEST_CASE ("A network made for songs without a key is silent when one is set", "[intent]")
+{
+    for (auto mask : { kMajorScale, kEverything })
+    {
+        Voice alone (mask), with (mask, model (0.3f, 32, 2, false, 0.0f));
+        double apart = 0.0;
+        for (int n : kSong)
+        {
+            const double cents = 100.0 * (60 + n) + 20.0;
+            std::array<float, IntentDecoder::kAround> a {}, b {};
+            alone.decoder.weigh ({ cents, 0.2, 0.05, 0.1 }, a);
+            with.decoder.weigh ({ cents, 0.2, 0.05, 0.1 }, b);
+            for (std::size_t k = 0; k < a.size(); ++k)
+                apart = std::max (apart, (double) std::abs (a[k] - b[k]));
+            alone.decoder.learn ({ cents, 0.4, 0.05, 0.25 });
+            with.decoder.learn ({ cents, 0.4, 0.05, 0.25 });
+        }
+        CHECK ((mask == kMajorScale ? apart == 0.0 : apart > 0.1));
     }
 }
 

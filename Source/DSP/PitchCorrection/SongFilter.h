@@ -107,6 +107,7 @@ private:
     {
         bool known = false;
         int middle = 0;
+        float pitch = 0.0f;
         std::vector<float> near, whole;
     };
     /** A note that was sung: what was believed of it, on the notes from `lowest` on, and the logarithm of its length. */

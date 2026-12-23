@@ -84,7 +84,7 @@ for studio in (False, True):
 # The same answers as on the processor, where the plug-in's numbers come from (32 bits).
 path = sys.argv[1] if len(sys.argv) > 1 else None
 nets = [exams.network(path, d) if path else IntentNet(64, 3).eval().to(d) for d in ("cpu", "cuda")]
-filter.HALF = set()
+filter.HALF = set()                                                             # 32 bits, as in the exams
 if path is None:
     nets[1].load_state_dict(nets[0].state_dict())
 x = songs.make(24, 96, torch.Generator().manual_seed(5), "cpu", bank=corpus.Bank(exam=True), real=1.0)
