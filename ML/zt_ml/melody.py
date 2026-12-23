@@ -1,8 +1,9 @@
 """Melodies as tensors, made in batches on the training device.
 
-Two sources with one interface: a generator written from what is known about sung melodies (small steps, reversal after
-a leap, phrases that come back, cadences on stable degrees) and a bank of real ones (corpus.py). Pitches are semitones
-above the tonic of the lowest octave, so the key is always "0": the plug-in subtracts the key root before the network.
+A generator written from what is known about sung melodies: small steps, a turn back after a leap, phrases that begin on
+the tonic, the fifth or the third and come back, verses, cadences on stable degrees, scales and arpeggios. Real melodies
+from a public-domain corpus are planned beside it (docs/NEURAL_DESIGN.md section 6). Pitches are semitones above the tonic
+of the lowest octave, so the key is always "0": the plug-in subtracts the key root before the network.
 """
 from __future__ import annotations
 
