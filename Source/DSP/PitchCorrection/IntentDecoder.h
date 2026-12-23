@@ -69,6 +69,7 @@ private:
 
     static constexpr std::array<float, 2> kGuard { 0.0f, 0.0f }, kMargin { 3.0f, 3.0f }; // of the filter alone (IntentModel::guard, margin)
     void arrive (double gap) noexcept;
+    static constexpr float kGross = 0.5f; // how much more than another a mistake of over two semitones costs
     /** The network was made for songs like this one: with a key set, or with none. */
     [[nodiscard]] bool thinks() const noexcept { return deep[(context.mask & 0x0FFF) == 0x0FFF ? 1 : 0]; }
 

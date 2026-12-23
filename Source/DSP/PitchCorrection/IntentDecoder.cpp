@@ -127,8 +127,25 @@ int IntentDecoder::decode (const Stretch& now, int current, double& ratio) noexc
     look.count = asked;
     std::array<float, kAround> logp {};
     weigh (now, logp);
-    const int k = (int) (std::max_element (logp.begin(), logp.end()) - logp.begin()), first = (int) std::nearbyint (above (now.cents)) + origin - kAround / 2;
-    if (logp[(std::size_t) k] <= -1.0e4f) // nothing allowed within reach
+    // When it is unsure it stays where a mistake would be small: the note with the least expected cost, not the likeliest.
+    std::array<float, kAround> p {};
+    for (std::size_t n = 0; n < p.size(); ++n)
+        p[n] = logp[n] > -1.0e3f ? std::exp (logp[n]) : 0.0f;
+    int k = 0;
+    float best = -1.0f;
+    for (int n = 0; n < kAround; ++n)
+    {
+        float beside = 0.0f; // P (at most two semitones from it)
+        for (int m = std::max (0, n - 2); m <= std::min (kAround - 1, n + 2); ++m)
+            beside += p[(std::size_t) m];
+        if (const float worth = logp[(std::size_t) n] > -1.0e3f ? p[(std::size_t) n] + kGross * beside : -1.0f; worth > best)
+        {
+            best = worth;
+            k = n;
+        }
+    }
+    const int first = (int) std::nearbyint (above (now.cents)) + origin - kAround / 2;
+    if (best < 0.0f) // nothing allowed within reach
     {
         ratio = 1.0;
         return current >= 0 ? current : (int) std::lround (now.cents * 0.01);

@@ -364,13 +364,19 @@ def nearest(pitch, mask):
     return n.gather(-1, ((n - pitch[..., None]).abs() + 1e3 * ~allowed).argmin(-1, keepdim=True))[..., 0]
 
 
+GROSS = 0.5             # how much more than another a mistake of over two semitones costs
+
+
 def choose(notes, logp, calm, pitch, mask, guard):
     """The note to play. Who sings in tune wants the nearest one: it is `guard` nats better (with a key set, with none) as far as the singer
-    is known to be such, and a singer who is not loses nothing. (IntentDecoder::weigh does the same.)"""
+    is known to be such, and a singer who is not loses nothing. When it is unsure it stays where a mistake would be small: the note with the
+    least expected cost, not the likeliest. (IntentDecoder::weigh and decode do the same.)"""
     near = nearest(pitch, mask)
     here, none = guard if isinstance(guard, (tuple, list)) else (guard, guard)
     bonus = (torch.where(mask.all(1), none, here)[:, None].to(calm.dtype) * calm).reshape(*calm.shape, *[1] * (notes.dim() - calm.dim()))
-    return notes.gather(-1, (logp + bonus * (notes == near[..., None])).argmax(-1, keepdim=True))[..., 0]
+    p = torch.softmax(logp + bonus * (notes == near[..., None]), -1)
+    beside = F.avg_pool1d(p.reshape(-1, 1, WINDOW), 5, 1, 2).reshape(p.shape) * 5  # P(at most two semitones from it)
+    return notes.gather(-1, torch.where(logp > 0.1 * NEVER, p + GROSS * beside, -1.0).argmax(-1, keepdim=True))[..., 0]
 
 
 def overrule(notes, logp, seconds, pitch, mask, margin):
