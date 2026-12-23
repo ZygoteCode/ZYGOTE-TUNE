@@ -1130,11 +1130,12 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     double sungNote = slot (i).note;
     const bool followMidi = (settings.midiMode == MidiMode::Target || settings.midiMode == MidiMode::TargetOctave) && held.any();
     // The singer is learned whether or not Rescue is on (its read-out tells how sharp or flat they sing); the note
-    // that was meant is the target only with Rescue, and with Rescue Auto only while the singer has shown to need it.
+    // that was meant is the target only with Rescue, and with Rescue Auto only while the singer has shown to need it; in the
+    // normal mode where it overrules the nearest one (smartNotes).
     if (! wild && ! edited && ! followMidi && slot (i).noteNumber >= 0)
     {
         const int meantNow = meantNote (i);
-        if (settings.rescue && (settings.rescueGuide || rescueNeed() >= 0.5))
+        if (settings.rescue ? settings.rescueGuide || rescueNeed() >= 0.5 : settings.smartNotes && meantNow != slot (i).noteNumber)
             sungNote = 100.0 * meantNow + referenceOffset (settings.referenceHz);
     }
     const double stab = clamp01 (settings.stabilizer);

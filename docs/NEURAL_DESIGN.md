@@ -63,30 +63,40 @@ silenzio prima. Sono 4–6 al secondo; un terzo sono ritagli di scivolate e atta
 
 ### 3.1 Il filtro esatto — `SongFilter`, `ML/zt_ml/filter.py`
 Un cantante è uno scarto, un fattore degli intervalli e un errore tipico; una canzone ha una di 24 tonalità ed è di uno di due tipi (canzoni;
-triadi, cioè arpeggi e vocalizzi). Dati questi, le note si trattano come indipendenti: quanto bene uno stato spiega la canzone è allora una **somma sui tratti**, e la posteriore in ogni punto è il softmax di
-una somma progressiva. Nessun ciclo lungo la canzone, quindi tutto insieme sulla scheda e un passo per tratto dal vivo:
+triadi, cioè arpeggi e vocalizzi). Dati questi, una nota dipende da quella che la precede e da nient'altro, e quale fosse quella precedente si giudica
+dalla sua altezza. Quanto bene uno stato spiega la canzone è allora una **somma sui tratti**, e la posteriore in ogni punto è il softmax di una somma
+progressiva. Nessun ciclo lungo la canzone, quindi tutto insieme sulla scheda e un passo per tratto dal vivo:
 
 ```
-log P(stato | y_1 … y_{j−1}) = log prior + Σ_{i<j} 0.993^(j−i) w_i log( 0.94 · s · Σ_n D_k(n) f(y_i | n, cantante) + 0.06/12 ) + cost
+log P(stato | y_1 … y_{j−1}) = log prior + Σ_{i<j} 0.993^(j−i) w_i log( 0.94 · Σ_n E_k(n) f(y_i | n, cantante) + 0.06/12 ) + cost
+E_k(n) = ½ s D_k(n) + ½ √s Σ_m P(m | y_l, stato) T_k(n | m)          m: la nota di l, l'ultimo tratto prima di i che ha riposato
 ```
 
 - 2 × 609 stati con la tonalità impostata (29 scarti × 7 fattori × 3 errori); 2 × 3528 senza (7 × 7 × 3 × 24 tonalità, scarto entro mezzo semitono);
 - `f` è una *t* di Student, più larga sulle note corte; `w_i` cresce con il tempo di riposo; il 6 % dei tratti può essere qualunque cosa;
-- **`s`, il fattore degli intervalli, davanti alla somma è lo jacobiano**: con intervalli stretti ci sono più note per semitono cantato, e senza quel
-  fattore un cantante «strettissimo» spiega qualunque cosa. Mancava nella prima stesura, e il filtro andava peggio della nota più vicina;
+- `D`: quanto spesso compare ogni grado. Contato su 21 918 melodie vere e mescolato col profilo che Rescue usa dalla 0.5.0: sulle canzoni i due si
+  equivalgono, su frammenti ed esercizi il secondo vale 2–5 punti. Il secondo tipo di melodia, le triadi, è raro (7 %). Quale dei due è, lo decidono le
+  note cantate;
+- **`T`: dove vanno le melodie da ogni grado** (passi contati sulle stesse melodie, `steps.py`, `MelodyTables.h`). Pesarli **insieme** a cantante e
+  tonalità, e non dopo, è ciò che distingue «canta 55 cent sotto» da «45 sopra un'altra nota»: +1.9 punti (da +1.1 a +2.9) su 145 melodie di training
+  con la tonalità, +0.7 senza;
+- **`s`, il fattore degli intervalli, davanti al profilo è lo jacobiano**: con intervalli stretti ci sono più note per semitono cantato, e senza quel
+  fattore un cantante «strettissimo» spiega qualunque cosa. I passi, che sono già una probabilità completa, in teoria non ne vorrebbero; ma i tratti
+  veri si portano dietro pezzi di strada che accorciano ciò che si sente, e la sua radice va meglio (misurato, non dedotto);
 - **il prior dice com'è un cantante prima che canti**, ed è ciò che l'utente ha detto con **Rescue Amount** (`b`, da 0 a 1): `(1 − b)·chiunque + b·chi ha
   bisogno di Rescue`. Nella seconda folla gli intonati sono metà, gli scarti ovunque, gli errori più grandi. I cantanti simulati vengono dalle stesse
   due folle e la rete legge `b`: in modalità normale (`b = 0`) nessuno ha detto niente, e si presume che chi canta canti bene;
-- `D`: quanto spesso compare ogni grado (`steps.py`, `MelodyTables.h`). Contato su 21 918 melodie vere e mescolato col profilo che Rescue usa dalla
-  0.5.0: sulle canzoni i due si equivalgono, su frammenti ed esercizi il secondo vale 2–5 punti (trovato togliendo alla 0.7.0 un ingrediente
-  alla volta). Il secondo tipo di melodia, le triadi, è raro (7 %) e lascia spazio alle altre note, come vogliono le melodie vere di training. Quale dei
-  due è, lo decidono le note cantate;
+- **senza tonalità ogni nota tiene un nome solo.** Lo scarto si conosce solo su un cerchio: chi canta 55 cent sotto è anche 45 sopra nella tonalità
+  accanto, e i nomi delle note saltavano dall'una all'altra. Entro 25 cent, e finché del cantante si sa poco, vale il nome più vicino; oltre, si tiene il
+  lato da cui il cantante ci è arrivato, fino a 75 cent. Chi è a metà fra due semitoni guadagna fino a 19 punti; nessuna canzone su 240 di cantanti
+  intonati viene chiamata un semitono più in là (con la prima regola provata, senza la seconda condizione, erano 6);
 - **chi pesa la nota in corso**: con la tonalità, 32 stati estratti a passi regolari della cumulata bastano (sommarli tutti non cambia niente); senza,
   48 melodie si dividono quei 32 e sulle registrazioni si perdono 1.5 punti: lì si sommano tutti i 147 cantanti, ognuno con le note che ci si
   aspetta da lui in tutte le tonalità insieme. Ciò che si sa del cantante (scarto, intervalli, errore, quanto è intonato) è sempre esatto.
 
-Non impara niente e non ha bisogno di training. A ripresa finita la somma si fa dai due lati (`SongFilter::readTake`). Le costanti sono state riviste su
-melodie di training con il simulatore corretto: ottimo piatto, nessuna sposta più di 0.3 punti.
+Non impara niente e non ha bisogno di training: **è il motore che il plug-in usa anche senza rete**. A ripresa finita la somma si fa dai due lati
+(`SongFilter::readTake`), e ciò che viene dopo un tratto conta senza il legame con lui, altrimenti la sua stessa altezza tornerebbe indietro per quella
+strada. Le costanti sono state riviste su melodie di training con il simulatore corretto: ottimo piatto, nessuna sposta più di 0.3 punti.
 
 ### 3.2 La rete — `IntentNet`, `ML/zt_ml/intent.py`
 È **propagazione delle credenze srotolata**: ogni strato è un giro completo dello stesso ragionamento, esatto dove si può, imparato dove no.
@@ -98,11 +108,11 @@ melodie di training con il simulatore corretto: ottimo piatto, nessuna sposta pi
 | K | la tonalità | somma progressiva di quanto ogni tonalità spiega le note credute, da ciò che l'utente ha impostato (creduto all'88 %, la relativa al 12 %) o da niente |
 | M | le abitudini di questo cantante | minimi quadrati pesati in forma chiusa su note credute e altezze: scarto, fattore, errore; memoria lunga e corta |
 | – | che cosa conta, qui | un blocco di trasformatore causale legge tratti, abitudini e credenze del giro prima |
-| P | che cosa viene dopo | miscela di: gradi della tonalità; passi delle melodie vere dall'ultima nota **vera** (i ritagli si saltano); puntatore che copia ciò che si è creduto dove la canzone andava allo stesso modo |
+| P | che cosa viene dopo | miscela di: ciò che si aspetta il filtro; gradi della tonalità di questo giro; passi delle melodie vere dall'ultima nota **vera** (i ritagli si saltano); puntatore che copia ciò che si è creduto dove la canzone andava allo stesso modo |
 | E | la nota | regola di Bayes; la nuova credenza va al giro seguente |
 
 ```
-log q(n) = a·log[ Σ_k K(k) ( v₀ D_k(n) + v₁ Σ_i G(i) Σ_m q'_i(m) T_k(n | m) ) + v₂ Σ_i A(i) q'_i(n) ] + m(n) + b·log f(y | n) − log Z
+log q(n) = a·log[ Σ_k K(k) ( v₀ D_k(n) + v₁ Σ_i G(i) Σ_m q'_i(m) T_k(n | m) ) + v₂ Σ_i A(i) q'_i(n) + v₃ E(n) ] + m(n) + b·log f(y | n) − log Z
 ```
 
 - **L'ultima nota vera** prima di ogni punto, `Σ_i g_i q_i Π_{i<k<j}(1 − g_k)`, si calcola in cinque raddoppi invece che nota per nota.
@@ -133,6 +143,10 @@ statistica, non assoluta. Se nessun valore basta, il programma si ferma invece d
 sotto 0.3 semitoni, intervalli giusti). Ogni briciola di guardia è tolta a chi ha bisogno di Rescue, quindi si prende la più piccola con cui gli intonati
 stanno sulla nota giusta **quanto con la 0.7.0** (non mezzo punto di meno, con il 95 % di sicurezza, canzone per canzone). Prima si chiedeva un danno sotto
 il 2.5 %: la 0.7.0 stessa ne fa il 3.3 % con la tonalità e il 2.5 % senza, e obbedire costava 0.9 punti a tutti gli altri.
+
+Senza training, su 600 canzoni di cantanti simulati intonati: `τ` = 6 con la tonalità e 3.75 senza; `g` = **0** in entrambi i casi, perché gli intonati stanno
+già meglio che con la 0.7.0 (+0.4 punti con la tonalità, +5.5 senza). La calibrazione segue la regola del motore: dodici istanti di ogni tratto, in fila,
+e una nota presa al posto della più vicina che si lascia solo sotto metà margine.
 
 ## 4. Simulatore
 
@@ -190,9 +204,9 @@ Quanto spesso l'altezza sentita dista più di mezzo semitono dalla nota, dopo ta
 | Pitch Editing Studio | studio, su tutta la ripresa (`TakeReader`) | bersaglio di ogni nota, modificabile a mano | – | in sottofondo |
 
 Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura. Misurato nel motore C++ su un
-computer occupato: filtro circa 100 µs per tratto; rete 210–230 µs per tratto e 8 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la stessa
-nota in 720 tratti su 720 (719 con una delle tre reti a caso). File `ZTN2`, con pesi, canzoni di prova con le risposte e firma; un file rovinato viene
-rifiutato.
+computer occupato: filtro 117 µs per tratto; rete da 36–85 mila pesi 180 µs per tratto e 6 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la
+stessa nota in 720 tratti su 720 (718 con una delle tre reti a caso), e il filtro da solo differisce di 0.00001. File `ZTN2`, con pesi, canzoni di
+prova con le risposte e firma; un file rovinato viene rifiutato.
 
 - **Rescue** (`rescueMemory`): Amount è il `b` della 3.1; **Learn** mescola la risposta con quella di un cantante mai sentito; accordi e guida come prima.
 - **Modalità normale** (`smartNotes`): la nota più vicina, tranne quando un'altra supera il margine; una nota messa al posto della più vicina si lascia
@@ -206,18 +220,18 @@ byte per byte alla 0.7.0).
 
 **Perché è veloce**: un gettone è un tratto e non un campione; niente disco (la banca, 5 MB, e la tabella dell'ascolto, 2 MB, si caricano una volta); canzoni,
 cantanti e ascolto sono poche centinaia di operazioni per un gruppo di qualunque dimensione; nessun ciclo lungo la canzone; il puntatore non scrive
-mai la tabella J × J; il tasso di apprendimento segue l'orologio. Il filtro esatto, che non ha gradiente, era metà di tutti i byte letti e scritti in un
-passo: riscritto come un prodotto di matrici piccole e due operazioni sul posto dà gli stessi numeri (a 64 bit uguali a 14 cifre; a 16 bit, come sulla
-scheda, 0.0008 nat di differenza) toccandone la metà.
+mai la tabella J × J; il tasso di apprendimento segue l'orologio. Il filtro esatto, che non ha gradiente, tocca più della metà dei byte di un passo: è scritto
+come prodotti di matrici piccole e poche operazioni sul posto (a 16 bit, come sulla scheda, differisce di 0.0009 nat).
 
 **Quanto è veloce davvero** (RTX 2060, 6 GB). La scheda non è mai stata usata: la velocità non è misurata, è **contata**. Un passo vero su una scheda
-immaginata: 32 768 tratti, 10 mila operazioni, 59 GB letti e scritti, 262 miliardi di moltiplicazioni. Con memoria e calcolo fra il 40 e il 75 % di quanto
-dichiarato dal costruttore: 0.30–0.54 s, cioè **60–110 mila tratti al secondo**. (La stima precedente, 150–300 mila, era a occhio, ed era sbagliata.)
+immaginata: 32 768 tratti, 11 mila operazioni, 85 GB letti e scritti, 380 miliardi di operazioni in virgola mobile. Con memoria e calcolo fra il 40 e il
+75 % di quanto dichiarato dal costruttore: 0.41–0.74 s, cioè **45–80 mila tratti al secondo**. (La stima precedente, 150–300 mila, era a occhio, ed era
+sbagliata.) `ML/tests/on_card.py` la misura in due minuti quando la scheda è libera, senza tenere niente.
 
 | Parte | Minuti | Che cosa la decide |
 |---|---|---|
-| rete live | 25 | l'orologio: il programma si ferma al minuto stabilito, a qualunque velocità; 90–165 milioni di tratti, 50–90 volte il pilota |
-| rete studio | 20 | l'orologio; 70–130 milioni |
+| rete live | 25 | l'orologio: il programma si ferma al minuto stabilito, a qualunque velocità; 65–120 milioni di tratti, 40–70 volte il pilota |
+| rete studio | 20 | l'orologio; 55–95 milioni |
 
 I minuti di training quindi sono esatti; **quanto migliora la rete no**, quello si sa solo dopo. Memoria: 100–120 KB per tratto; nel primo mezzo minuto il
 programma prova gruppi da 16 a 65 mila tratti e tiene il più veloce che ci sta. Il resto (attesa della scheda, calibrazione, esportazione, controllo in

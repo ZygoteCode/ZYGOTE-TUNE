@@ -1,5 +1,6 @@
 // Which note was meant (docs/NEURAL_DESIGN.md): the exact filter over singer and key, the network file, the network, a whole take.
 #include "DSP/Neural/TakeReader.h"
+#include "DSP/PitchCorrection/CorrectionPlanner.h"
 #include "DSP/PitchCorrection/IntentDecoder.h"
 #include "Support/AllocationCounter.h"
 
@@ -330,6 +331,50 @@ TEST_CASE ("In the normal mode the nearest note is overruled only when it is sur
             }
         CHECK (sing (good.decoder, 6440.0, 64) == 64);
         CHECK (sing (flat.decoder, 6430.0, 64) == 65); // 70 cents flat for three verses: F is meant, E is what everybody else plays
+    }
+}
+
+TEST_CASE ("The planner plays the notes that were meant, in Rescue and in the normal mode", "[intent]")
+{
+    // The song three times, 70 cents flat, notes of 0.4 s with a short breath. The nearest note is wrong for every C.
+    const auto right = [] (bool rescue, bool reading, double offset, int lookahead) {
+        CorrectionPlanner planner;
+        planner.prepare (48000.0, 0.0025, lookahead);
+        CorrectionSettings s;
+        s.scaleMask = kMajorScale;
+        s.rescue = rescue;
+        s.rescueMemory = s.smartNotes = reading;
+        planner.setSettings (s);
+        planner.prepareIntent();
+        int good = 0, all = 0;
+        for (int k = 0; k < 3 * 16 * 180; ++k)
+        {
+            const int place = k / 180, now = k % 180;
+            PitchFrame f;
+            f.centreSample = 120ll * k;
+            f.voiced = now < 160;
+            f.cents = 100.0 * (60 + kSong[(std::size_t) (place % 16)]) + offset;
+            f.f0Hz = f.voiced ? centsToHz (f.cents) : 0.0;
+            f.confidence = f.voicing = f.periodicity = f.voiced ? 0.95 : 0.0;
+            f.levelDb = f.voiced ? -20.0 : -60.0;
+            CorrectionFrame c;
+            if (! planner.push (f, c) || ! c.voiced)
+                continue;
+            const int heard = (int) (c.time / 120), was = heard / 180;
+            if (was < 32 || heard % 180 < 40 || heard % 180 > 150) // the third time, the middle of the notes
+                continue;
+            ++all;
+            good += std::abs (c.targetCents - 100.0 * (60 + kSong[(std::size_t) (was % 16)])) < 1.0;
+        }
+        REQUIRE (all > 1000);
+        return (double) good / all;
+    };
+    for (int lookahead : { 0, 8 })
+    {
+        CHECK (right (false, false, -70.0, lookahead) < 0.8);
+        CHECK (right (false, true, -70.0, lookahead) > 0.9);
+        CHECK (right (true, true, -70.0, lookahead) > 0.95);
+        CHECK (right (false, true, 10.0, lookahead) > 0.99); // in tune: the nearest note, as ever
     }
 }
 
