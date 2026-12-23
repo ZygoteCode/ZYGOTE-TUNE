@@ -255,7 +255,8 @@ Il confronto interno (stesso host, stesse registrazioni, stesso misuratore; risu
   sentiti), non per l'audio trasposto (lì il margine c'è, 1.2–1.8 dB di timbro, ma il bersaglio è noto e basta un filtro). Serve a capire
   quale nota si voleva. La prima misura sull'audio diceva 0.5 dB: era fatta a ±0.5…12 *cent*, non semitoni, e avrebbe chiuso la
   questione con un numero falso.
-- **La memoria delle frasi** è la scoperta: il tetto teorico sui cantanti a 40–70 cent sale da 0.84 a 0.92 (0.7.0: 0.77). Prima versione sbagliata (ogni
+- **La memoria delle frasi**: con le melodie generate il tetto teorico sui cantanti a 40–70 cent sale da 0.84 a 0.92 (0.7.0: 0.77); con quelle
+  vere, misurate dopo (sotto), da 0.88 a 0.90. Prima versione sbagliata (ogni
   ripetizione come prova indipendente: intonati da 0.96 a 0.75); quella giusta è un filtro di Markov in cui le copie sono una sola ipotesi.
 - **Provato e scartato**: far imparare le abitudini del cantante dalle note che la memoria suggerisce (si conferma da sola: intervalli
   stretti 0.89 → 0.80).
@@ -266,3 +267,9 @@ Il confronto interno (stesso host, stesse registrazioni, stesso misuratore; risu
 - **C++**: `PhraseMemory`, `IntentNet`, `IntentDecoder` dietro `rescueMemory`, senza parametro. 36 render e 546 piani identici alla 0.7.0
   byte per byte. PyTorch e C++ concordano; la scorciatoia del filtro della 0.5.0 (stati sotto 10⁻⁴ saltati) li faceva divergere: resta
   com'era nel percorso di sempre, spenta in quello nuovo.
+- **Melodie vere** (PDMX, 440 MB, scaricate con il permesso del proprietario): banca di 33 577 linee cantate, 22 805 melodie. Due sbagli presi
+  subito: unire le edizioni per una sola formula in comune incatenava 3512 canzoni su 5333; togliere le canzoni degli esami solo per le note
+  lasciava dentro «Amazing Grace» ornata e un «Inno alla gioia» semplificato.
+- **Che cosa hanno corretto**: le canzoni vere si ripetono la metà di quelle generate, quindi la memoria delle frasi vale 1–4 punti e non 7–9.
+  Il pilota, allenato solo su melodie generate, batte comunque Rescue con ogni cantante su 160 melodie vere mai viste.
+- **Training non avviato**: aspetta l'ordine del proprietario.

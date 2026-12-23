@@ -11,8 +11,9 @@ Nothing that can be heard has changed: with every published setting the output i
 ### Added
 - **Research: which note was meant, read from the whole song.** A phrase memory (an exact hidden Markov model of phrases that
   come back), key and singer inferred together when no key is set, and a small network that weighs these experts. Pilot
-  networks only; the engine code is behind a research switch without a parameter. Design, maths, results and limits:
-  `docs/NEURAL_DESIGN.md`; training lab: `ML/`.
+  networks only; the engine code is behind a research switch without a parameter. A bank of 22,805 real public-domain
+  melodies (from PDMX, CC BY 4.0) is ready for the training. Design, maths, results and limits: `docs/NEURAL_DESIGN.md`;
+  training lab: `ML/`.
 
 ## [0.7.0] - 2026-12-22
 

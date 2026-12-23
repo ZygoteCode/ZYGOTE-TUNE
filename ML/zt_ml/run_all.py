@@ -32,7 +32,10 @@ def main():
              ("weights for the plug-in", [sys.executable, "-m", "zt_ml.export", str(nets["intent-live"]), str(weights)], weights),
              ("the same results in the C++ engine", [str(RENDER), "--check-model", str(weights)], None),
              ("never hurting a singer in tune", [sys.executable, "-m", "zt_ml.calibrate", str(nets["intent-live"])], None)]
-    parts += [(f"exam: {s}", [sys.executable, "-m", "zt_ml.evaluate_intent", *map(str, nets.values()), "--sets", s], None) for s in ("rough", "real", "tunes", "simulated")]
+    parts += [(f"exam: {s}", [sys.executable, "-m", "zt_ml.evaluate_intent", *map(str, nets.values()), "--sets", s], None) for s in ("corpus", "once", "rough", "real", "tunes")]
+    bench = lambda script, *more: [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-I", str(ROOT / "Research" / "Python" / script), *more, f"{RENDER}::rescue=1", f"{RENDER}::rescue=1 rescueMemory=1 model={weights}"]
+    parts += [(f"the real planner, whole songs, {m}", bench("run_song_benchmark.py", "--mode", m), None) for m in ("standard", "live")]
+    parts += [("the real planner, 91 recorded melodies", bench("run_rescue_benchmark.py", "--modes", "standard,live"), None)]
     begin = time.time()
     for what, command, result in parts:
         if result is not None and result.exists():

@@ -30,27 +30,33 @@ possibile, nessuna latenza in più, costo sotto lo 0.2 % di un core, e se la ret
 
 ## 2. Dov'è l'informazione che oggi non usiamo
 
-La ricerca della 0.5.0 concludeva: «il limite è l'informazione, non il metodo». Era vero solo per una nota presa da sola. Tetti
-nel simulatore (300 canzoni da 120 note, quota di tempo sulla nota intesa dalla 40ª nota in poi, per errore mediano del cantante). Le tre
-righe «noto» usano ciò che nessun metodo può sapere: chi è il cantante e quali frasi sono la stessa; gli errori tornano in parte uguali
-(0–80 % della varianza) quando la frase torna.
+La ricerca della 0.5.0 concludeva: «il limite è l'informazione, non il metodo». Era vero solo per una nota presa da sola. Tetti su
+**300 melodie vere** della banca d'esame (sezione 6), dalla 40ª nota in poi, cantanti simulati, quota di tempo sulla nota intesa per errore
+mediano del cantante. Le tre righe «noto» usano ciò che nessun metodo può sapere per intero: chi è il cantante e quali frasi sono la stessa.
 
 | Che cosa si sa | 0–20 cent | 20–40 | 40–70 | 70–110 | 110–300 |
 |---|---|---|---|---|---|
-| nota più vicina | 0.968 | 0.899 | 0.719 | 0.492 | 0.285 |
-| plug-in 0.7.0 con Rescue | 0.971 | 0.911 | 0.774 | 0.665 | 0.628 |
-| *rete live pilota (sezione 7)* | *0.973* | *0.936* | *0.831* | *0.707* | *0.600* |
-| *rete studio pilota* | *0.978* | *0.942* | *0.842* | *0.731* | *0.635* |
-| cantante noto alla perfezione | 0.980 | 0.944 | 0.841 | 0.740 | 0.765 |
-| + le volte in cui la frase è già stata cantata | 0.986 | 0.972 | 0.915 | 0.830 | 0.859 |
-| + anche le volte successive (studio) | 0.986 | 0.975 | 0.924 | 0.842 | 0.872 |
+| nota più vicina | 0.983 | 0.907 | 0.705 | 0.482 | 0.248 |
+| plug-in 0.7.0 con Rescue | 0.967 | 0.895 | 0.765 | 0.633 | 0.610 |
+| + memoria delle frasi, senza rete | 0.965 | 0.903 | 0.791 | 0.652 | 0.589 |
+| *rete live pilota (sezione 7)* | *0.983* | *0.931* | *0.817* | *0.695* | *0.619* |
+| *rete studio pilota* | *0.990* | *0.944* | *0.833* | *0.703* | *0.622* |
+| cantante noto alla perfezione | 0.989 | 0.958 | 0.876 | 0.738 | 0.733 |
+| + le volte in cui la frase è già stata cantata | 0.995 | 0.968 | 0.903 | 0.781 | 0.771 |
+| + anche le volte successive (studio) | 0.995 | 0.970 | 0.911 | 0.789 | 0.782 |
 
-**L'informazione è nel ritornello**: fra 40 e 110 cent vale 7–9 punti. Chi canta quattro volte la stessa frase la sbaglia in quattro
-modi diversi, e la media delle quattro dice qual era la nota. Due riscontri indipendenti: chi non ha studiato è più impreciso (errori diversi a ogni tentativo) che
-inaccurato (sempre lo stesso errore), e gli imprecisi sono la maggioranza (Pfordresher et al. 2010, 45 persone); nelle melodie
-popolari il 71–73 % delle note ha già una battuta identica nelle ~20 battute precedenti, e un semplice modello di copia recupera il
-94–97 % di quello che un trasformatore impara (arXiv 2610.02837). Nessuno dei lavori sulla correzione dell'intonazione che abbiamo
-trovato lo sfrutta dal vivo: leggono la canzone intera, avanti e indietro, con reti da 12 strati.
+Il margine c'è, e ha due parti.
+
+- **Il cantante**, la più grande: conoscerlo alla perfezione vale 6–12 punti sopra la 0.7.0. Il filtro di oggi lo impara, ma usa ciò che
+  impara sempre allo stesso modo; Rescue peggiora chi è quasi intonato (0.967 contro 0.983 della nota più vicina).
+- **Le frasi che tornano**: altri 1–4 punti. Chi canta quattro volte la stessa frase la sbaglia in modi diversi, e insieme dicono qual era
+  la nota. Chi non ha studiato è più impreciso (errori diversi a ogni tentativo) che inaccurato (sempre lo stesso errore), e gli
+  imprecisi sono la maggioranza (Pfordresher et al. 2010, 45 persone). Quanto vale dipende dalla canzone: nella banca, fatta soprattutto di
+  inni, corali e polifonia, fra la 40ª e la 96ª nota il 46 % è già passato almeno una volta; nelle melodie popolari da ballo il 71–73 % ha una
+  battuta identica nelle ~20 precedenti (arXiv 2610.02837). Con le melodie generate, che si ripetevano troppo, avevamo stimato 7–9 punti.
+
+Nessuno dei lavori sulla correzione dell'intonazione che abbiamo trovato usa le ripetizioni dal vivo: leggono la canzone intera, avanti e
+indietro, con reti da 12 strati.
 
 ## 3. Formulazione
 
@@ -120,9 +126,17 @@ un cantante intonato, qualunque sia la rete. `α = 0.2 %` del tempo. L'ipotesi �
 
 ## 4. Simulatore
 
-- **Melodie** (`melody.py`): dieci scale, frasi su una scala di gradi con passi piccoli e ritorno dopo un salto, inizi su tonica, quinta e
-  terza, cadenze, frasi e strofe che tornano, note variate, scale e arpeggi. Statistiche confrontate con quelle pubblicate dei canti
-  popolari.
+- **Melodie vere** (`corpus.py`, 65 %): la banca della sezione 6.
+- **Melodie generate** (`melody.py`, 35 %): dieci scale, frasi su una scala di gradi con passi piccoli e ritorno dopo un salto, inizi su tonica,
+  quinta e terza, cadenze, frasi e strofe che tornano, scale e arpeggi. Servono per ciò che la banca non ha: canzoni molto ripetitive,
+  pentatoniche, esercizi.
+
+| | unisono | semitono | tono | terza min. | terza magg. | quarta | inizio su tonica / quinta / terza | note già sentite (dalla 40ª) |
+|---|---|---|---|---|---|---|---|---|
+| vere | 0.24 | 0.17 | 0.32 | 0.09 | 0.05 | 0.07 | 0.35 / 0.35 / 0.21 | 0.46 |
+| generate, come per i piloti | 0.25 | 0.10 | 0.26 | 0.13 | 0.09 | 0.09 | 0.42 / 0.22 / 0.14 | 0.91 |
+| generate, adesso | 0.24 | 0.11 | 0.31 | 0.11 | 0.07 | 0.07 | 0.43 / 0.22 / 0.12 | 0.73 |
+
 - **Cantanti** (`singer.py`): scarto, intervalli stretti, errore per nota con code larghe, riferimento che vaga, errori che si trascinano,
   errori che tornano con la frase (0–80 % della varianza), salti corti, acuti calanti, note sbagliate.
 - **Che cosa sente il plug-in** (`hearing.py`): note spezzate, perse, attacchi e passaggi. Misurato col pianificatore C++ su 91
@@ -151,7 +165,7 @@ non cambia.
 **Perché è veloce.** Non per trucchi sulla scheda, ma perché c'è poco da calcolare:
 
 1. un gettone è una **nota**, non un campione: tre minuti di canto sono ~600 gettoni invece di 8 milioni di campioni;
-2. niente disco e niente dataset da caricare: canzoni, cantanti ed esperti nascono sulla scheda, sempre nuovi, quindi niente ripasso a memoria;
+2. niente disco: la banca di melodie (5 MB) si carica una volta; cantanti, esperti e il resto delle canzoni nascono sulla scheda, sempre nuovi;
 3. gli esperti costano uguale per 200 o per 2000 canzoni: se ne fanno molte insieme e servono sei passi;
 4. il trasformatore gira una volta per tratto, la testa viene allenata su tre «tentativi» della stessa nota (altezze e tempi d'ascolto diversi);
 5. si parte dal plug-in e non da zero, con la memoria delle frasi già derivata;
@@ -164,19 +178,46 @@ pilota ne ha visti da 5 a 12 milioni.
 **Rispetto per il computer.** Parte solo se la scheda è libera (`--wait` aspetta, senza toccare gli altri programmi), salva ogni due minuti,
 riprende dopo uno spegnimento, si ferma se esiste `ML/runs/stop`.
 
-**Dati veri, facoltativi ma consigliati** (da scaricare solo con il permesso):
+**La banca di melodie vere** (`corpus.py`, `ML/build_corpus.py`). Da PDMX, versione 9 (CC BY 4.0; spartiti messi nel pubblico dominio dai loro
+autori), solo il MIDI e la tabella, 440 MB, scaricati da `scripts/fetch_datasets.ps1 -Only pdmx` con le impronte verificate:
 
-| Raccolta | A che serve | Licenza | Peso |
-|---|---|---|---|
-| PDMX, versione 9 (solo MIDI e tabella) | melodie vere con ripetizioni vere, al posto di metà di quelle generate; sottoinsieme senza conflitti di licenza, 222 856 spartiti di pubblico dominio | CC BY 4.0 | 440 MB |
-| Belyk, Johnson, Kotz 2018 | persone vere che imitano melodie note cantando: errori **veri** per tarare e controllare il simulatore | CC0 | 3.4 GB |
+1. solo spartiti senza conflitto di licenza e con una voce (testo cantato, o strumento «coro»/«voce»): 30 948; letti tutti, nessun file rovinato;
+2. la traccia cantata si riconosce dal nome o dallo strumento; negli inni stampati per pianoforte è la voce più alta del primo pentagramma;
+3. tonalità da armatura, basso finale e profilo; fuori le linee che nessuna voce canta così (estensione, salti, durate);
+4. edizioni diverse dello stesso canto riunite (almeno il 35 % degli intervalli in comune): 27 590 canzoni, 23 546 melodie;
+5. **via tutto ciò che sta negli esami**: 984 canzoni, trovate dalle note, dal titolo e dalle loro altre edizioni;
+6. il 4 % delle melodie (887) resta da parte per gli esami, con tutte le sue edizioni: la rete non le vedrà mai.
+
+Restano 33 577 linee di 22 805 melodie, 4.3 milioni di note, 4.8 MB. L'archivio non viene mai estratto e i file sono trattati come non fidati:
+lettore MIDI proprio, controllato con 20 000 file rovinati apposta. La banca resta su questo computer; nel repository c'è il programma che la
+rifà. **Limite**: molta musica sacra e corale, poco pop.
+
+Facoltativo, non scaricato: Belyk, Johnson, Kotz 2018 (CC0, 3.4 GB), persone vere che imitano cantando melodie note, per controllare il
+simulatore dei cantanti su errori veri.
 
 ## 7. Risultati del pilota
 
 Rete live pilota: 75 709 pesi (64 canali, 2 strati), **9 minuti su un solo thread del processore**, 8.5 milioni di tratti: circa un
 centesimo di quello che vedrà la rete vera. Nessuna registrazione né melodia delle prove è stata usata per allenarla.
 
-### 7.1 Canzoni intere nel pianificatore C++ (`run_song_benchmark.py`)
+### 7.1 Melodie vere mai viste (livello di nota)
+160 melodie della banca d'esame, 128 note, tagliate in tratti come fa il plug-in. I piloti hanno sentito solo melodie generate. Quota di tempo
+sulla nota intesa:
+
+| | preciso | calante | stretti | amatore | scarso | perso |
+|---|---|---|---|---|---|---|
+| nota più vicina | 0.993 | 0.772 | 0.717 | 0.832 | 0.610 | 0.440 |
+| 0.7.0, Rescue | 0.961 | 0.933 | 0.827 | 0.804 | 0.632 | 0.467 |
+| + memoria delle frasi, senza rete | 0.960 | 0.935 | 0.807 | 0.806 | 0.634 | 0.466 |
+| **rete live pilota** | **0.990** | **0.950** | 0.849 | **0.851** | **0.679** | **0.498** |
+| rete studio pilota | 0.987 | 0.956 | **0.886** | 0.853 | 0.661 | 0.485 |
+| *solo la prima volta:* 0.7.0, Rescue | 0.955 | 0.927 | 0.814 | 0.798 | 0.625 | 0.459 |
+| *solo la prima volta:* rete live pilota | 0.989 | 0.946 | 0.836 | 0.846 | 0.669 | 0.492 |
+
+Il pilota supera Rescue con ogni cantante, anche la prima volta che la melodia viene cantata. **Su queste melodie la sola memoria delle frasi
+vale quasi niente**: il guadagno viene dalla rete, che sa quanto fidarsi di ogni esperto e lascia stare chi canta giusto.
+
+### 7.2 Canzoni intere nel pianificatore C++ (`run_song_benchmark.py`)
 18 canti tradizionali con le loro strofe, contorno d'altezza disegnato (scivolate, attacchi, vibrato, consonanti, vagare). Quota del tempo
 cantato sulla nota intesa:
 
@@ -195,7 +236,7 @@ cantato sulla nota intesa:
 Dalla seconda strofa in poi, Standard: 0.967 / 0.945 / 0.913 / 0.881 / 0.694 / 0.484 → 0.974 / 0.957 / 0.929 / 0.909 / 0.735 / 0.525. I
 cambi di nota dentro una nota calano per ogni cantante (0.63–0.97 → 0.55–0.95 al secondo).
 
-### 7.2 Le 91 melodie registrate (`run_rescue_benchmark.py`, 7–25 note l'una)
+### 7.3 Le 91 melodie registrate (`run_rescue_benchmark.py`, 7–25 note l'una)
 
 | Standard | intonato | sempre calante | stretti | irregolare | scarso | disperato |
 |---|---|---|---|---|---|---|
@@ -208,7 +249,7 @@ rete vince contro gli stessi cantanti, con queste perde. Rendere più veri gli i
 sul caso peggiore (stretti: da −5.0 a −1.6 punti a livello di nota); le melodie vere di PDMX servono a questo. Paracadute misurato: lasciare
 le prime 12 note al filtro della 0.7.0 riduce il divario a livello di nota da 1.8 a 0.6 punti senza togliere nulla sulle canzoni intere.
 
-### 7.3 Rete studio pilota (livello di nota, tratti come li sente il plug-in, 12 minuti su un thread)
+### 7.4 Rete studio pilota (livello di nota, tratti come li sente il plug-in, 12 minuti su un thread)
 
 | | preciso | calante | stretti | amatore | scarso | perso |
 |---|---|---|---|---|---|---|
@@ -218,7 +259,7 @@ le prime 12 note al filtro della 0.7.0 riduce il divario a livello di nota da 1.
 
 La studio è migliore per i primi quattro e peggiore della live per chi è molto fuori: con poche canzoni impara in parte a memoria.
 
-### 7.4 Tonalità non impostata (livello di nota, a meno di una trasposizione fissa)
+### 7.5 Tonalità non impostata (livello di nota, a meno di una trasposizione fissa)
 
 | | preciso | calante | stretti | amatore | scarso | perso |
 |---|---|---|---|---|---|---|
@@ -226,7 +267,7 @@ La studio è migliore per i primi quattro e peggiore della live per chi è molto
 | 0.7.0, Rescue | 0.941 | 0.664 | 0.578 | 0.624 | 0.471 | 0.336 |
 | **tonalità e cantante insieme**, senza rete | **0.993** | **0.877** | **0.724** | **0.780** | **0.504** | **0.379** |
 
-### 7.5 Modalità normale con garanzia (livello di nota, `α = 0.2 %`, margine 2.75)
+### 7.6 Modalità normale con garanzia (livello di nota, `α = 0.2 %`, margine 2.75)
 
 | | preciso | calante | stretti | amatore | scarso | perso |
 |---|---|---|---|---|---|---|
@@ -235,26 +276,26 @@ La studio è migliore per i primi quattro e peggiore della live per chi è molto
 
 Sulle 91 melodie: intonati 0.979 → 0.979, sempre calanti 0.735 → 0.754, gli altri uguali. Nessuna riga peggiora.
 
-### 7.6 Che cosa resta da dimostrare
-Il pilota live chiude circa il 40 % del divario fra la 0.7.0 e il tetto a 20–70 cent, il 25 % a 70–110, e oltre 110 cent è peggiore della
-0.7.0 (0.600 contro 0.628). Che cento volte più dati portino la rete vera oltre il pilota è un'aspettativa ragionevole, non un
-risultato: lo dirà la sezione 8.
+### 7.7 Che cosa resta da dimostrare
+Su melodie vere il pilota live chiude il 38–49 % del divario fra la 0.7.0 e il tetto dal vivo fra 20 e 110 cent, il 6 % oltre 110. Che cento
+volte più dati, e melodie vere, portino la rete oltre il pilota è un'aspettativa ragionevole, non un risultato: lo dirà la sezione 8.
 
 ## 8. Quando la rete entra nel plug-in
 
 Deciso prima del training. La rete live entra solo se, **nel pianificatore C++**:
 
 1. sulle canzoni intere (`run_song_benchmark.py`, Live e Standard) è migliore della 0.7.0 per ogni tipo di cantante, e del pilota in media;
-2. sulle 91 melodie vere non è peggiore della 0.7.0 per nessun cantante (tolleranza 0.5 punti) e migliore in media;
-3. in modalità normale, calibrata, nessun cantante sta peggio della nota più vicina e chi è intonato non perde nulla;
-4. a interruttore spento l'uscita è identica bit per bit alla 0.7.0;
-5. meno dello 0.5 % di un core.
+2. sulle melodie vere tenute da parte (7.1) è migliore della 0.7.0 per ogni tipo di cantante, anche contando solo la prima volta;
+3. sulle 91 melodie registrate non è peggiore della 0.7.0 per nessun cantante (tolleranza 0.5 punti) e migliore in media;
+4. in modalità normale, calibrata, nessun cantante sta peggio della nota più vicina e chi è intonato non perde nulla;
+5. a interruttore spento l'uscita è identica bit per bit alla 0.7.0;
+6. meno dello 0.5 % di un core.
 
-La rete studio: gli stessi punti 1 e 2 contro la rete live. Se un punto manca, quella parte resta fuori e lo si scrive.
+La rete studio: il punto 2 contro la rete live. Se un punto manca, quella parte resta fuori e lo si scrive.
 
 ## 9. Limiti
 
-- Cantanti **simulati**, melodie generate: il canto vero di persone stonate con la melodia nota è stato cercato e, libero, quasi non esiste.
+- Cantanti **simulati**: il canto vero di persone stonate con la melodia nota è stato cercato e, libero, quasi non esiste.
 - «Sbaglia in modo diverso ogni volta» è vero in media; chi sbaglia sempre uguale non verrà corretto dalla memoria (e nemmeno peggiorato).
 - La prima volta che una frase viene cantata non c'è nulla da ricordare: lì contano solo cantante e tonalità.
 - Oltre un semitono e mezzo di errore casuale nessun metodo indovina: serve la guida, che resta la strada migliore quando c'è.
@@ -271,4 +312,4 @@ La rete studio: gli stessi punti 1 e 2 contro la rete live. Se un punto manca, q
 - Angelopoulos, Bates, Fisch, Lei, Schuster 2022, *Conformal Risk Control* ([arXiv 2208.02814](https://arxiv.org/abs/2208.02814))
 - Radev et al. 2023, inferenza bayesiana ammortizzata: minimizzare la log-verosimiglianza negativa equivale a minimizzare la divergenza KL dalla posteriore ([PMLR 216](https://proceedings.mlr.press/v216/radev23a/radev23a-supp.pdf))
 - Smith, Waterman 1981, allineamento locale di sequenze
-- Dati: PDMX ([Zenodo 15571083](https://zenodo.org/records/15571083)), Belyk et al. ([Zenodo 5001716](https://zenodo.org/records/5001716))
+- Dati: PDMX (Long, Novack, Berg-Kirkpatrick, McAuley 2025, [arXiv 2409.10831](https://arxiv.org/abs/2409.10831), [Zenodo 15571083](https://zenodo.org/records/15571083)), Belyk et al. ([Zenodo 5001716](https://zenodo.org/records/5001716))

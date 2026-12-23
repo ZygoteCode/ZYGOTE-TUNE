@@ -237,8 +237,8 @@ segmentazione perfetta supera il 40 % di note intese. Per chi non ha alcun senso
 correttore: da qui la **guida**, con cui la quota sale al 96–97 % per chiunque.
 
 > **Corretto dopo la 0.7.0.** Vale per una nota presa da sola. Una canzone ripete le sue frasi, e chi è impreciso le sbaglia ogni volta in
-> modo diverso: le altre volte sono informazione che questo studio non aveva contato. Con un errore mediano di 40–70 cent il tetto passa
-> da 0.84 (cantante noto alla perfezione) a 0.92; la 0.7.0 è a 0.77. Misure e metodo in [NEURAL_DESIGN.md](NEURAL_DESIGN.md), sezione 2.
+> modo diverso: le altre volte sono informazione che questo studio non aveva contato. Su melodie vere, con un errore mediano di 40–70 cent, la 0.7.0 è
+> a 0.77; conoscere alla perfezione il cantante porta a 0.88, le frasi già cantate a 0.90. Misure e metodo in [NEURAL_DESIGN.md](NEURAL_DESIGN.md), sezione 2.
 
 ### Simulatore
 

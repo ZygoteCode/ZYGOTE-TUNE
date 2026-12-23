@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import bayes, hearing, keys, melody, motif, singer, songs as batches, tunes
+from . import bayes, corpus, hearing, keys, melody, motif, singer, songs as batches, tunes
 from .decoder import nearest
 from .intent import IntentNet
 
@@ -116,8 +116,21 @@ PEOPLE = {   # offset, squeeze, error of a note, share of the error that comes b
 def tune_songs(copies=4, seed=5, rough=0.0):
     """The 18 traditional tunes with all their verses, sung by six kinds of people, each `copies` times. rough: the
     performance is cut into stretches as the plug-in does it (hearing.py), pieces and passing stretches included."""
-    note, dur, gap, place, mask, valid = (v.repeat_interleave(copies, 0) for v in tunes.songs())
-    gen, sets, B = torch.Generator().manual_seed(seed), [], len(note)
+    return people_sing(*(v.repeat_interleave(copies, 0) for v in tunes.songs()), torch.Generator().manual_seed(seed), rough)
+
+
+def corpus_songs(size=160, length=128, seed=6, rough=1.0, once=False):
+    """Real tunes kept aside (corpus.py), from their first note, sung by the same six kinds of people. A short song goes on
+    with another verse; once: only the first time through counts, when a phrase can come back only if the tune repeats it."""
+    gen, bank = torch.Generator().manual_seed(seed), corpus.Bank(exam=True)
+    note, dur, gap, mask, place = bank.draw(size, length, gen, beginning=1.0)
+    first = torch.cat([torch.zeros(size, 1, dtype=torch.bool), place[:, 1:] == 0], 1).cumsum(1) == 0
+    return people_sing(note, dur, gap, place, mask, first if once else torch.ones_like(first), gen, rough)
+
+
+def people_sing(note, dur, gap, place, mask, valid, gen, rough):
+    """The same songs for each of PEOPLE."""
+    sets, B = [], len(note)
     one = lambda v: torch.full((B, 1), float(v))
     for name, (offset, squeeze, error, habit) in PEOPLE.items():
         sign = torch.where(torch.rand(B, 1, generator=gen) < 0.7, 1.0, -1.0)
@@ -126,7 +139,8 @@ def tune_songs(copies=4, seed=5, rough=0.0):
         y = singer.sing(note, dur, who, gen, place)
         if rough:
             meant, y, d, g, there = hearing.hear(torch.where(valid, note, -1), y, dur, gap, who, gen, rough)
-            sets.append((name, (y, d, g, meant, mask, batches.minor_of(mask), there & (meant >= 0))))
+            allowed = mask.gather(1, meant.clamp(min=0) % 12)                    # an accidental is no note of the key set in the plug-in
+            sets.append((name, (y, d, g, meant, mask, batches.minor_of(mask), there & (meant >= 0) & allowed)))
         else:
             sets.append((name, (y, dur, gap, note, mask, batches.minor_of(mask), valid)))
     return sets
@@ -147,7 +161,9 @@ def main():
     kinds = {"real": ("91 real melodies sung badly", lambda: [(s, songs(s)) for s in SINGERS]),
              "simulated": ("songs of 120 notes, from the 40th on, by median error", long_songs),
              "tunes": ("18 traditional tunes with their verses", tune_songs),
-             "rough": ("18 traditional tunes, cut into stretches as the plug-in does it", lambda: tune_songs(rough=1.0))}
+             "rough": ("18 traditional tunes, cut into stretches as the plug-in does it", lambda: tune_songs(rough=1.0)),
+             "corpus": ("160 real tunes kept aside, 128 notes, as the plug-in cuts them", corpus_songs),
+             "once": ("the same, only the first time through the tune", lambda: corpus_songs(once=True))}
     for name in a.sets.split(","):
         what, sets = kinds[name.split("-")[0]][0], kinds[name.split("-")[0]][1]()
         hidden = name.endswith("hidden")

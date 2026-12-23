@@ -29,6 +29,12 @@
               organisations (by singer, technique and vowel); it exceeds the ~5 GB budget and is NOT
               downloaded. J. Wilkins, P. Seetharaman, A. Wahl, B. Pardo, "VocalSet: A Singing Voice
               Dataset", ISMIR 2018. 20 professional singers, 17 techniques, 10.1 h, no F0 annotations.
+    PDMX      https://zenodo.org/records/15571083 : mid.tar.gz and PDMX.csv                   439,794,946 bytes        CC BY 4.0
+              Version 9 (2025-06-01, DOI 10.5281/zenodo.15571083); the other files of the record (PDF, MusicXML,
+              JSON) are NOT downloaded. P. Long, Z. Novack, T. Berg-Kirkpatrick, J. McAuley, "PDMX: A Large-Scale
+              Public Domain MusicXML Dataset for Symbolic Music Processing", ICASSP 2025 (arXiv 2409.10831). Scores that
+              their authors put in the public domain; the bank of melodies for the networks (ML/zt_ml/corpus.py) takes only
+              those without a licence conflict. Never extracted: the archive is read in place.
 
     Licences were checked on the official pages on 2026-12-20 (Zenodo record metadata: cc-by-4.0;
     SPSC page: "made available under the Open Database License" with individual contents under the
@@ -38,7 +44,8 @@
     them only with Python in isolated mode (python -I), from scripts kept outside these folders.
 
 .PARAMETER Only
-    Subset of datasets to fetch: vocadito, ptdb-tug, vocalset (default: all three).
+    Datasets to fetch: vocadito, ptdb-tug, vocalset (default: these three, the recordings of the benchmarks) and pdmx (melodies for
+    the networks, only when asked for).
 
 .PARAMETER SkipExtract
     Download and verify only.
@@ -80,6 +87,15 @@ $catalogue = @(
         Files = @(
             @{ Url = 'https://zenodo.org/records/1442513/files/VocalSet11.zip?download=1'; Name = 'VocalSet11.zip'; Size = 2077243579
                Md5 = '0c09396242f946e7111ad7d8fc649b81'; Extract = $true }
+        )
+    },
+    @{
+        Key = 'pdmx'; Folder = 'PDMX'; Licence = 'CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/); the scores themselves: public domain or CC0'
+        Files = @(
+            @{ Url = 'https://zenodo.org/records/15571083/files/PDMX.csv?download=1'; Name = 'PDMX.csv'; Size = 225399738
+               Md5 = '30392ccf38bb63ce70e7afae70f9c88c'; Extract = $false },
+            @{ Url = 'https://zenodo.org/records/15571083/files/mid.tar.gz?download=1'; Name = 'mid.tar.gz'; Size = 214395208
+               Md5 = 'd920a21b2fcd99a56d9c381b39debbb2'; Extract = $false }
         )
     }
 )

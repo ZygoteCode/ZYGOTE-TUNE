@@ -9,7 +9,6 @@ from __future__ import annotations
 import re
 
 import numpy as np
-import torch
 
 NAMES = {"c": 0, "d": 2, "e": 4, "f": 5, "g": 7, "a": 9, "b": 11}
 TUNES = {   # name: (minor, seconds per beat, verses, notes)
@@ -48,6 +47,7 @@ def parse(text):
 
 def songs(length=200):
     """note, dur, gap, place, mask, valid: padded batch, every tune sung as many times as its verses. Pitches from the tonic."""
+    import torch                                                                 # the corpus reader needs the notation only
     rows = []
     for minor, beat, verses, text in TUNES.values():
         one = parse(text)

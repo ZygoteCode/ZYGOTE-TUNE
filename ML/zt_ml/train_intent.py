@@ -1,4 +1,4 @@
-"""Trains an intent network within a time budget. Everything is made on the training device, nothing is read from disk.
+"""Trains an intent network within a time budget. Everything is made on the training device; the bank of real melodies (5 MB) is read once.
 
     python -m zt_ml.train_intent --name intent-live --minutes 25                 the real run, on the graphics card
     python -m zt_ml.train_intent --name intent-studio --studio --minutes 20
@@ -26,7 +26,7 @@ from pathlib import Path
 
 import torch
 
-from . import songs
+from . import corpus, songs
 from .intent import IntentNet, loss_of
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
@@ -59,8 +59,8 @@ class Songs:
     """An endless stream of batches of about `notes` stretches. Songs are made `ahead` batches at a time: the exact experts
     walk along the song one stretch after the other, which costs the same for 200 songs or for 2000."""
 
-    def __init__(self, notes, gen, device, studio, ahead):
-        self.notes, self.gen, self.device, self.studio, self.ahead = notes, gen, device, studio, ahead
+    def __init__(self, notes, gen, device, studio, ahead, bank, real):
+        self.notes, self.gen, self.device, self.studio, self.ahead, self.bank, self.real = notes, gen, device, studio, ahead, bank, real
         self.store, self.turn = [], 0
 
     def next(self):
@@ -72,7 +72,7 @@ class Songs:
             self.turn += 1
             length = LENGTHS[k][0]
             size = max(1, self.notes // length)
-            note, x = songs.make(size * self.ahead, length, self.gen, self.device, unknown=0.0, tries=0 if self.studio else 3, studio=self.studio)
+            note, x = songs.make(size * self.ahead, length, self.gen, self.device, unknown=0.0, tries=0 if self.studio else 3, studio=self.studio, bank=self.bank, real=self.real)
             self.store = [(note[i:i + size], {n: v[i:i + size] for n, v in x.items()}) for i in range(0, size * self.ahead, size)]
         return self.store.pop()
 
@@ -122,6 +122,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--wait", action="store_true", help="start when the graphics card is free")
     ap.add_argument("--fresh", action="store_true", help="forget an interrupted run with this name")
+    ap.add_argument("--real", type=float, default=0.65, help="share of real melodies (ML/data/melodies.npz, made by build_corpus.py)")
     ap.add_argument("--pool", default="", help="processor: files with songs made before")
     ap.add_argument("--make-pool", type=int, default=0, help="write the file --pool with this many songs of --length, and stop")
     ap.add_argument("--length", type=int, default=112)
@@ -153,10 +154,12 @@ def main():
             step, seen, spent = z["step"], z["seen"], z["spent"]
             gen.manual_seed(a.seed + 1 + step)                                   # other songs than those already heard
             print(f"goes on from step {step}, {spent / 60:.1f} minutes", flush=True)
-    source = Pool(a.pool.split(","), a.notes, gen) if a.pool else Songs(a.notes, gen, a.device, a.studio, a.ahead)
+    bank = corpus.Bank(a.device) if a.real > 0 and not a.pool else None           # stops here if the bank is not there
+    source = Pool(a.pool.split(","), a.notes, gen) if a.pool else Songs(a.notes, gen, a.device, a.studio, a.ahead, bank, a.real)
     aside = torch.Generator(a.device).manual_seed(777)
     sizes = ((20, 512), (64, 128), (192, 48)) if cuda else ((20, 64), (64, 24))
-    exam = [songs.make(n, length, aside, a.device, unknown=0.0, studio=a.studio) for length, n in sizes]
+    held = corpus.Bank(a.device, exam=True) if corpus.BANK.exists() else None     # real tunes no network has seen
+    exam = [songs.make(n, length, aside, a.device, unknown=0.0, studio=a.studio, bank=held, real=1.0) for length, n in sizes]
     start = examine(mean, exam)
     text = open(run / "log.txt", "a", encoding="utf-8")
 

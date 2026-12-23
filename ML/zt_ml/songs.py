@@ -46,10 +46,13 @@ def inputs_of(y, dur, gap, mask, known, heard=None, evidence=None, studio=False,
 
 
 @torch.no_grad()
-def make(size, length, gen, device, unknown=0.2, tries=0, studio=False, rough=1.0):
+def make(size, length, gen, device, unknown=0.2, tries=0, studio=False, rough=1.0, bank=None, real=0.65):
     """note, inputs. unknown: share of the songs whose key is not set. tries: ways the same stretch may be heard while it
-    goes on (0: only the whole one). rough: how untidily the performance is cut into stretches (hearing.py)."""
-    note, dur, gap, mask, place = melody.generate(size, length, gen, device, places=True)
+    goes on (0: only the whole one). rough: how untidily the performance is cut into stretches (hearing.py). bank, real:
+    real melodies (corpus.Bank) and their share; the others are generated: more keys, exercises, songs nobody wrote."""
+    taken = round(real * size) if bank is not None else 0
+    parts = ([bank.draw(taken, length, gen)] if taken else []) + ([melody.generate(size - taken, length, gen, device, places=True)] if taken < size else [])
+    note, dur, gap, mask, place = (torch.cat(p) for p in zip(*parts))
     who = singer.draw(size, gen, device)
     y = singer.sing(note, dur, who, gen, place)
     if rough:

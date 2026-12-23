@@ -90,6 +90,14 @@ included in JUCE.
 | NumPy, SciPy (analysis harness) | BSD-3-Clause |
 | Matplotlib (analysis plots) | Matplotlib licence (PSF-based) |
 
+## Data used for research (not distributed with the plug-in or in this repository)
+
+| Data | Licence | Use |
+|---|---|---|
+| PDMX version 9: P. Long, Z. Novack, T. Berg-Kirkpatrick, J. McAuley, "PDMX: A Large-Scale Public Domain MusicXML Dataset for Symbolic Music Processing", 2025, https://doi.org/10.5281/zenodo.15571083 | CC BY 4.0; the scores used are public domain or CC0 | melodies for the note-intent networks (`ML/zt_ml/corpus.py`: sung lines extracted, transposed to one tonic, regrouped) |
+| vocadito, VocalSet | CC BY 4.0 | measurements |
+| PTDB-TUG | ODbL 1.0, DbCL 1.0 | measurements |
+
 ## Trademarks
 
 Auto-Tune and AutoTune are trademarks of Antares Audio Technologies; MetaTune is a trademark of Slate Digital; Waves Tune is

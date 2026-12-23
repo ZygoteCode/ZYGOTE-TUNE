@@ -17,9 +17,9 @@ SCALES = [([0, 2, 4, 5, 7, 9, 11], 0.46), ([0, 2, 3, 5, 7, 8, 10], 0.24), ([0, 2
           ([0, 3, 5, 7, 10], 0.04), ([0, 3, 5, 6, 7, 10], 0.02)]
 PULL = [1.55, 0.5, 0.95, 1.1, 1.15, 0.95, 0.5, 1.75, 0.8, 0.85, 0.7, 0.5]   # degrees of the scale: tonic, third and fifth draw the melody
 PHRASE = 12       # most notes in a phrase
-TEMPLATES = 5     # different phrases in a song
+TEMPLATES = 9     # different phrases in a song
 STEPS = torch.tensor([-7, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 7])
-STEP_WEIGHT = torch.tensor([0.004, 0.008, 0.018, 0.035, 0.095, 0.245, 0.20, 0.215, 0.10, 0.045, 0.022, 0.009, 0.004])
+STEP_WEIGHT = torch.tensor([0.003, 0.006, 0.014, 0.022, 0.065, 0.330, 0.20, 0.275, 0.070, 0.032, 0.022, 0.006, 0.004])
 BEATS = torch.tensor([0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0])
 BEAT_WEIGHT = torch.tensor([0.10, 0.38, 0.06, 0.28, 0.08, 0.08, 0.02])
 
@@ -85,15 +85,15 @@ def generate(batch: int, length: int, gen: torch.Generator, device="cpu", places
 
     # The song: phrases that come back, sometimes moved by a step or with another ending.
     P = length // 4 + 2
-    fresh = r(B, P) < 0.45
+    fresh = r(B, P) < 0.35 + 0.65 * r(B, 1)                                      # some songs hardly repeat, some do nothing else
     which = torch.randint(0, M, (B, P), generator=gen, device=device)
     which = torch.where(fresh, which, torch.arange(P, device=device).expand(B, P) // 2 % 2)
     which[:, 0] = 0
     moved = torch.where(r(B, P) < 0.18, torch.randint(-2, 3, (B, P), generator=gen, device=device), torch.zeros_like(which))
     ends = torch.cumsum(lens.gather(1, which), 1)                                # B, P
     j = torch.arange(length, device=device).expand(B, length)
-    verse = torch.randint(20, 72, (B, 1), generator=gen, device=device)          # half of the songs start again after a verse
-    j = torch.where(r(B, 1) < 0.5, j % verse, j)
+    verse = torch.randint(24, 100, (B, 1), generator=gen, device=device)         # some songs start again after a verse
+    j = torch.where(r(B, 1) < 0.35, j % verse, j)
     p = torch.searchsorted(ends.contiguous(), j.contiguous(), right=True).clamp(max=P - 1)
     inner = j - torch.where(p > 0, ends.gather(1, (p - 1).clamp(min=0)), torch.zeros_like(p))
     t = which.gather(1, p)

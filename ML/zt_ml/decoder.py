@@ -33,7 +33,7 @@ class MelodyDecoder:
         y = torch.where(self.weight[:, None] > 0, self.pivot[:, None] + (cents - self.pivot)[:, None] * STRETCH, cents[:, None])
         z = (y[:, :, None, None, None] - OFFSET[None, None, None, :, None] - 100.0 * note[:, None, None, None]) / (ERROR[None, None, :, None, None] * STRETCH[None, :, None, None, None])
         d = 40.0 / (ERROR[None, None, :, None, None] * STRETCH[None, :, None, None, None]) * (1 + z * z / 3) ** -2
-        near = (note * 100.0 - cents[:, None]).abs() <= 1000
+        near = ((note * 100.0 - cents[:, None]).abs() <= 1000) & (note >= 0) & (note < 128)   # as in C++: no notes below 0
         return note.clamp(0, 127), d * near[:, None, None, None]
 
     def decode(self, cents):
