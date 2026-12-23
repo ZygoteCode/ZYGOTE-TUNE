@@ -78,11 +78,9 @@ void addKeys (const IntentModel& net, int state, const Place& p, const IntentMod
 void findKey (const IntentModel& net, int state, const std::array<float, M::kKeys>& evidence, const std::array<float, M::kKeys>& found, Place& p) noexcept;
 
 /** P: what is expected here. last, next: what the last real note was, and the next (null when nobody knows); copy: what was believed
-    where the song went the same way; ahead: what the filter expects (inside). base: the note intervals are counted from; intervals:
+    where the song went the same way; ahead: what the filter expects. base: the note intervals are counted from; intervals:
     whether they count. */
 void expectNotes (Place& p, const Scale& s, const Rows& last, const Rows* next, const Rows& copy, const Rows& ahead, int base, bool intervals) noexcept;
-/** What the filter expects, inside the key, adding up to one. */
-void inside (const Scale& s, Rows& p) noexcept;
 
 /** E: log q for the notes around the pitch; returns the log of what they add up to. */
 float weigh (const IntentModel& net, const Place& p, float pitch, float seconds, float steady, bool over, const IntentModel::Window& exact, IntentModel::Window& logp) noexcept;

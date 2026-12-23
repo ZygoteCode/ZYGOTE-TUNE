@@ -211,9 +211,7 @@ int filterFile (const std::string& inPath, const std::string& outPath)
             filter.look (x[at], x[at + 1], true, whole, belief);
             for (const auto* v : { &look, &whole, &belief })
                 rows.insert (rows.end(), v->begin(), v->end());
-            SongFilter::Rows expected {};
-            filter.expect (expected);
-            rows.insert (rows.end(), expected.begin(), expected.end());
+            rows.insert (rows.end(), filter.expected().begin(), filter.expected().end());
             const auto a = Clock::now();
             filter.learn (x[at], x[at + 1], x[at + 2]);
             cost += std::chrono::duration<double, std::micro> (Clock::now() - a).count();

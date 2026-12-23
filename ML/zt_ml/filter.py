@@ -13,6 +13,9 @@ intervals bring more notes near any pitch, and without it such a singer explains
 such factor; real stretches carry pieces of the way from note to note, which shorten what is heard, and its root does best. Both halves
 and the root were chosen on 145 melodies of the training side: +1.9 points (1.1 to 2.9) with a key set, +0.7 with none.
 
+Songs repeat themselves. Wherever the last six notes that rested went the same way before, in pitch and rhythm, what came there is expected
+again (remembered(), in closed form): +0.5 points (0.3 to 0.8) on 100 melodies of the training side with a key set, +0.3 with none.
+
 What is believed of a singer before a note is sung depends on what the user said with Rescue Amount (bold): a mixture of two crowds, anybody
 and those who need Rescue (CROWDS; the simulator draws its singers from the same two, singer.draw).
 
@@ -55,6 +58,8 @@ CROWDS = (dict(stretch=(0.04, 0.05, 0.06, 0.07, 0.08, 0.12, 0.58), error=(0.50, 
                offset=((0.35, 0.0, 0.25), (0.40, 0.0, 0.55), (0.25, 0.0, 0.95))))
 STATES, MEMORY = 32, 0.993
 SPREAD, POWER = 3.5, 0.3     # semitones the first note may be from the middle of the song; how fast errors shrink with the length of a note
+CONTEXT, TOLERANT, NOVEL, TRUST = 6, 0.2, 0.2, 0.9        # notes compared; what a note that differs still counts; how much of a match new music is worth; at most
+RHYTHM = 0.35                                             # how much the lengths of two notes that agree may differ (one sigma of the logarithm)
 REST, FULL, STRANGE, FLOOR = 0.01, 0.15, 0.06, 0.06   # seconds of rest that say nothing, and everything; share of stretches that are anything; semitones
 AT_ONCE = {"cuda": 8192, "cpu": 256}                  # stretches computed together: what fits in memory, or in the cache
 HALF = {"cuda"}                                       # where the large tables are in half precision (training); the exams want what the plug-in computes
@@ -306,13 +311,45 @@ def _some(y, dur, steady, there, mask, minor, bold, heard, seconds, free, causal
     return like[:, :, 0], belief, like[:, :, 1:] if causal else like, after, key, kinds, facts, calm
 
 
+def remembered(notes, long, rested, causal):
+    """What came where the song went the same way: P(note) (B, J, ROWS), and how far to believe it (B, J). notes: what is believed of every
+    stretch (B, J, ROWS); long: the logarithm of its length. Only stretches that rested are notes. Live: the six before a place against the six
+    before every note already sung. Studio: three before and three after, against all the others."""
+    B, J, _ = notes.shape
+    device, order = notes.device, torch.arange(J, device=notes.device)
+    before = torch.cumsum(rested, 1) - rested.long()                             # B, J: how many notes there were before every place
+    seat = torch.where(rested, before, J)
+    write = lambda v: v.new_zeros(B, J + 1, *v.shape[2:]).scatter_(1, seat.reshape(B, J, *[1] * (v.dim() - 2)).expand_as(v), v)[:, :J]
+    notes, long = write(notes), write(long)                                      # one after the other, without the scraps
+    there = order < rested.sum(1, keepdim=True)
+    alike = torch.bmm(notes, notes.transpose(1, 2)) * torch.exp(-0.5 * ((long[:, :, None] - long[:, None]) / RHYTHM) ** 2) * there[:, None]
+    alike = TOLERANT + (1 - TOLERANT) * alike                                    # B, J, J
+    nobody = torch.nn.functional.pad(alike, (CONTEXT, CONTEXT, CONTEXT, CONTEXT), value=TOLERANT)                                            # so are places outside the song
+    # Place r comes after note r - 1; note i is taken for what comes there if what is before it is alike.
+    look = lambda r, i: nobody[:, CONTEXT + r:CONTEXT + r + J + 1, CONTEXT + i:CONTEXT + i + J]
+    match = 1.0
+    for c in range(1, CONTEXT + 1 if causal else CONTEXT // 2 + 1):
+        match = match * look(-c, -c)                                             # B, J + 1, J
+    if causal:
+        match = torch.where(order < torch.arange(J + 1, device=device)[:, None], match, 0.0) * there[:, None]
+        match = match.gather(1, before[..., None].expand(-1, -1, J))             # B, J, J
+    else:
+        after = 1.0
+        for c in range(1, CONTEXT // 2 + 1):
+            after = after * look(c - 1, c)                                       # place r comes before note r
+        match = match.gather(1, before[..., None].expand(-1, -1, J)) * after.gather(1, (before + rested)[..., None].expand(-1, -1, J)) * there[:, None]
+        match = torch.where(rested[..., None] & (order == before[..., None]), 0.0, match)
+    found = match.sum(2)
+    return torch.bmm(match, notes) / found.clamp(min=1e-9)[..., None], TRUST * found / (found + NOVEL)
+
+
 @torch.no_grad()
 def listen(y, dur, steady, count, mask, minor, bold, heard, seconds, causal=True, split=None):
     """bold (B): Rescue Amount, 0 in the normal mode. split: the first so many songs are the ones without a key, when the caller knows (it
     saves waiting for the card).
     Returns, for the WINDOW notes around every pitch, log p(pitch | note) of the stretches (B, J, WINDOW); log P(note | everything up to and
     including the stretch), not normalised (B, J, WINDOW); log p(pitch | note) of the questions (B, J, M, WINDOW); and what is
-    known before every stretch: P(note), not normalised, on all rows (B, J, ROWS), P(key) (B, J, KEYS), P(kind) (B, J, SORTS), six numbers
+    known before every stretch: P(note) on all rows (B, J, ROWS), P(key) (B, J, KEYS), P(kind) (B, J, SORTS), six numbers
     on the singer (B, J, 6), and how sure it is that they sing in tune (B, J)."""
     B, J = y.shape
     there = (torch.arange(J, device=y.device) < count[:, None]).to(y.dtype)
@@ -328,4 +365,15 @@ def listen(y, dur, steady, count, mask, minor, bold, heard, seconds, causal=True
         if len(some):
             parts.append(_some(y[some], dur[some], steady[some], there[some], mask[some], minor[some], bold[some], heard[some], seconds[some], alone, causal))
     back = torch.argsort(order)
-    return tuple(torch.cat(p)[back] for p in zip(*parts))
+    whole, belief, asked, after, *about = (torch.cat(p)[back] for p in zip(*parts))
+    inside = lambda n: mask[:, None].expand(B, J, 12).gather(2, n % 12)
+    rows = torch.arange(ROWS, device=y.device)
+    fair = lambda p: p / p.sum(2, keepdim=True).clamp(min=1e-9)
+    after = fair(after * mask[:, None, rows % 12])
+    n = torch.round(y).long()[..., None] + torch.arange(-REACH, REACH + 1, device=y.device)
+    seen = inside(n) & (n >= 0) & (n < ROWS)
+    notes = y.new_zeros(B, J, ROWS).scatter_add_(2, n.clamp(0, ROWS - 1), torch.softmax(torch.where(seen, belief, -1e4), 2) * seen)
+    again, trust = remembered(notes, torch.log(dur.clamp(0.03, 4.0)), (steady > 0.06) & (there > 0), causal)
+    after = (1 - trust[..., None]) * after + trust[..., None] * fair(again * mask[:, None, rows % 12])
+    belief = whole + torch.log(torch.where(seen, after.gather(2, n.clamp(0, ROWS - 1)), 0.0) + 1e-9)
+    return whole, belief, asked, after, *about

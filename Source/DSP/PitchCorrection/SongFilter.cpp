@@ -24,6 +24,9 @@ namespace
     constexpr double kMemory = 0.993, kTurn = 6.283185307179586, kSure = 0.25, kKnown = 0.3;
     constexpr float kLinked = 0.5f; // how much a note follows from the last one that rested; the rest is how usual it is
     constexpr float kRested = 0.06f, kBeyond = 2.0e-5f;
+    // The memory of phrases: what a note that differs still counts; how much of a match new music is worth; how far a memory is trusted at most;
+    // how much the lengths of two notes that agree may differ (one sigma of the logarithm).
+    constexpr float kTolerant = 0.2f, kNovel = 0.2f, kTrust = 0.9f, kRhythm = 0.35f;
     constexpr float kRest = 0.01f, kFull = 0.15f, kStrange = 0.06f, kFloor = 0.06f, kPeak = 0.3796f;
 
     float longer (float seconds) noexcept { return std::pow (std::clamp (seconds, 0.06f, 4.0f) / 0.45f, -0.3f); }
@@ -76,6 +79,8 @@ void SongFilter::prepare()
     one = pair;
     table.assign ((std::size_t) (kAhead * kSome), 0.0f);
     last = { false, 0, near, fit };
+    past.assign (kPast, {});
+    compare.assign ((std::size_t) (kContext * kPast), 0.0f);
     forget();
     setKey (allowed, minorKey);
 }
@@ -86,6 +91,7 @@ void SongFilter::forget() noexcept
     started = last.known = false;
     pivot = 0.0f;
     circle = known = side = turned = 0.0;
+    sungNotes = 0;
     turn.fill (0);
 }
 
@@ -100,6 +106,8 @@ void SongFilter::move (int semitones) noexcept
 {
     pivot += (float) semitones;
     last.middle += semitones;
+    for (auto& n : past)
+        n.lowest += semitones;
 }
 
 void SongFilter::setKey (std::uint16_t mask, bool minor) noexcept
@@ -284,6 +292,18 @@ void SongFilter::learn (float pitch, float seconds, float steady) noexcept
     }
     if (started && steady > kRest)
     {
+        if (rested)
+        {
+            // What it is believed to be, before it teaches anything; and how alike it is to every note before it.
+            Window likelihood {}, belief {};
+            judge (drawn, sungNotes > 0 ? pivot : pitch, pitch, longer (std::max (seconds, 0.03f)), kFloor, likelihood, belief);
+            const Sung now = sung ({ pitch, seconds, steady }, belief);
+            float* to = compare.data() + (std::size_t) (sungNotes % kContext) * kPast;
+            for (long long i = std::max<long long> (0, sungNotes - kPast + 1); i < sungNotes; ++i)
+                to[(std::size_t) (i % kPast)] = alike (now, past[(std::size_t) (i % kPast)]);
+            past[(std::size_t) (sungNotes % kPast)] = now;
+            ++sungNotes;
+        }
         explain ({ pitch, seconds, steady }, true, 1.0);
         if (rested)
             keep (pitch);
@@ -476,6 +496,78 @@ void SongFilter::draw() noexcept
     }
     describe();
     choose (drawn, true);
+    expectNext();
+    recall();
+}
+
+void SongFilter::expectNext() noexcept
+{
+    float total = 0.0f;
+    for (int n = 0; n < kRows; ++n)
+    {
+        const int at = n - drawn.lowest, chroma = n % 12;
+        auto& p = coming[(std::size_t) n];
+        p = free || ((allowed >> chroma) & 1) != 0 ? drawn.usualAll[(std::size_t) chroma] + (drawn.linked && at >= 0 && at < kAhead ? drawn.aheadAll[(std::size_t) at] : 0.0f) : 0.0f;
+        total += p;
+    }
+    for (auto& p : coming)
+        p /= std::max (total, 1.0e-9f);
+}
+
+SongFilter::Sung SongFilter::sung (const Heard& h, const Window& belief) const noexcept
+{
+    Sung s;
+    s.lowest = (int) std::nearbyint (h.pitch) - kReach;
+    s.length = std::log (std::clamp (h.seconds, 0.03f, 4.0f));
+    float top = -1.0e30f, total = 0.0f;
+    const auto inside = [this, &s] (int k) { return s.lowest + k >= 0 && s.lowest + k < kRows && (free || ((allowed >> pitchClass (s.lowest + k)) & 1) != 0); };
+    for (int k = 0; k < kWindow; ++k)
+        if (inside (k))
+            top = std::max (top, belief[(std::size_t) k]);
+    for (int k = 0; k < kWindow; ++k)
+        total += s.q[(std::size_t) k] = inside (k) ? std::exp (belief[(std::size_t) k] - top) : 0.0f;
+    for (auto& q : s.q)
+        q /= std::max (total, 1.0e-30f);
+    return s;
+}
+
+float SongFilter::alike (const Sung& a, const Sung& b) noexcept
+{
+    float same = 0.0f;
+    const int shift = a.lowest - b.lowest;
+    for (int k = std::max (0, -shift); k < std::min (kWindow, kWindow - shift); ++k)
+        same += a.q[(std::size_t) k] * b.q[(std::size_t) (k + shift)];
+    const float apart = (a.length - b.length) / kRhythm;
+    return kTolerant + (1.0f - kTolerant) * same * std::exp (-0.5f * apart * apart);
+}
+
+void SongFilter::remember (Rows& again, float found) noexcept
+{
+    float total = 0.0f;
+    for (int n = 0; n < kRows; ++n)
+        total += again[(std::size_t) n] *= free || ((allowed >> (n % 12)) & 1) != 0 ? 1.0f : 0.0f;
+    const float trust = kTrust * found / (found + kNovel);
+    for (std::size_t n = 0; n < coming.size(); ++n)
+        coming[n] = (1.0f - trust) * coming[n] + trust * again[n] / std::max (total, 1.0e-9f);
+}
+
+void SongFilter::recall() noexcept
+{
+    Rows again {};
+    float found = 0.0f;
+    const long long oldest = std::max<long long> (0, sungNotes - kPast);
+    for (long long i = oldest; i < sungNotes; ++i)
+    {
+        float match = 1.0f;
+        for (int c = 1; c <= kContext; ++c)
+            match *= i - c >= oldest ? compare[(std::size_t) ((sungNotes - c) % kContext) * kPast + (std::size_t) ((i - c) % kPast)] : kTolerant;
+        const auto& note = past[(std::size_t) (i % kPast)];
+        found += match;
+        for (int k = 0; k < kWindow; ++k)
+            if (const int n = note.lowest + k; n >= 0 && n < kRows)
+                again[(std::size_t) n] += match * note.q[(std::size_t) k];
+    }
+    remember (again, found);
 }
 
 void SongFilter::judge (const Some& some, float centre, float pitch, float length, float blur, Window& likelihood, Window& belief) const noexcept
@@ -508,6 +600,11 @@ void SongFilter::judge (const Some& some, float centre, float pitch, float lengt
 void SongFilter::look (float pitch, float seconds, bool over, Window& likelihood, Window& belief) const noexcept
 {
     judge (drawn, started ? pivot : pitch, pitch, longer (over ? std::max (seconds, 0.03f) : seconds + 0.12f), over ? kFloor : 0.08f + 0.50f * std::exp (-seconds / 0.11f), likelihood, belief);
+    for (int k = 0; k < kWindow; ++k)
+    {
+        const int n = (int) std::nearbyint (pitch) - kReach + k;
+        belief[(std::size_t) k] = likelihood[(std::size_t) k] + std::log ((n >= 0 && n < kRows ? coming[(std::size_t) n] : 0.0f) + 1.0e-9f);
+    }
 }
 
 void SongFilter::lookFresh (float pitch, float seconds, Window& belief) const noexcept
@@ -516,34 +613,25 @@ void SongFilter::lookFresh (float pitch, float seconds, Window& belief) const no
     judge (fresh, pitch, pitch, longer (seconds + 0.12f), 0.08f + 0.50f * std::exp (-seconds / 0.11f), likelihood, belief);
 }
 
-void SongFilter::expect (Rows& p) const noexcept
-{
-    for (int n = 0; n < kRows; ++n)
-    {
-        const int at = n - drawn.lowest;
-        p[(std::size_t) n] = drawn.usualAll[(std::size_t) (n % 12)] + (drawn.linked && at >= 0 && at < kAhead ? drawn.aheadAll[(std::size_t) at] : 0.0f);
-    }
-}
-
 std::vector<SongFilter::Reading> SongFilter::readTake (const std::vector<Heard>& take)
 {
     forget();
     std::vector<Reading> out (take.size());
     if (take.empty())
         return out;
-    const int count = (int) take.size();
+    const int size = (int) take.size();
     const auto states = (std::size_t) (melodies() * singers());
     int first = 0;
-    while (first < count && take[(std::size_t) first].steady <= kRested)
+    while (first < size && take[(std::size_t) first].steady <= kRested)
         ++first;
-    if (first == count)
+    if (first == size)
         first = 0;
     pivot = take[(std::size_t) first].pitch;
     started = true;
     // What every stretch is told by those before it, and which of them was the last that rested.
     std::vector<float> before (take.size() * states);
     std::vector<int> from (take.size(), -1);
-    for (int j = 0, rested = -1; j < count; ++j)
+    for (int j = 0, rested = -1; j < size; ++j)
     {
         const auto& h = take[(std::size_t) j];
         from[(std::size_t) j] = rested;
@@ -570,18 +658,19 @@ std::vector<SongFilter::Reading> SongFilter::readTake (const std::vector<Heard>&
     // Then the same from the end. What comes after a stretch counts without the link to it, or its own pitch would come back that way. With no key
     // twice: where every stretch finds the offset on its circle, and then, with the side kept from the first on, the reading.
     std::vector<double> after (states), places (take.size()), certain (take.size());
+    std::vector<Sung> notes (take.size());
     for (int pass = free ? 0 : 1; pass < 2; ++pass)
     {
         std::fill (after.begin(), after.end(), 0.0);
-        for (int j = count - 1; j >= 0; --j)
+        for (int j = size - 1; j >= 0; --j)
         {
             const auto& h = take[(std::size_t) j];
             std::fill (sum.begin(), sum.end(), 0.0);
-            if (j + 1 < count && from[(std::size_t) j + 1] == j)
+            if (j + 1 < size && from[(std::size_t) j + 1] == j)
             {
                 relate (j);
                 double fade = kMemory;
-                for (int i = j + 1; i < count && from[(std::size_t) i] == j; ++i, fade *= kMemory)
+                for (int i = j + 1; i < size && from[(std::size_t) i] == j; ++i, fade *= kMemory)
                     if (const auto& next = take[(std::size_t) i]; i >= first && next.steady > kRest)
                     {
                         explain (next, false, fade);
@@ -603,9 +692,11 @@ std::vector<SongFilter::Reading> SongFilter::readTake (const std::vector<Heard>&
                 turned = places[(std::size_t) j];
                 describe();
                 choose (drawn, true);
+                expectNext();
                 auto& r = out[(std::size_t) j];
-                look (h.pitch, h.seconds, true, r.likelihood, r.belief);
-                expect (r.expected);
+                judge (drawn, pivot, h.pitch, longer (std::max (h.seconds, 0.03f)), kFloor, r.likelihood, r.belief);
+                notes[(std::size_t) j] = sung (h, r.belief);
+                r.expected = coming;
                 r.keys = key;
                 r.kinds = kind;
                 r.singer = facts;
@@ -625,6 +716,48 @@ std::vector<SongFilter::Reading> SongFilter::readTake (const std::vector<Heard>&
                 keepSide();
                 places[j] = turned;
             }
+    }
+    // Where the song went the same way: three notes before and three after, against every other place.
+    std::vector<int> rested;
+    for (int j = 0; j < size; ++j)
+        if (take[(std::size_t) j].steady > kRested)
+            rested.push_back (j);
+    const int R = (int) rested.size(), half = kContext / 2, ring = 2 * half + 2;
+    std::vector<float> rows ((std::size_t) (ring * std::max (R, 1)));
+    int filled = 0;
+    for (int j = 0, already = 0; j < size; ++j)
+    {
+        const bool here = take[(std::size_t) j].steady > kRested;
+        const int following = already + (here ? 1 : 0); // the first note after this place
+        for (; filled < std::min (R, following + half); ++filled)
+            for (int i = 0; i < R; ++i)
+                rows[(std::size_t) ((filled % ring) * R + i)] = alike (notes[(std::size_t) rested[(std::size_t) filled]], notes[(std::size_t) rested[(std::size_t) i]]);
+        const auto pairs = [&] (int a, int b) { return a >= 0 && a < R && b >= 0 && b < R ? rows[(std::size_t) ((a % ring) * R + b)] : kTolerant; };
+        Rows again {};
+        float found = 0.0f;
+        for (int i = 0; i < R; ++i)
+        {
+            if (here && i == already)
+                continue;
+            float match = 1.0f;
+            for (int c = 1; c <= half; ++c)
+                match *= pairs (already - c, i - c) * pairs (following + c - 1, i + c);
+            const auto& note = notes[(std::size_t) rested[(std::size_t) i]];
+            found += match;
+            for (int k = 0; k < kWindow; ++k)
+                if (const int n = note.lowest + k; n >= 0 && n < kRows)
+                    again[(std::size_t) n] += match * note.q[(std::size_t) k];
+        }
+        auto& r = out[(std::size_t) j];
+        coming = r.expected;
+        remember (again, found);
+        r.expected = coming;
+        for (int k = 0; k < kWindow; ++k)
+        {
+            const int n = (int) std::nearbyint (take[(std::size_t) j].pitch) - kReach + k;
+            r.belief[(std::size_t) k] = r.likelihood[(std::size_t) k] + std::log ((n >= 0 && n < kRows ? coming[(std::size_t) n] : 0.0f) + 1.0e-9f);
+        }
+        already = following;
     }
     reset();
     return out;

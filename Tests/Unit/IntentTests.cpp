@@ -202,15 +202,14 @@ TEST_CASE ("What comes next follows from the last note that rested", "[intent]")
     SongFilter filter;
     filter.prepare();
     filter.setKey (kMajorScale, false);
-    SongFilter::Rows before {}, after {}, later {};
-    filter.expect (before);
+    const auto before = filter.expected();
     CHECK (std::abs (before[26] - before[38]) < 1.0e-6f); // nothing was sung: any octave
     filter.learn (24.0f, 0.4f, 0.25f);
-    filter.expect (after);
+    const auto after = filter.expected();
     CHECK (after[26] > 2.0f * after[38]);                 // a step from C to D, not to the D above
     CHECK (after[25] < 1.0e-6f);                          // outside the key
     filter.learn (24.9f, 0.05f, 0.005f);                  // a piece of the way is no note
-    filter.expect (later);
+    const auto later = filter.expected();
     CHECK (std::abs (later[26] - after[26]) < 1.0e-3f);
 }
 

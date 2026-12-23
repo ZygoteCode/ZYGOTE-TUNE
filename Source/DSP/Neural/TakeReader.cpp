@@ -57,9 +57,7 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
     std::vector<SongFilter::Heard> heard;
     for (const auto& s : take)
         heard.push_back ({ s.pitch, s.seconds, s.steady });
-    auto exact = filter.readTake (heard);
-    for (auto& e : exact)
-        inside (scale, e.expected);
+    const auto exact = filter.readTake (heard);
     std::vector<int> lowest (J);
     for (std::size_t j = 0; j < J; ++j)
     {

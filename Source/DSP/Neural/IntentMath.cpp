@@ -230,15 +230,6 @@ void findKey (const IntentModel& net, int state, const std::array<float, M::kKey
         p.root[n] = p.key[n] + p.key[12 + n];
 }
 
-void inside (const Scale& s, Rows& p) noexcept
-{
-    float total = 0.0f;
-    for (std::size_t n = 0; n < p.size(); ++n)
-        total += p[n] *= s.mask[n % 12];
-    for (auto& v : p)
-        v /= std::max (total, 1.0e-9f);
-}
-
 void expectNotes (Place& p, const Scale& s, const Rows& last, const Rows* next, const Rows& copy, const Rows& ahead, int base, bool intervals) noexcept
 {
     std::array<float, 12> tune {}, degree {};

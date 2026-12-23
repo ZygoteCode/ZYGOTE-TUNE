@@ -20,6 +20,9 @@ namespace zygote::tune
     name of a note is the right one; beyond, the side from which the singer got there is kept, up to 75 cents, so that the song
     keeps one name for every note.
 
+    Songs repeat themselves: wherever the last six notes that rested went the same way before, in pitch and rhythm, what came
+    there is expected again.
+
     When a note is judged, with a key 32 states drawn at even steps of the cumulative posterior stand for all of them; with
     none every singer is weighed, with the notes expected of them in all keys together. What is believed before a note is sung
     depends on what the user said of the singer (setBoldness).
@@ -47,15 +50,15 @@ public:
     /** A stretch is over: mean pitch, length, and how much of it rested (seconds). */
     void learn (float pitch, float seconds, float steady) noexcept;
 
-    /** likelihood = log p (pitch | note); belief = log p (note, pitch) before any melody, not normalised, -20 or less outside the key.
-        over: the stretch is over; otherwise `seconds` were heard so far and its pitch is still settling. */
+    /** likelihood = log p (pitch | note); belief = log p (note, pitch), not normalised, -20 or less outside the key. over: the
+        stretch is over; otherwise `seconds` were heard so far and its pitch is still settling. */
     void look (float pitch, float seconds, bool over, Window& likelihood, Window& belief) const noexcept;
 
     /** belief as in look(), of a singer nobody has heard yet. */
     void lookFresh (float pitch, float seconds, Window& belief) const noexcept;
 
-    /** P (note) for what comes next, whoever sings and whatever the key; not normalised. */
-    void expect (Rows& p) const noexcept;
+    /** P (note) for what comes next, whoever sings and whatever the key. */
+    [[nodiscard]] const Rows& expected() const noexcept { return coming; }
 
     /** P (key): major on the twelve roots, then minor. All on the user's key when one is set. */
     [[nodiscard]] const std::array<float, kKeys>& keys() const noexcept { return key; }
@@ -106,6 +109,14 @@ private:
         int middle = 0;
         std::vector<float> near, whole;
     };
+    /** A note that was sung: what was believed of it, on the notes from `lowest` on, and the logarithm of its length. */
+    struct Sung
+    {
+        Window q {};
+        int lowest = 0;
+        float length = 0.0f;
+    };
+    static constexpr int kPast = 512, kContext = 6;
     [[nodiscard]] int singers() const noexcept { return free ? kFree : kSet; }
     [[nodiscard]] int melodies() const noexcept { return free ? kMelodies : kMelodyKinds; }
     /** Notes on either side of a pitch that matter for a step: with no key set the offset is within half a semitone. */
@@ -122,6 +133,13 @@ private:
     void describe() noexcept;                                             // post, turned -> key, kind, facts, inTune
     void choose (Some& some, bool linked) noexcept;                       // post, turned -> some
     void draw() noexcept;
+    void expectNext() noexcept;                                           // drawn -> coming, before any memory
+    void recall() noexcept;                                               // and where the song went the same way before
+    /** Mixes what came there into `coming`. found: how alike all those places are, together. */
+    void remember (Rows& again, float found) noexcept;
+    [[nodiscard]] Sung sung (const Heard& h, const Window& belief) const noexcept;
+    [[nodiscard]] static float alike (const Sung& a, const Sung& b) noexcept;
+    /** belief: without the memory of phrases. */
     void judge (const Some& some, float centre, float pitch, float length, float blur, Window& likelihood, Window& belief) const noexcept;
 
     std::vector<float> offset[2], factor[2], error[2], root[2]; // the singers: [0] when a key is set, [1] when none is; root of the factor
@@ -137,6 +155,10 @@ private:
     double circle = 0.0, known = 0.0;                                          // the offset within half a semitone, and how well it is known (0 to 1)
     double side = 0.0, turned = 0.0;                                           // the side it is on, 0 near the middle; the offset as it is named
     Some drawn, fresh;
+    std::vector<Sung> past;     // ring of the notes that rested
+    std::vector<float> compare; // how alike the last kContext of them and all those before are, rings of rings
+    long long sungNotes = 0;    // how many there were
+    Rows coming {};             // P (note) for what comes next
     std::array<float, kKeys> key {};
     std::array<float, kMelodyKinds> kind {};
     std::array<float, kFacts> facts {};
