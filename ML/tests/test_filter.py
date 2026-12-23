@@ -18,7 +18,7 @@ torch.set_num_threads(1)
 x = songs.make(24, 120, torch.Generator().manual_seed(4), "cpu", tries=1)
 x.pop("split")
 twice = lambda k: x[k].double()
-whole, belief, asked, key, kinds, facts, calm = exact.listen(twice("y"), twice("dur"), twice("steady"), x["count"], x["mask"], x["minor"], twice("bold"), twice("heard"), twice("seconds"))
+whole, belief, asked, after, key, kinds, facts, calm = exact.listen(twice("y"), twice("dur"), twice("steady"), x["count"], x["mask"], x["minor"], twice("bold"), twice("heard"), twice("seconds"))
 rows = []
 for b in range(len(x["y"])):
     n = int(x["count"][b])
@@ -27,12 +27,12 @@ for b in range(len(x["y"])):
 with tempfile.TemporaryDirectory() as d:
     np.concatenate(rows).astype(np.float32).tofile(Path(d) / "in.f32")
     print(subprocess.run([sys.argv[1], "--song-filter", str(Path(d) / "in.f32"), str(Path(d) / "out.f32")], check=True, capture_output=True, text=True).stdout.strip())
-    got = np.fromfile(Path(d) / "out.f32", np.float32).reshape(-1, 24 + 6 + 2 + 3 * 17)
+    got = np.fromfile(Path(d) / "out.f32", np.float32).reshape(-1, 24 + 6 + 2 + 3 * 17 + exact.ROWS)
 inside = torch.arange(x["y"].shape[1])[None] < x["count"][:, None]
 allowed = (x["mask"][:, None].expand(-1, x["y"].shape[1], -1).gather(2, (torch.round(x["y"]).long()[..., None] + torch.arange(-8, 9)) % 12))[inside].numpy()
-want = [t[inside].numpy() for t in (key, facts, torch.stack([kinds[..., 1], calm], -1), asked[:, :, 0], whole, belief)]
-at = np.cumsum([0, 24, 6, 2, 17, 17, 17])
-for name, w, a, b in zip(("keys", "singer", "kind, calm", "looks", "stretches", "beliefs"), want, at[:-1], at[1:]):
+want = [t[inside].numpy() for t in (key, facts, torch.stack([kinds[..., 1], calm], -1), asked[:, :, 0], whole, belief, after)]
+at = np.cumsum([0, 24, 6, 2, 17, 17, 17, exact.ROWS])
+for name, w, a, b in zip(("keys", "singer", "kind, calm", "looks", "stretches", "beliefs", "expected"), want, at[:-1], at[1:]):
     g = got[:, a:b]
     if name == "beliefs":
         g, w = np.where(allowed, g, 0), np.where(allowed, w, 0)

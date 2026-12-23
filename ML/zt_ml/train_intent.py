@@ -94,7 +94,7 @@ def room(net, a, source, say):
             torch.cuda.empty_cache()
             break
         say(f"  {notes} stretches in a step: {pace / 1e3:.0f} k/s, {used / 2 ** 30:.1f} GB")
-        if used > 0.85 * free:                                                   # beyond that Windows moves memory out of the card, and everything slows down
+        if used > 0.80 * free:                                                   # the next one would not fit
             break
         if pace > 1.05 * fastest:
             best, fastest = notes, pace
@@ -141,6 +141,8 @@ def main():
     cuda = a.device.startswith("cuda")
     if cuda:
         wait_for_card(3.2, a.wait)
+        free, total = torch.cuda.mem_get_info()
+        torch.cuda.set_per_process_memory_fraction(min(1.0, 0.92 * free / total))  # beyond what is free Windows would move other programs' memory
     torch.manual_seed(a.seed)
     gen = torch.Generator(a.device).manual_seed(a.seed)
     net, mean = (IntentNet(a.d, a.layers, a.heads, causal=not a.studio).to(a.device) for _ in range(2))

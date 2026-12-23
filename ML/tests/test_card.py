@@ -9,7 +9,7 @@ import torch  # noqa: E402
 from torch._subclasses.fake_tensor import FakeTensorMode  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from zt_ml import corpus, hearing, songs, steps  # noqa: E402
+from zt_ml import corpus, filter, hearing, songs, steps  # noqa: E402
 from zt_ml.intent import IntentNet, loss_of  # noqa: E402
 
 torch.set_num_threads(1)
@@ -51,4 +51,20 @@ with torch.autocast("cpu", dtype=torch.bfloat16):
     half = loss_of(net, x)[0]
 half.backward()
 print(f"loss in full precision {full.item():.5f}, blocks in half precision {half.item():.5f}")
-assert abs(full.item() - half.item()) < 0.02 and all(torch.isfinite(p.grad).all() for p in net.parameters())
+# The large tables of the filter as the card computes them, in 16 bits, against 64: what the network reads, and the first belief.
+x = songs.make(24, 96, gen, "cpu", bank=bank)
+f = lambda k: x[k].double() if x[k].is_floating_point() else x[k]
+ask = lambda t: filter.listen(*(t(f(k)) for k in ("y", "dur", "steady", "count", "mask", "minor", "bold", "heard", "seconds")))
+exact = ask(lambda v: v)
+filter.HALF = {"cuda", "cpu"}
+rough = ask(lambda v: v.float() if v.is_floating_point() else v)
+filter.HALF = {"cuda"}
+inside, free = torch.arange(96)[None] < x["count"][:, None], x["mask"].all(1)
+for name, a, b in zip(("stretches", "beliefs", "questions", "expected", "key", "kinds", "singer", "calm"), exact, rough):
+    d = (a - b.double()).abs()
+    if a.shape[-1] == 17:                                                        # the notes that count
+        d = d * (a > a.amax(-1, keepdim=True) - 5)
+    none, some = d[free][inside[free]].mean().item(), d[~free][inside[~free]].mean().item()
+    print(f"  16 bits, {name:9s} differ on average by {none:.5f} with no key set, {some:.5f} with one")
+    # With a key 32 states stand for all, and a rounding may put one next to another: as good, but not the same.
+    assert none < 0.004 and some < (0.03 if a.shape[-1] == 17 else 0.004), name

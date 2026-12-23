@@ -71,6 +71,37 @@ namespace
         _mm256_zeroupper();
     }
 
+    ZT_AVX2_TARGET void combineAvx2 (float* out, const float* c, const float* x, int stride, int count, int n) noexcept
+    {
+        int k = 0;
+        for (; k + 32 <= n; k += 32)
+        {
+            __m256 s0 = _mm256_setzero_ps(), s1 = s0, s2 = s0, s3 = s0;
+            const float* p = x + k;
+            for (int i = 0; i < count; ++i, p += stride)
+            {
+                const __m256 w = _mm256_broadcast_ss (c + i);
+                s0 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p), s0);
+                s1 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 8), s1);
+                s2 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 16), s2);
+                s3 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 24), s3);
+            }
+            _mm256_storeu_ps (out + k, s0);
+            _mm256_storeu_ps (out + k + 8, s1);
+            _mm256_storeu_ps (out + k + 16, s2);
+            _mm256_storeu_ps (out + k + 24, s3);
+        }
+        for (; k < n; k += 8)
+        {
+            __m256 s = _mm256_setzero_ps();
+            const float* p = x + k;
+            for (int i = 0; i < count; ++i, p += stride)
+                s = _mm256_fmadd_ps (_mm256_broadcast_ss (c + i), _mm256_loadu_ps (p), s);
+            _mm256_storeu_ps (out + k, s);
+        }
+        _mm256_zeroupper();
+    }
+
     ZT_AVX2_TARGET double dotAvx2 (const double* a, const double* b, int n) noexcept
     {
         __m256d s0 = _mm256_setzero_pd(), s1 = s0, s2 = s0, s3 = s0;
@@ -131,6 +162,13 @@ namespace
         _mm256_zeroupper();
         for (; k < n; ++k)
             z[k] = std::exp (z[k]);
+    }
+
+    ZT_AVX2_TARGET void logAvx2 (const float* x, float* y, int n) noexcept
+    {
+        for (int k = 0; k < n; k += 8)
+            _mm256_storeu_ps (y + k, _mm256_log_ps (_mm256_loadu_ps (x + k)));
+        _mm256_zeroupper();
     }
 
     ZT_AVX2_TARGET void expRealAvx2 (const double* x, double* y, int n) noexcept
@@ -209,6 +247,35 @@ double interpolate12 (const double* t0, const double* t1, double fr, const doubl
     for (int k = 0; k < 12; ++k)
         v += (t0[k] + fr * (t1[k] - t0[k])) * x[k];
     return v;
+}
+
+void combine (float* out, const float* c, const float* x, int stride, int count, int n) noexcept
+{
+#if ZT_X64
+    if (avx2)
+    {
+        combineAvx2 (out, c, x, stride, count, n);
+        return;
+    }
+#endif
+    for (int k = 0; k < n; ++k)
+        out[k] = 0.0f;
+    for (int i = 0; i < count; ++i)
+        for (int k = 0; k < n; ++k)
+            out[k] += c[i] * x[i * stride + k];
+}
+
+void log (const float* x, float* y, int n) noexcept
+{
+#if ZT_X64 && defined(_MSC_VER)
+    if (avx2)
+    {
+        logAvx2 (x, y, n);
+        return;
+    }
+#endif
+    for (int k = 0; k < n; ++k)
+        y[k] = std::log (x[k]);
 }
 
 void exp (std::complex<double>* z, int n) noexcept

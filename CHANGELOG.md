@@ -11,9 +11,11 @@ Nothing that can be heard has changed: with every published setting the output i
 ### Added
 - **Research: which note was meant, read from the whole song.** An exact filter finds the singer's habits and the key of the
   song together, also when the scale is left on Chromatic; a small network starts from there and learns how melodies move,
-  which phrases come back and which stretches are only the way from one note to the next. Pilot networks only; the engine
-  code is behind a research switch without a parameter. A bank of 22,805 real public-domain melodies (from PDMX, CC BY 4.0) is
-  ready for the training. Design, maths, results and limits: `docs/NEURAL_DESIGN.md`; training lab: `ML/`.
+  which phrases come back and which stretches are only the way from one note to the next. Rescue Amount says how far off key
+  the singer is; in the normal mode another note than the nearest is chosen only when it is far more likely; a whole take can
+  be read again from both ends. Pilot networks only; the engine code is behind research switches without a parameter. A bank
+  of 22,805 real public-domain melodies (from PDMX, CC BY 4.0) is ready for the training. Design, maths, results and limits:
+  `docs/NEURAL_DESIGN.md`; training lab: `ML/`.
 
 ## [0.7.0] - 2026-12-22
 

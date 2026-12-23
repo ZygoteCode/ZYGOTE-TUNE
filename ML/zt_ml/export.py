@@ -7,6 +7,7 @@ Inside go a description (data, licences, training) and songs with the answers of
 """
 from __future__ import annotations
 
+import copy
 import json
 import struct
 import sys
@@ -43,10 +44,11 @@ def ordered(net):
 
 @torch.no_grad()
 def checks(net, guard, count=6, length=120, seed=9):
-    """Songs, one question at every stretch, and what the plug-in must answer: log p with the guard (intent.choose)."""
+    """Songs, one question at every stretch, and what the plug-in must answer: log p with the guard (intent.choose). In 64 bits: of the 32 states
+    that stand for all a rounding could put another in place of one."""
     x = songs.make(count, length, torch.Generator().manual_seed(seed), "cpu", tries=1, live=True, studio=not net.causal)
     x.pop("split")
-    notes, logp, _, calm = net(**x)
+    notes, logp, _, calm = copy.deepcopy(net).double()(**{k: v.double() if v.is_floating_point() else v for k, v in x.items()})
     if net.causal:
         bonus = torch.where(x["mask"].all(1), guard[1], guard[0])[:, None] * calm
         logp = torch.log_softmax(logp + bonus[..., None, None] * (notes == nearest(x["heard"], x["mask"])[..., None]), -1)

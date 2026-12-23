@@ -25,6 +25,12 @@ void exp (std::complex<double>* z, int n) noexcept;
 /** y[k] = exp (x[k]), k < n (in place allowed). */
 void exp (const double* x, double* y, int n) noexcept;
 
+/** out[k] = sum of c[i] * x[i * stride + k], i < count, for k < n: a row of a product of matrices. out must not overlap c or x. */
+void combine (float* out, const float* c, const float* x, int stride, int count, int n) noexcept;
+
+/** y[k] = log (x[k]), k < n (in place allowed). */
+void log (const float* x, float* y, int n) noexcept;
+
 /** out[i] = start[i] + t * diff[i], i < n. */
 void lerp (float* out, const float* start, const float* diff, float t, int n) noexcept;
 } // namespace zygote::tune::simd

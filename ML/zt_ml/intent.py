@@ -3,18 +3,19 @@
 One token per stretch told by the plug-in (hearing.py), scraps of glides included. Every layer is one round of the same
 reasoning, with what is exact done exactly and everything else learned:
 
-  0  what can be known exactly of singer and key from single notes, all possibilities weighed (filter.py): the first belief;
+  0  what can be known exactly of singer and key together, all possibilities weighed (filter.py): the first belief;
   G  is this stretch a note, or a piece of the way from one note to the next?
   K  which key the song is in: how well each of the 24 explains the notes so far, starting from what the user set (or from
      nothing: the scale left on Chromatic);
   M  from what is believed of the notes so far, this singer's habits in closed form: offset, interval factor, typical error
      (weighted least squares over the stretches already sung, running sums, a long and a short memory);
   .  a transformer block reads the song, those habits and the beliefs of the round before;
-  P  what comes next: the degrees of those keys; the steps of real melodies from the last real note (counted, steps.py), scraps
-     skipped; and a pointer that copies what was believed where the song went the same way. The block chooses the mixture;
+  P  what comes next: what the filter expects; the degrees of the keys of this round; the steps of real melodies from the last note it
+     holds for real (counted, steps.py), scraps skipped; and a pointer that copies what was believed where the song went the
+     same way. The block chooses the mixture;
   E  Bayes' rule with where this singer would put every note: the new belief of every stretch, handed to the next round.
 
-    log q(n) = a log sum_k K(k) ( v0 D_k(n) + v1 sum_i G(i) sum_m q'_i(m) T_k(n | m) ) + v2 sum_i A(i) q'_i(n) + m(n) + b log f(y | n) - log Z
+    log q(n) = a log[ sum_k K(k) ( v0 D_k(n) + v1 sum_i G(i) sum_m q'_i(m) T_k(n | m) ) + v2 sum_i A(i) q'_i(n) + v3 E(n) ] + m(n) + b log f(y | n) - log Z
 
 f is a mixture of what the exact filter says and of what this round has learned of the singer. The last round answers the
 questions of the plug-in: which note is being sung, from the pitch heard so far. Untrained it answers as the filter does; training
@@ -30,28 +31,16 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .filter import KEYS, REACH, SORTS, WINDOW, listen, profiles
+from .filter import FAR, KEYS, REACH, ROWS, SORTS, WINDOW, listen, moves, profiles
 from .hearing import settling
 from .singer import length_factor
-from .steps import STEPS
 
-ROWS = 72               # notes told apart: six octaves from the lowest tonic
 LEAP = 16               # intervals told apart by the learned melodic term
 MIXTURE = 4             # ways this singer may treat a note
-FAR = 27                # steps from -13 (anything beyond an octave) to 13
 LIKELY = 4              # how many readings of the last note are followed
 READ = 12 + 2 + 5 + 25 + 12
 HABITS, BELIEF, EXACT = 12, 4, 7 + SORTS - 1 + 1
 NEVER = -1e4
-
-
-@functools.lru_cache(maxsize=4)
-def moves(device):
-    """P(step | key, note of the octave before) (KEYS, 12 FAR)."""
-    t = torch.tensor(STEPS, device=device)
-    edge = torch.full((2, 12, 1), 2e-5, device=device)
-    turned = (torch.arange(12, device=device) - torch.arange(12, device=device)[:, None]) % 12   # root, note -> degree
-    return torch.cat([edge, t, edge], 2)[:, turned].reshape(KEYS, 12 * FAR)
 
 
 class Mixture(torch.autograd.Function):
@@ -152,9 +141,9 @@ class IntentNet(nn.Module):
         # Four ways to treat a note: as learned of this singer, over the song and lately; in tune; anything.
         self.register_buffer("wide", torch.log(torch.tensor([1.0, 1.0, 1.0, 4.0])))
         self.register_buffer("usual", torch.log(torch.tensor([0.45, 0.25, 0.20, 0.10])))
-        # Before any training the answer is the filter's: single notes in a key. Steps, copies and its own view of the singer have a foot in
-        # the door, and grow as far as they help.
-        self.register_buffer("sources", torch.log(torch.tensor([0.85, 0.10, 0.05, 0.10, 0.05])))
+        # Before any training the answer is the filter's. The keys of the rounds, their steps, copies, what the next note says (studio) and
+        # their own view of the singer have a foot in the door, and grow as far as they help.
+        self.register_buffer("sources", torch.log(torch.tensor([0.45, 0.05, 0.05, 0.10, 0.45])))
         self.first = 3.0
         # shrinkage of offset and intervals, first guess of the error and how much it counts, uncertainty at the start of a note
         self.prior = nn.Parameter(torch.tensor([0.0, 2.0, math.log(0.22), 1.0, 0.0]))
@@ -209,9 +198,9 @@ class IntentNet(nn.Module):
         start = self.set[state][:, None] + torch.where((state == 2)[:, None, None], torch.log(found + 1e-5), 0.0)
         return torch.softmax(start + self.running(w[..., None] * says, 0.99), -1)
 
-    def expect(self, h, w, full, real, there, key, degrees, allowed):
-        """P: log of the mixture of what the keys, real melodies and the song itself lead to expect, on all rows (B, J, ROWS); the
-        last real note; and what the pointer asks for, what every stretch answers and how much of a note it is."""
+    def expect(self, h, w, full, real, there, key, degrees, allowed, ahead):
+        """P: log of the mixture of what the keys, real melodies, the song itself and the filter (ahead) lead to expect, on all rows (B, J,
+        ROWS); the last real note; and what the pointer asks for, what every stretch answers and how much of a note it is."""
         B, J, _ = full.shape
         order = torch.arange(J, device=full.device)
         tune = (key[..., None] * degrees).sum(2).repeat(1, 1, ROWS // 12) * allowed
@@ -245,8 +234,10 @@ class IntentNet(nn.Module):
         parts.append(copy)
         if not self.causal:                                                      # what the next note says of this one
             parts.append(walk(self.last(real.flip(1), full.flip(1)).flip(1), True))
+        parts.append(ahead)
         have = torch.stack([p.detach().sum(-1) for p in parts], -1)               # no note before, none after, nothing to copy
-        w = torch.softmax((w[..., :len(parts)] + self.sources[:len(parts)]).masked_fill(have < 1e-3, NEVER), -1)
+        which = [0, 1, 2, 4] if self.causal else [0, 1, 2, 3, 4]
+        w = torch.softmax((w[..., which] + self.sources[which]).masked_fill(have < 1e-3, NEVER), -1)
         mix = 1e-4 * tune + 1e-9
         for i, p in enumerate(parts):
             mix = mix + w[..., i:i + 1] * p
@@ -317,7 +308,9 @@ class IntentNet(nn.Module):
         edge = lambda v: F.pad(v, (2 * REACH, 2 * REACH), value=NEVER)
         near = lambda v: v.expand(B, J, ROWS + 4 * REACH).gather(2, (rows + 2 * REACH).clamp(0, ROWS + 4 * REACH - 1))
         with torch.autocast(y.device.type, enabled=False):
-            exact, belief, asked, found, kinds, facts, calm = listen(y, dur, steady, count, mask, minor, bold, heard, seconds, self.causal, split)
+            exact, belief, asked, ahead, found, kinds, facts, calm = listen(y, dur, steady, count, mask, minor, bold, heard, seconds, self.causal, split)
+            ahead = ahead * allowed
+            ahead = ahead / ahead.sum(2, keepdim=True).clamp(min=1e-9)
             table = profiles(torch.device(y.device)).to(y.dtype)
             degrees = sum(kinds[..., z, None, None] * table[z] for z in range(SORTS))                                                    # B, J, KEYS, 12
         logq = torch.log_softmax(belief + near(edge(inside)), -1)
@@ -340,7 +333,7 @@ class IntentNet(nn.Module):
                 h = self.norms[l](x.to(y.dtype))
                 out = self.head(h)
                 key = self.keys(full, real, dur, state, degrees, found)
-                expected, last, points = self.expect(h, out[..., -7:-2], full, real, there, key, degrees, allowed)
+                expected, last, points = self.expect(h, out[..., -7:-2], full, real, there, key, degrees, allowed, ahead)
                 # The learned melodic term: by interval from the last real note (from its own pitch in the studio), and by degree.
                 base = last.detach().argmax(-1) if self.causal else torch.round(y).long()
                 leap = out[..., :2 * LEAP + 1].gather(2, (n - base[..., None]).clamp(-LEAP, LEAP) + LEAP) * ((last.detach().sum(-1, keepdim=True) > 1e-3) if self.causal else 1.0)
@@ -378,6 +371,21 @@ def choose(notes, logp, calm, pitch, mask, guard):
     here, none = guard if isinstance(guard, (tuple, list)) else (guard, guard)
     bonus = (torch.where(mask.all(1), none, here)[:, None].to(calm.dtype) * calm).reshape(*calm.shape, *[1] * (notes.dim() - calm.dim()))
     return notes.gather(-1, (logp + bonus * (notes == near[..., None])).argmax(-1, keepdim=True))[..., 0]
+
+
+def overrule(notes, logp, seconds, pitch, mask, margin):
+    """The note to play in the normal mode (IntentDecoder::overrule): the nearest one, unless another is more than exp(margin) times as
+    likely. The questions (last dimension of seconds) are taken in the order of time: a note that was put in place of the nearest needs
+    half the margin to stay."""
+    near, best = nearest(pitch, mask), logp.argmax(-1, keepdim=True)
+    note = notes.gather(-1, best)[..., 0]
+    odds = logp.gather(-1, best)[..., 0] - (logp * (notes == near[..., None])).sum(-1)
+    order, out, held = seconds.argsort(-1), near.clone(), torch.full_like(near[..., :1], -99)
+    for k in order.split(1, -1):
+        n, nearby = note.gather(-1, k), near.gather(-1, k)
+        held = torch.where((n != nearby) & (odds.gather(-1, k) > margin * torch.where(n == held, 0.5, 1.0)), n, nearby)
+        out.scatter_(-1, k, held)
+    return out
 
 
 INNER = dict(gate=0.10, key=0.05, aim=0.10, error=0.03, copy=0.05)               # weights of the hidden things in the loss

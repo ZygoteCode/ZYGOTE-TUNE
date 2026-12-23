@@ -57,7 +57,9 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
     std::vector<SongFilter::Heard> heard;
     for (const auto& s : take)
         heard.push_back ({ s.pitch, s.seconds, s.steady });
-    const auto exact = filter.readTake (heard);
+    auto exact = filter.readTake (heard);
+    for (auto& e : exact)
+        inside (scale, e.expected);
     std::vector<int> lowest (J);
     for (std::size_t j = 0; j < J; ++j)
     {
@@ -198,7 +200,7 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
                     if (i != j)
                         addRows (copy, q[i], lowest[i], weight[i] / sum);
             }
-            expectNotes (place[j], scale, last[j], &next[j], copy, lowest[j] + M::kReach, true);
+            expectNotes (place[j], scale, last[j], &next[j], copy, exact[j].expected, lowest[j] + M::kReach, true);
         }
         for (std::size_t j = 0; j < J; ++j)
         {

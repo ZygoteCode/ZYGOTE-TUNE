@@ -14,7 +14,7 @@ namespace
     constexpr float kTwoPiF = 6.28318530718f;
     constexpr int kFar = 27, kLikely = 4; // steps from -13 (anything beyond an octave) to 13; readings of a note that are followed
     constexpr std::array<float, M::kMixture> kUsual { 0.45f, 0.25f, 0.20f, 0.10f }, kWider { 1.0f, 1.0f, 1.0f, 4.0f };
-    constexpr std::array<float, 4> kSources { 0.85f, 0.10f, 0.05f, 0.10f };
+    constexpr std::array<float, 5> kSources { 0.45f, 0.05f, 0.05f, 0.10f, 0.45f }; // degrees, steps, copies, the next note, the filter
     constexpr float kFirst = 3.0f; // the filter's share before any training (a logit)
 
     float logSigmoid (float v) noexcept { return v > 0.0f ? -std::log1p (std::exp (-v)) : v - std::log1p (std::exp (v)); }
@@ -230,7 +230,16 @@ void findKey (const IntentModel& net, int state, const std::array<float, M::kKey
         p.root[n] = p.key[n] + p.key[12 + n];
 }
 
-void expectNotes (Place& p, const Scale& s, const Rows& last, const Rows* next, const Rows& copy, int base, bool intervals) noexcept
+void inside (const Scale& s, Rows& p) noexcept
+{
+    float total = 0.0f;
+    for (std::size_t n = 0; n < p.size(); ++n)
+        total += p[n] *= s.mask[n % 12];
+    for (auto& v : p)
+        v /= std::max (total, 1.0e-9f);
+}
+
+void expectNotes (Place& p, const Scale& s, const Rows& last, const Rows* next, const Rows& copy, const Rows& ahead, int base, bool intervals) noexcept
 {
     std::array<float, 12> tune {}, degree {};
     std::array<float, 12 * kFar> table {};
@@ -259,10 +268,10 @@ void expectNotes (Place& p, const Scale& s, const Rows& last, const Rows* next, 
         walk (last, mass[0], false, table, s.mask, on);
     if (mass[2] > 0.0f)
         walk (*next, mass[2], true, table, tune, back);
-    // The mixture: degrees, a step from the last real note, a copy, a step before the next one. What is not there does not count.
-    const bool have[4] { true, mass[0] >= 1.0e-3f, mass[1] >= 1.0e-3f, mass[2] >= 1.0e-3f };
-    float weight[4] {}, sum = 0.0f;
-    for (std::size_t k = 0; k < 4; ++k)
+    // The mixture: degrees, a step from the last real note, a copy, a step before the next one, the filter. What is not there does not count.
+    const bool have[kSources.size()] { true, mass[0] >= 1.0e-3f, mass[1] >= 1.0e-3f, mass[2] >= 1.0e-3f, true };
+    float weight[kSources.size()] {}, sum = 0.0f;
+    for (std::size_t k = 0; k < kSources.size(); ++k)
         sum += weight[k] = have[k] ? kSources[k] * std::exp (p.out[(std::size_t) M::kSource + k] - p.out[(std::size_t) M::kSource]) : 0.0f;
     for (int n = 0; n < 12; ++n)
         for (int r = 0; r < 12; ++r)
@@ -273,7 +282,7 @@ void expectNotes (Place& p, const Scale& s, const Rows& last, const Rows* next, 
         const auto i = (std::size_t) n, chroma = (std::size_t) (n % 12);
         if (! s.allowed[chroma])
             continue;
-        const float v = 1.0e-4f * tune[chroma] + 1.0e-9f + (weight[0] * tune[chroma] + weight[1] * on[i] + weight[2] * copy[i] + weight[3] * back[i]) / sum;
+        const float v = 1.0e-4f * tune[chroma] + 1.0e-9f + (weight[0] * tune[chroma] + weight[1] * on[i] + weight[2] * copy[i] + weight[3] * back[i] + weight[4] * ahead[i]) / sum;
         p.known[i + kEdge] = std::log (v) + degree[chroma] + (intervals ? p.out[(std::size_t) (std::clamp (n - base, -M::kLeap, M::kLeap) + M::kLeap)] : 0.0f);
     }
 }

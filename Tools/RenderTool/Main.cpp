@@ -182,7 +182,7 @@ int checkModel (const std::string& path)
 
 /** The exact filter alone, to compare with ML/zt_ml/filter.py. in: mask, minor, Rescue Amount, number of stretches, then pitch, seconds, steady of
     each and pitch and seconds of a look at it; out, for each: keys, facts, the kind of melody and the
-    singer in tune, likelihood of the look, likelihood and belief of the stretch. */
+    singer in tune, likelihood of the look, likelihood and belief of the stretch, what was expected of it. */
 int filterFile (const std::string& inPath, const std::string& outPath)
 {
     std::ifstream in (inPath, std::ios::binary | std::ios::ate);
@@ -211,6 +211,9 @@ int filterFile (const std::string& inPath, const std::string& outPath)
             filter.look (x[at], x[at + 1], true, whole, belief);
             for (const auto* v : { &look, &whole, &belief })
                 rows.insert (rows.end(), v->begin(), v->end());
+            SongFilter::Rows expected {};
+            filter.expect (expected);
+            rows.insert (rows.end(), expected.begin(), expected.end());
             const auto a = Clock::now();
             filter.learn (x[at], x[at + 1], x[at + 2]);
             cost += std::chrono::duration<double, std::micro> (Clock::now() - a).count();

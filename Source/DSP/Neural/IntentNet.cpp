@@ -213,6 +213,10 @@ void IntentNet::arrive (float gap, const SongFilter& filter) noexcept
     for (std::size_t i = 0; i < x.size(); ++i)
         x[i] += a[i] + b[i];
 
+    intent::Rows ahead {};
+    filter.expect (ahead);
+    intent::inside (s.scale, ahead);
+
     const auto slot = (std::size_t) (s.place % kPast);
     const int seen = (int) std::min<long long> (s.place + 1, kPast), before = (int) std::min<long long> (s.place, kPast - 1);
     for (std::size_t l = 0; l < memory.size(); ++l)
@@ -287,7 +291,7 @@ void IntentNet::arrive (float gap, const SongFilter& filter) noexcept
         float mass = 0.0f;
         for (float p : m.last)
             mass += p;
-        intent::expectNotes (m.here, s.scale, m.last, nullptr, copy, (int) (std::max_element (m.last.begin(), m.last.end()) - m.last.begin()), mass > 1.0e-3f);
+        intent::expectNotes (m.here, s.scale, m.last, nullptr, copy, ahead, (int) (std::max_element (m.last.begin(), m.last.end()) - m.last.begin()), mass > 1.0e-3f);
         if (l + 1 < memory.size())
             for (std::size_t i = 0; i < x.size(); ++i)
                 x[i] += m.back[i];

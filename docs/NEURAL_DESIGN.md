@@ -74,12 +74,19 @@ log P(stato | y_1 … y_{j−1}) = log prior + Σ_{i<j} 0.993^(j−i) w_i log( 0
 - `f` è una *t* di Student, più larga sulle note corte; `w_i` cresce con il tempo di riposo; il 6 % dei tratti può essere qualunque cosa;
 - **`s`, il fattore degli intervalli, davanti alla somma è lo jacobiano**: con intervalli stretti ci sono più note per semitono cantato, e senza quel
   fattore un cantante «strettissimo» spiega qualunque cosa. Mancava nella prima stesura, e il filtro andava peggio della nota più vicina;
+- **il prior dice com'è un cantante prima che canti**, ed è ciò che l'utente ha detto con **Rescue Amount** (`b`, da 0 a 1): `(1 − b)·chiunque + b·chi ha
+  bisogno di Rescue`. Nella seconda folla gli intonati sono metà, gli scarti ovunque, gli errori più grandi. I cantanti simulati vengono dalle stesse
+  due folle e la rete legge `b`: in modalità normale (`b = 0`) nessuno ha detto niente, e si presume che chi canta canti bene;
 - `D`: quanto spesso compare ogni grado (`steps.py`, `MelodyTables.h`). Contato su 21 918 melodie vere e mescolato col profilo che Rescue usa dalla
   0.5.0: sulle canzoni i due si equivalgono, su frammenti ed esercizi il secondo vale 2–5 punti (trovato togliendo alla 0.7.0 un ingrediente
-  alla volta). Quale dei due tipi di melodia è, lo decidono le note cantate;
-- 32 stati estratti a passi regolari della cumulata rappresentano tutti gli altri nelle domande sulla nota in corso (5 µs).
+  alla volta). Il secondo tipo di melodia, le triadi, è raro (7 %) e lascia spazio alle altre note, come vogliono le melodie vere di training. Quale dei
+  due è, lo decidono le note cantate;
+- **chi pesa la nota in corso**: con la tonalità, 32 stati estratti a passi regolari della cumulata bastano (sommarli tutti non cambia niente); senza,
+  48 melodie si dividono quei 32 e sulle registrazioni si perdono 1.5 punti: lì si sommano tutti i 147 cantanti, ognuno con le note che ci si
+  aspetta da lui in tutte le tonalità insieme. Ciò che si sa del cantante (scarto, intervalli, errore, quanto è intonato) è sempre esatto.
 
-Non impara niente e non ha bisogno di training. A ripresa finita la somma si fa dai due lati (`SongFilter::readTake`).
+Non impara niente e non ha bisogno di training. A ripresa finita la somma si fa dai due lati (`SongFilter::readTake`). Le costanti sono state riviste su
+melodie di training con il simulatore corretto: ottimo piatto, nessuna sposta più di 0.3 punti.
 
 ### 3.2 La rete — `IntentNet`, `ML/zt_ml/intent.py`
 È **propagazione delle credenze srotolata**: ogni strato è un giro completo dello stesso ragionamento, esatto dove si può, imparato dove no.
@@ -88,7 +95,7 @@ Non impara niente e non ha bisogno di training. A ripresa finita la somma si fa 
 |---|---|---|
 | 0 | prima credenza: singole note, cantante e tonalità insieme | il filtro 3.1 |
 | G | questo tratto è una nota o la strada verso la prossima? | piccola rete su durata, riposo, silenzi, passo |
-| K | la tonalità | somma progressiva di quanto ogni tonalità spiega le note credute, da ciò che l'utente ha impostato (o da niente) |
+| K | la tonalità | somma progressiva di quanto ogni tonalità spiega le note credute, da ciò che l'utente ha impostato (creduto all'88 %, la relativa al 12 %) o da niente |
 | M | le abitudini di questo cantante | minimi quadrati pesati in forma chiusa su note credute e altezze: scarto, fattore, errore; memoria lunga e corta |
 | – | che cosa conta, qui | un blocco di trasformatore causale legge tratti, abitudini e credenze del giro prima |
 | P | che cosa viene dopo | miscela di: gradi della tonalità; passi delle melodie vere dall'ultima nota **vera** (i ritagli si saltano); puntatore che copia ciò che si è creduto dove la canzone andava allo stesso modo |
@@ -113,13 +120,19 @@ tornando (A). Sono bersagli con molto meno rumore della risposta finale; a parit
 dopo 400 passi). Senza tonalità vale qualunque trasposizione, purché la stessa per tutta la canzone.
 
 ### 3.4 Non nuocere a chi canta giusto — `ML/zt_ml/calibrate.py`
-**In Rescue**: la nota più vicina vale `e^(g·c)` volte di più, dove `c` è quanto il filtro è sicuro che questo cantante sia intonato (errore piccolo, scarto
-sotto 0.3 semitoni, intervalli giusti). Chi non lo è non perde nulla. **In modalità normale**, più severa:
-Fuori da Rescue la rete cambia la nota più vicina solo se la propria è almeno `e^τ` volte più probabile. Il danno (tempo in cui la nota
+Due numeri, ognuno con la tonalità e senza, trovati su cantanti simulati intonati e sentiti come li sente il pianificatore, in ogni momento di
+ogni nota.
+
+**Modalità normale: il margine `τ`.** La rete cambia la nota più vicina solo se la propria è almeno `e^τ` volte più probabile. Il danno (tempo in cui la nota
 più vicina era giusta e la rete la lascia) può solo scendere al crescere di `τ`, quindi vale il controllo conforme del rischio
 (Angelopoulos et al. 2022): il più piccolo `τ` con `(N·danno medio + 1)/(N + 1) ≤ α` garantisce danno atteso ≤ `α` sulla prossima canzone di
-un cantante intonato, qualunque sia la rete. `α = 0.2 %` del tempo, su ogni momento di ogni nota. L'ipotesi è che quella canzone somigli a quelle
-di calibrazione: è una garanzia statistica, non assoluta. `g` si trova allo stesso modo, con danno ≤ 2.5 % (sotto l'1 % non si arriva: nelle prime note nessuno sa ancora chi canta). Se nessun valore basta, il programma si ferma invece di promettere.
+un cantante intonato, qualunque sia la rete. `α = 0.2 %` del tempo. L'ipotesi è che quella canzone somigli a quelle di calibrazione: è una garanzia
+statistica, non assoluta. Se nessun valore basta, il programma si ferma invece di promettere.
+
+**Rescue: la guardia `g`.** La nota più vicina vale `e^(g·c)` volte di più, dove `c` è la probabilità che questo cantante sia intonato (errore piccolo, scarto
+sotto 0.3 semitoni, intervalli giusti). Ogni briciola di guardia è tolta a chi ha bisogno di Rescue, quindi si prende la più piccola con cui gli intonati
+stanno sulla nota giusta **quanto con la 0.7.0** (non mezzo punto di meno, con il 95 % di sicurezza, canzone per canzone). Prima si chiedeva un danno sotto
+il 2.5 %: la 0.7.0 stessa ne fa il 3.3 % con la tonalità e il 2.5 % senza, e obbedire costava 0.9 punti a tutti gli altri.
 
 ## 4. Simulatore
 
@@ -128,7 +141,8 @@ di calibrazione: è una garanzia statistica, non assoluta. `g` si trova allo ste
 
 **Che cosa ha impostato l'utente**: la tonalità giusta; niente (Chromatic, 35 % delle canzoni); la relativa, o una scala con altre note (13 %).
 
-**Cantanti** (`singer.py`). Due su cinque precisi. Scarto, fattore degli intervalli, errore per nota (*t* di Student, 7 gradi), riferimento che vaga, errori che
+**Cantanti** (`singer.py`), da due folle mescolate da Rescue Amount: chiunque (due su cinque precisi) e chi ha bisogno di Rescue (uno su sette). Una canzone
+su quattro è in modalità normale, le altre a un Amount qualunque. Scarto, fattore degli intervalli, errore per nota (*t* di Student, 7 gradi), riferimento che vaga, errori che
 tornano con la frase (20–90 % della varianza) e, in chi è impreciso, si trascinano; prime note di frase basse; estremi attirati verso il centro; note
 sbagliate. Metà canta su una base: scarto piccolo, niente deriva. Misure nostre su 40 canzoni di 29 cantanti veri (vocadito, note scritte da
 due musicisti):
@@ -152,10 +166,20 @@ cantanti, misure pubblicate su circa 2000 persone:
 | quota dell'errore che si ripete | 0.49, 0.87, 0.37 | 3 | Dai 2015 |
 
 **Che cosa sente il plug-in** (`hearing.py`, `ML/build_hearing.py`). Non è modellato: è **copiato**. Venti canzoni vere, fuori da ogni esame, passano nel
-pianificatore C++ a otto intonazioni diverse, Live e Standard, con la tonalità e senza. Ogni nota simulata prende poi una nota vera di durata simile e
-alla stessa distanza dal confine fra due note della scala; ogni passo prende un passo vero di ampiezza, pausa e durate simili, con i suoi
-ritagli; ogni domanda è un momento vero, con l'altezza sentita fin lì. Le pause fra le note vengono dalle voci: gli spartiti sono legati al
-91 %, le voci al 38 %.
+pianificatore C++ a otto intonazioni diverse, Live e Standard, con la tonalità e senza. Ogni nota simulata prende poi un tratto vero che portava **una** nota,
+di durata simile e alla stessa distanza dal confine fra due note della scala; ogni passo prende un passo vero di ampiezza, pausa e durate simili, con
+i suoi ritagli; ogni domanda è un momento vero, dopo altrettanti secondi: una voce si assesta nel suo tempo, per quanto lunga sia la nota. Due note
+vengono sentite come una sola con la frequenza misurata, per intervallo, pausa e durata della più breve (un semitono legato fra note brevi: 26–48 %;
+oltre 0.4 s mai). Le pause fra le note vengono dalle voci: gli spartiti sono legati al 91 %, le voci al 38 %.
+
+Quanto spesso l'altezza sentita dista più di mezzo semitono dalla nota, dopo tanti secondi:
+
+| | 0–0.05 s | 0.05–0.1 | 0.1–0.2 | 0.2–0.4 | oltre |
+|---|---|---|---|---|---|
+| le voci copiate | 0.385 | 0.164 | 0.064 | 0.006 | 0.003 |
+| simulatore, cantante preciso | 0.412 | 0.218 | 0.119 | 0.043 | 0.023 |
+| registrazioni d'esame, intonato | 0.225 | 0.180 | 0.057 | 0.032 | 0.039 |
+| simulatore prima della correzione (7.5) | 0.401 | 0.247 | 0.154 | 0.100 | 0.074 |
 
 ## 5. Nel plug-in
 
@@ -165,21 +189,39 @@ ritagli; ogni domanda è un momento vero, con l'altezza sentita fin lì. Le paus
 | Standard, High, Ultra | la stessa, col lookahead che c'è già | come sopra, con più nota già sentita | 0 | < 0.2 % |
 | Pitch Editing Studio | studio, su tutta la ripresa (`TakeReader`) | bersaglio di ogni nota, modificabile a mano | – | in sottofondo |
 
-Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura. Misurato nel motore C++: filtro
-50–60 µs per tratto; rete da 121 mila pesi 200 µs per tratto, 6 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la stessa nota in 720
-tratti su 720. File `ZTN2`, con pesi, canzoni di prova con le risposte e firma; un file rovinato viene rifiutato.
+Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura. Misurato nel motore C++ su un
+computer occupato: filtro circa 100 µs per tratto; rete 210–230 µs per tratto e 8 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la stessa
+nota in 720 tratti su 720 (719 con una delle tre reti a caso). File `ZTN2`, con pesi, canzoni di prova con le risposte e firma; un file rovinato viene
+rifiutato.
 
-Tutto è dietro un interruttore di ricerca spento (`rescueMemory`), senza parametro nel plug-in: l'uscita pubblicata non cambia di un bit.
+- **Rescue** (`rescueMemory`): Amount è il `b` della 3.1; **Learn** mescola la risposta con quella di un cantante mai sentito; accordi e guida come prima.
+- **Modalità normale** (`smartNotes`): la nota più vicina, tranne quando un'altra supera il margine; una nota messa al posto della più vicina si lascia
+  meno facilmente di quanto si prenda (metà margine), così non sfarfalla.
+- **Studio** (`TakeReader`): i tratti che il pianificatore ha davvero tagliato, riletti dai due lati a ripresa finita.
+
+Tutto è dietro interruttori di ricerca spenti, senza parametri nel plug-in: l'uscita pubblicata non cambia di un bit (36 rendering e 546 piani uguali
+byte per byte alla 0.7.0).
 
 ## 6. Training
 
 **Perché è veloce**: un gettone è un tratto e non un campione; niente disco (la banca, 5 MB, e la tabella dell'ascolto, 2 MB, si caricano una volta); canzoni,
-cantanti e ascolto sono poche centinaia di operazioni per un gruppo di qualunque dimensione; nessun ciclo lungo la canzone; il filtro in mezza precisione su
-differenze piccole; il puntatore non scrive mai la tabella J × J; il tasso di apprendimento segue l'orologio.
+cantanti e ascolto sono poche centinaia di operazioni per un gruppo di qualunque dimensione; nessun ciclo lungo la canzone; il puntatore non scrive
+mai la tabella J × J; il tasso di apprendimento segue l'orologio. Il filtro esatto, che non ha gradiente, era metà di tutti i byte letti e scritti in un
+passo: riscritto come un prodotto di matrici piccole e due operazioni sul posto dà gli stessi numeri (a 64 bit uguali a 14 cifre; a 16 bit, come sulla
+scheda, 0.0008 nat di differenza) toccandone la metà.
 
-**Piano** (RTX 2060, 6 GB): rete live 25 minuti, rete studio 20, poi esportazione, controllo in C++, calibrazione ed esami sul processore. Memoria
-misurata: 100–120 KB per tratto, quindi circa 35–40 mila tratti per passo; nel primo mezzo minuto il programma prova da 16 a 65 mila e sceglie da
-solo. Velocità **stimata** 0.15–0.3 milioni di tratti al secondo, cioè 200–450 milioni per la rete live: cento-duecento volte il pilota.
+**Quanto è veloce davvero** (RTX 2060, 6 GB). La scheda non è mai stata usata: la velocità non è misurata, è **contata**. Un passo vero su una scheda
+immaginata: 32 768 tratti, 10 mila operazioni, 59 GB letti e scritti, 262 miliardi di moltiplicazioni. Con memoria e calcolo fra il 40 e il 75 % di quanto
+dichiarato dal costruttore: 0.30–0.54 s, cioè **60–110 mila tratti al secondo**. (La stima precedente, 150–300 mila, era a occhio, ed era sbagliata.)
+
+| Parte | Minuti | Che cosa la decide |
+|---|---|---|
+| rete live | 25 | l'orologio: il programma si ferma al minuto stabilito, a qualunque velocità; 90–165 milioni di tratti, 50–90 volte il pilota |
+| rete studio | 20 | l'orologio; 70–130 milioni |
+
+I minuti di training quindi sono esatti; **quanto migliora la rete no**, quello si sa solo dopo. Memoria: 100–120 KB per tratto; nel primo mezzo minuto il
+programma prova gruppi da 16 a 65 mila tratti e tiene il più veloce che ci sta. Il resto (attesa della scheda, calibrazione, esportazione, controllo in
+C++, esami, pianificatore) è provato per intero con `run_all --rehearse` (7.6).
 
 **Rispetto per il computer.** Parte solo se la scheda è libera (`--wait` aspetta, senza toccare gli altri programmi), salva ogni due minuti,
 riprende dopo uno spegnimento, torna all'ultimo stato buono se un numero smette di essere tale, si ferma se esiste `ML/runs/stop` (e una corsa fermata non
@@ -194,7 +236,7 @@ passa per finita).
 | sei canzoni imparate a memoria (0.99 di tempo giusto) | pezzi che non imparano |
 | gradiente scritto a mano contro differenze finite; catena delle note vere contro la definizione | errori di matematica |
 | un passo intero su una scheda **immaginata** (tensori finti) | dispositivi e precisioni sbagliati, attese inutili, senza occupare la scheda |
-| mezza precisione contro intera | perdite numeriche |
+| mezza precisione contro intera, per i blocchi e per il filtro | perdite numeriche |
 | C++ contro PyTorch, pesi a caso, con e senza tonalità, dal vivo e su una ripresa intera | un plug-in che non fa ciò che si è allenato |
 | fermata a metà e ripresa; un peso avvelenato a metà corsa | corse perse, o corse a metà prese per finite |
 

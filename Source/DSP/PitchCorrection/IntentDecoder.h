@@ -67,7 +67,7 @@ public:
 private:
     [[nodiscard]] float above (double cents) const noexcept { return (float) (cents * 0.01 - origin); }
 
-    static constexpr std::array<float, 2> kGuard { 0.0f, 0.0f }, kMargin { 5.5f, 3.0f }; // of the filter alone (IntentModel::guard, margin)
+    static constexpr std::array<float, 2> kGuard { 0.0f, 0.0f }, kMargin { 6.0f, 3.75f }; // of the filter alone (IntentModel::guard, margin)
     void arrive (double gap) noexcept;
 
     SongFilter filter;

@@ -27,7 +27,7 @@ from pathlib import Path
 import torch
 
 from . import corpus, exams, singer, songs
-from .intent import choose, nearest
+from .intent import choose, nearest, overrule
 
 STEPS = torch.arange(0.0, 15.01, 0.25)
 MARGIN_HARM, AS_GOOD = 0.002, 0.005        # shares of the time: harm in the normal mode; less than this is no difference in Rescue
@@ -64,8 +64,9 @@ def harm(task):
     path, size, device, free, normal = task
     torch.set_num_threads(1)
     net = exams.network(path, device)
+    # The same songs for both. Normal mode: twelve moments of every stretch, in a row; the planner asks all the time and holds what it took.
     x = songs.make(size, 64, torch.Generator().manual_seed(2026 + free), "cpu", bank=corpus.Bank(exam=True), real=1.0, live=True, unset=float(free), singers=steady,
-                   amount=0.0 if normal else exams.AMOUNT)                       # the same songs for both
+                   amount=0.0 if normal else exams.AMOUNT, tries=12 if normal else 4)
     x.pop("split")
     notes, logp, calm = exams.read(net, x)
     near, w = nearest(x["heard"], x["mask"]), x["weight"] * (x["label"] >= 0)
@@ -74,9 +75,7 @@ def harm(task):
         right = lambda said: ((said == x["label"]) * w).sum((1, 2)) / w.sum((1, 2)).clamp(min=1e-9)
         old = right(exams.released(x))
         return torch.stack([right(choose(notes, logp, calm, x["heard"], x["mask"], g.item())) - old for g in STEPS]), old.mean()
-    best = logp.argmax(-1, keepdim=True)
-    meant, odds = notes.gather(-1, best)[..., 0], (logp.gather(-1, best) - (logp * (notes == near[..., None])).sum(-1, keepdim=True))[..., 0]
-    return torch.stack([lost(torch.where(odds > m, meant, near)) for m in STEPS])
+    return torch.stack([lost(overrule(notes, logp, x["seconds"], x["heard"], x["mask"], m.item())) for m in STEPS])
 
 
 def main():

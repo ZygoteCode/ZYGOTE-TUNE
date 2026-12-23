@@ -45,7 +45,7 @@ void IntentDecoder::setContext (const Context& c) noexcept
     const int from = none ? 24 : 24 + c.root;
     if (from != origin || c.mask != context.mask || c.minor != context.minor || context.root < 0)
     {
-        filter.move ((float) (origin - from));
+        filter.move (origin - from);
         filter.setKey (c.mask, c.minor);
         net.begin (c.mask, c.minor);
         arrived = false;

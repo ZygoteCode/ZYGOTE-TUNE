@@ -113,7 +113,7 @@ def released(x, amount=0.6):
 def network(path, device="cpu"):
     """A trained network, with the guard calibrate.py found for it (0 before). On the card everything is computed in 32 bits, as in the
     plug-in."""
-    filter.HALF = False
+    filter.HALF = set()
     z = torch.load(path, map_location=device, weights_only=True)
     net = intent.IntentNet(**z["config"]).to(device)
     net.load_state_dict(z["weights"])
@@ -140,12 +140,9 @@ def answers(net, x):
 
 
 def careful(net, x, margin):
-    """What it would play in the normal mode, where nobody said anything of the singer: the nearest note unless another one is exp(margin)
-    times more likely."""
+    """What it would play in the normal mode, where nobody said anything of the singer."""
     notes, logp, _ = read(net, x | dict(bold=torch.zeros_like(x["bold"])))
-    near, best = nearest(x), logp.argmax(-1, keepdim=True)
-    odds = logp.gather(-1, best)[..., 0] - (logp * (notes == near[..., None])).sum(-1)
-    return torch.where(odds > margin[bool(x["mask"].all())], notes.gather(-1, best)[..., 0], near)
+    return intent.overrule(notes, logp, x["seconds"], x["heard"], x["mask"], margin[bool(x["mask"].all())])
 
 
 def difference(x_all, songs_, a, b, draws=2000):

@@ -175,6 +175,44 @@ TEST_CASE ("Passing notes teach the filter next to nothing", "[intent]")
     CHECK (voice.sing (6408.0) == 64);
 }
 
+TEST_CASE ("With no key a singer between two semitones keeps one name for every note", "[intent]")
+{
+    // 55 cents flat is as well 45 sharp in the next key: whichever is chosen, it is the same for the whole song, also when the singer drifts.
+    for (double drift : { 0.0, -0.4, 0.4 })
+    {
+        Voice voice (kEverything);
+        int k = 0, name = 99;
+        for (int time = 0; time < 6; ++time)
+            for (int n : kSong)
+            {
+                const int said = voice.sing (100.0 * (60 + n) - 55.0 + 12.0 * ((n * 5 + time) % 3 - 1) + drift * k) - (60 + n);
+                if (++k > 16)
+                {
+                    name = name == 99 ? said : name;
+                    CHECK (said == name);
+                }
+            }
+        CHECK ((name == 0 || name == -1));
+    }
+}
+
+TEST_CASE ("What comes next follows from the last note that rested", "[intent]")
+{
+    SongFilter filter;
+    filter.prepare();
+    filter.setKey (kMajorScale, false);
+    SongFilter::Rows before {}, after {}, later {};
+    filter.expect (before);
+    CHECK (std::abs (before[26] - before[38]) < 1.0e-6f); // nothing was sung: any octave
+    filter.learn (24.0f, 0.4f, 0.25f);
+    filter.expect (after);
+    CHECK (after[26] > 2.0f * after[38]);                 // a step from C to D, not to the D above
+    CHECK (after[25] < 1.0e-6f);                          // outside the key
+    filter.learn (24.9f, 0.05f, 0.005f);                  // a piece of the way is no note
+    filter.expect (later);
+    CHECK (std::abs (later[26] - after[26]) < 1.0e-3f);
+}
+
 TEST_CASE ("An arpeggio is known for what it is", "[intent]")
 {
     SongFilter filter;
