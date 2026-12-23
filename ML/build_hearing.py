@@ -28,6 +28,7 @@ EXAM = ROOT / "Research" / "Signals" / "generated" / "real" / "rescue" / "truth"
 WORK = ROOT / "Research" / "Signals" / "generated" / "hearing"
 SHIFTS = (-87.5, -62.5, -37.5, -12.5, 12.5, 37.5, 62.5, 87.5)                    # cents
 LOOKS, SCRAPS, NONE = 8, 3, 9
+ARRIVING = 0.03                                                                  # seconds in which nobody can say which of two notes is sung, as in the exams
 COLUMNS = ["time_s", "voiced", "f0_hz", "cents", "confidence", "voicing", "periodicity", "level_db", "voice_state"]
 ANALYSIS = {"live": ["--lag", "0", "--track", "live"], "standard": ["--lag", "4"]}
 SCALES = ([0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], list(range(12)))        # the third: nobody set a key
@@ -71,9 +72,12 @@ def key_of(song, table):
 
 
 def plan(exe, folder, out, ahead, root, minor):
-    shutil.rmtree(out, ignore_errors=True)
-    subprocess.run([exe, "--plan", str(folder), str(out), "--lookahead", str(ahead), "--set", f"key={root}", "--set", f"scale={(1, 2, 0)[minor]}", "--set", "rescue=1",
-                    "--set", "rescueMemory=1"], check=True, capture_output=True)
+    done = out / "done"                                                           # by this very program
+    if not done.exists() or done.stat().st_mtime < Path(exe).stat().st_mtime:
+        shutil.rmtree(out, ignore_errors=True)
+        subprocess.run([exe, "--plan", str(folder), str(out), "--lookahead", str(ahead), "--set", f"key={root}", "--set", f"scale={(1, 2, 0)[minor]}", "--set", "rescue=1",
+                        "--set", "rescueMemory=1"], check=True, capture_output=True)
+        done.touch()
     return {f.stem: (np.fromfile(f, np.float32).reshape(-1, 5).astype(float), np.fromfile(f.with_suffix(".look"), np.float32).reshape(-1, 6).astype(float)) for f in out.glob("*.str")}
 
 
@@ -116,7 +120,7 @@ def copy(song, who, told, looks, shift, root, minor, rng, mains, edges, count):
         L, near = e[i] - s[i], i > 0 and s[i] - e[i - 1] < 0.1
         count["lost"].append((L, j < 0))
         if near and carried[i - 1] >= 0 and j >= 0:
-            count["joined"].append((abs(n[i] - n[i - 1]), s[i] - e[i - 1], j == carried[i - 1]))
+            count["joined"].append((abs(n[i] - n[i - 1]), s[i] - e[i - 1], j == carried[i - 1], min(L, e[i - 1] - s[i - 1])))
         if j < 0:
             groups.append(None)
         elif groups and groups[-1] and groups[-1][2] == j:
@@ -132,18 +136,19 @@ def copy(song, who, told, looks, shift, root, minor, rng, mains, edges, count):
 
         def own(t, first=first, last=last):
             i = np.searchsorted(s + 0.0, t, side="right") - 1
-            sung = (i >= 0) & (t <= e[np.clip(i, 0, None)] + 0.02)
-            return np.where(~sung, NONE, np.where(i < first, -1, np.where(i > last, 1, 0)))
+            sung = (i >= 0) & (t >= s[np.clip(i, 0, None)] + ARRIVING) & (t <= e[np.clip(i, 0, None)] + 0.02)
+            return np.where(sung & (i >= first) & (i <= last), 0, NONE)           # the musicians write a border some hundredths of a second off
         L, y = e[last] - s[first], voice(g)
-        mains.append(np.r_[L, border(y, root, minor), told[j, 2] / L, told[j, 4] / told[j, 2], told[j, 1] / 100 - y, first == last, moments(j, told, looks, start, end, own, rng).ravel()])
+        mains.append(np.r_[L, border(y, root, minor), told[j, 2] / L, told[j, 4] / told[j, 2], told[j, 1] / 100 - y, np.ptp(n[first:last + 1]), moments(j, told, looks, start, end, own, rng).ravel()])
         if not after:
             continue
+        y = n[last]                                                              # the way goes from the last note of this stretch to the first of the next
         i2, k = after[0], after[2]
         between = [q for q in range(j + 1, k)]
         if len(between) > SCRAPS or i2 != last + 1:
             count["many"].append(1)
             continue
-        y2 = voice(after)
+        y2 = n[i2]
         row = [y2 - y, max(0.0, s[i2] - e[last]), L, e[after[1]] - s[i2], border(y, root, minor)[0], border(y2, root, minor)[0], told[k, 3] if told[k, 3] < 9.9 else 0.0]
         for q in between:
             p = told[q, 1] / 100
@@ -152,7 +157,7 @@ def copy(song, who, told, looks, shift, root, minor, rng, mains, edges, count):
 
             def own2(t, last=last, i2=i2):
                 i = np.searchsorted(s, t, side="right") - 1
-                sung = (i >= 0) & (t <= e[np.clip(i, 0, None)] + 0.02)
+                sung = (i >= 0) & (t >= s[np.clip(i, 0, None)] + ARRIVING) & (t <= e[np.clip(i, 0, None)] + 0.02)
                 return np.where(sung & (i == last), 0, np.where(sung & (i == i2), 1, NONE))
             m = moments(q, told, looks, start, end, own2, rng)
             row += [1.0, told[q, 2], told[q, 4], told[q, 3], how, value, *m.ravel()]
@@ -179,8 +184,7 @@ def main():
             song, shift = job
             root, minor = scale[song]
             d = WORK / f"{song}_{mode}_{shift:+.0f}"
-            shutil.rmtree(d, ignore_errors=True)
-            d.mkdir(parents=True)
+            d.mkdir(parents=True, exist_ok=True)
             z = np.fromfile(tracks / mode.split("_")[0] / f"{song}.trk", np.float32).reshape(-1, 9)
             z[:, 3] += np.where(z[:, 1] > 0.5, shift, 0)
             z[:, 2] *= np.where(z[:, 1] > 0.5, 2 ** (shift / 1200), 1).astype(np.float32)
@@ -193,13 +197,18 @@ def main():
             for who in ("A1", "A2"):
                 copy(song, who, told, looks, shift, *scale[song], rng, mains, edges, count)
         mains, edges = np.array(mains, np.float32), np.array(edges, np.float32)
-        good = np.abs(mains[:, 4]) < 1.0                                          # an octave error or a note the musician heard elsewhere teaches nothing
+        # An octave error or a note the musician heard elsewhere teaches nothing. Nor does a stretch that carried two different notes say how
+        # one note is heard: the simulator joins notes itself.
+        good = (np.abs(mains[:, 4]) < 1.0) & (mains[:, 5] < 0.5)
         out[f"{mode}_mains"], out[f"{mode}_edges"] = mains[good], edges
         lost, joined = np.array(count["lost"], float), np.array(count["joined"], float)
         cut = lambda x, lo, hi: (x >= lo) & (x < hi)
         print(f"{mode}: {len(songs)} songs, {len(mains)} mains ({(~good).mean():.1%} thrown away), {len(edges)} edges ({np.mean(count['many']):.1%} too long), scraps in each {edges[:, 7::6 + 4 * LOOKS].sum(1).mean():.2f}")
         print("  never told, by length:", [f"<{hi}: {lost[cut(lost[:, 0], lo, hi), 1].mean():.2f}" for lo, hi in ((0, .08), (.08, .12), (.12, .2), (.2, .4), (.4, 9))])
-        print("  joined, pause < 20 ms | 20-100 ms:", {name: [round(float(joined[cut(joined[:, 0], lo, hi) & cut(joined[:, 1], a, b), 2].mean()), 2) for a, b in ((-9, .02), (.02, .1))] for name, lo, hi in (("same", 0, .5), ("semitone", .5, 1.5), ("tone", 1.5, 2.5), ("wider", 2.5, 99))})
+        for name, lo, hi in (("same", 0, .5), ("semitone", .5, 1.5), ("tone", 1.5, 2.5), ("wider", 2.5, 99)):
+            print(f"  joined, {name:9s} by length of the shorter one, pause < 20 ms | 20-100 ms:", " | ".join(" ".join(
+                f"<{h}: {joined[k, 2].mean():.3f} ({k.sum()})" for l, h in ((0, .08), (.08, .12), (.12, .2), (.2, .4), (.4, 9))
+                for k in [cut(joined[:, 0], lo, hi) & cut(joined[:, 1], a, b) & cut(joined[:, 3], l, h)]) for a, b in ((-9, .02), (.02, .1))))
     np.savez_compressed(ROOT / "ML" / "data" / "hearing.npz", **out)
     print("written ML/data/hearing.npz")
 

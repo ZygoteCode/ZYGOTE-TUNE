@@ -1,13 +1,18 @@
 """The whole thing after the go-ahead: both networks, calibration, export, check in the C++ engine, the exams.
 
     python -m zt_ml.run_all [--minutes 45] [--wait] [--dry]
+    python -m zt_ml.run_all --rehearse          everything but the training: two tiny networks, one minute each on the processor, then every
+                                                part that follows, so that nothing goes wrong for the first time after the real one
 
 Goes on where it stopped: a finished part is not done twice, unless something it is made from is newer. ML/runs/stop ends the part
-that is running; the same command goes on from there. The exams run on the processor, a few at a time.
+that is running; the same command goes on from there. Calibration and exams use the card too (seconds instead of minutes), in 32 bits;
+what the C++ planner does runs on the processor. How long every part took is written in ML/runs/<live network>.times.json.
 """
 from __future__ import annotations
 
 import argparse
+import json
+import shutil
 import subprocess
 import sys
 import time
@@ -18,7 +23,7 @@ ML = Path(__file__).resolve().parents[1]
 RUNS, ROOT = ML / "runs", ML.parent
 RENDER = ROOT / "build" / "release" / "Tools" / "zygote_tune_render.exe"
 LIVE = 25 / 45                                                                   # share of the time for the live network
-NEEDED = [ML / "data" / n for n in ("melodies.npz", "hearing.npz", "replay-voices-live.npz", "replay-songs-live.npz")] + [RENDER]
+NEEDED = [ML / "data" / n for n in ("melodies.npz", "hearing.npz", "replay-voices-live.npz", "replay-voices-live-free.npz", "replay-songs-live.npz", "replay-songs-live-free.npz")] + [RENDER]
 
 
 def main():
@@ -26,37 +31,51 @@ def main():
     ap.add_argument("--minutes", type=float, default=45, help="of training on the graphics card, for both networks together")
     ap.add_argument("--wait", action="store_true", help="start when nobody else is computing on the card")
     ap.add_argument("--dry", action="store_true", help="only say what would be done")
+    ap.add_argument("--rehearse", action="store_true", help="tiny networks on the processor, then every other part for real")
     a = ap.parse_args()
     if lost := [str(p) for p in NEEDED if not p.exists()]:
         sys.exit("missing: " + ", ".join(lost))                                  # now, not after an hour
+    names = ("rehearsal-live", "rehearsal-studio") if a.rehearse else ("intent-live", "intent-studio")
+    if a.rehearse and not a.dry:
+        for n in names:
+            shutil.rmtree(RUNS / n, ignore_errors=True)
+            (RUNS / f"{n}.ztn").unlink(missing_ok=True)
     py = [sys.executable, "-m"]
-    train = py + ["zt_ml.train_intent"] + (["--wait"] if a.wait else [])
-    live, studio, weights, whole = RUNS / "intent-live" / "net.pt", RUNS / "intent-studio" / "net.pt", RUNS / "intent-live.ztn", RUNS / "intent-studio.ztn"
-    exam = lambda net, s: (f"exam: {s}", py + ["zt_ml.exams", str(net), "--sets", s])
+    train = py + ["zt_ml.train_intent"] + (["--device", "cpu", "--d", "32", "--layers", "2", "--fresh"] if a.rehearse else ["--wait"] if a.wait else [])
+    minutes = (1.0, 1.0) if a.rehearse else (a.minutes * LIVE, a.minutes * (1 - LIVE))
+    live, studio = (RUNS / n / "net.pt" for n in names)
+    weights, whole = (RUNS / f"{n}.ztn" for n in names)
+    where = ["--device", "cpu" if a.rehearse else "cuda"]
+    exam = lambda net, *sets: [(f"exam: {s}", py + ["zt_ml.exams", str(net), "--normal", "--sets", s] + where) for s in (sets if a.rehearse else [",".join(sets)])]
     bench = lambda script, *more: [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-I", str(ROOT / "Research" / "Python" / script), *more]
-    engines = [f"{RENDER}::rescue=1", f"{RENDER}::rescue=1 rescueMemory=1", f"{RENDER}::rescue=1 rescueMemory=1 model={weights}"]
-    free = [e + " scale=0" for e in engines]
+    rescue = [f"{RENDER}::rescue=1", f"{RENDER}::rescue=1 rescueMemory=1", f"{RENDER}::rescue=1 rescueMemory=1 model={weights}"]
+    normal = [f"{RENDER}::rescue=0", f"{RENDER}::smartNotes=1", f"{RENDER}::smartNotes=1 model={weights}"]
+    take = [f"{RENDER}::rescue=1 rescueMemory=1 take=1", f"{RENDER}::rescue=1 rescueMemory=1 take=1 model={whole}"]
+    free = lambda engines: [e + " scale=0" for e in engines]
+    song = lambda what, mode, engines: (f"whole songs, {what}, {mode}", bench("run_song_benchmark.py", "--mode", mode, "--workers", "2", *engines))
     # name, commands that may run side by side, what they make, what it is made from
-    parts = [("the live network", [("", train + ["--name", "intent-live", "--minutes", f"{a.minutes * LIVE:.1f}"])], live, []),
-             ("the studio network", [("", train + ["--name", "intent-studio", "--studio", "--minutes", f"{a.minutes * (1 - LIVE):.1f}"])], studio, []),
-             ("never hurting a singer in tune", [("", py + ["zt_ml.calibrate", str(live)])], live.with_name("safety.json"), [live]),
+    parts = [("the live network", [("", train + ["--name", names[0], "--minutes", f"{minutes[0]:.1f}"])], live, []),
+             ("the studio network", [("", train + ["--name", names[1], "--studio", "--minutes", f"{minutes[1]:.1f}"])], studio, []),
+             ("never hurting a singer in tune", [("", py + ["zt_ml.calibrate", str(live)] + where)], live.with_name("safety.json"), [live]),
              ("weights for the plug-in", [("", py + ["zt_ml.export", str(live), str(weights)])], weights, [live, live.with_name("safety.json")]),
              ("weights for the studio", [("", py + ["zt_ml.export", str(studio), str(whole)])], whole, [studio]),
-             ("the same answers in the C++ engine", [("", [str(RENDER), "--check-model", str(w)]) for w in (weights, whole)], None, []),
-             ("exams", [exam(live, s) for s in ("voices-live", "voices-live-free", "songs-live", "songs-live-free", "corpus", "corpus-free")]
-              + [exam(studio, s) for s in ("voices-studio", "voices-studio-free", "songs-studio", "songs-studio-free", "corpus-studio")], None, []),
-             ("the real planner", [(f"whole songs, {m}", bench("run_song_benchmark.py", "--mode", m, "--workers", "2", *engines, *free)) for m in ("live", "standard")]
-              + [("91 recorded melodies", bench("run_rescue_benchmark.py", "--modes", "standard,live", "--workers", "2", *engines))], None, [])]
-    begin = time.time()
+             ("the same answers in the C++ engine", [(w.stem, [str(RENDER), "--check-model", str(w)]) for w in (weights, whole)], None, []),
+             ("exams", exam(live, "voices-live", "voices-live-free", "songs-live", "songs-live-free", "corpus", "corpus-free")
+              + exam(studio, "voices-studio", "voices-studio-free", "songs-studio", "songs-studio-free", "corpus-studio"), None, []),
+             ("the real planner", [song("Rescue", m, rescue + free(rescue)) for m in ("live", "standard")]
+              + [song("normal mode", "live", normal + free(normal)), song("the take read again", "standard", take + free(take))]
+              + [("91 recorded melodies", bench("run_rescue_benchmark.py", "--modes", "standard,live", "--workers", "2", *rescue, *normal))], None, [])]
+    begin, took = time.time(), {}
     for what, commands, result, sources in parts:
         if result is not None and result.exists() and all(s.exists() and s.stat().st_mtime <= result.stat().st_mtime for s in sources):
             print(f"-- {what}: done before", flush=True)
             continue
-        print(f"-- {what}  ({(time.time() - begin) / 60:.0f} min so far)", flush=True)
+        print(f"-- {what}  ({(time.time() - begin) / 60:.1f} min so far)", flush=True)
         if a.dry:
             for _, c in commands:
                 print("   " + " ".join(c))
             continue
+        since = time.time()
         if len(commands) == 1:
             bad = subprocess.run(commands[0][1], cwd=ML).returncode != 0
         else:
@@ -65,10 +84,14 @@ def main():
             for (name, _), r in zip(commands, done):
                 print(f"   {name}\n{r.stdout.rstrip()}" + (f"\n{r.stderr.rstrip()}" if r.returncode else ""), flush=True)
             bad = any(r.returncode for r in done)
+        took[what] = round((time.time() - since) / 60, 2)
         if (RUNS / "stop").exists():
             sys.exit("stopped by ML/runs/stop")
         if bad or (result is not None and not result.exists()):
             sys.exit(f"{what}: failed")
+    if not a.dry:
+        (RUNS / f"{names[0]}.times.json").write_text(json.dumps(took, indent=1), encoding="utf-8")
+        print("minutes: " + ", ".join(f"{k} {v}" for k, v in took.items()) + f"; all {(time.time() - begin) / 60:.1f}")
 
 
 if __name__ == "__main__":

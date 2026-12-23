@@ -17,7 +17,13 @@ import numpy as np
 import torch
 
 TABLES = Path(__file__).resolve().parents[1] / "data" / "hearing.npz"
-JOINED = [[0.62, 0.12, 0.03, 0.0], [0.01, 0.02, 0.0, 0.0], [0.0] * 4]            # notes heard as one: pause < 20 ms, 20-100, longer; same pitch, semitone, tone, wider
+# How often two notes are heard as one, measured on the same songs (build_hearing.py prints it): with a key set, with none; pause < 20 ms, 20-100;
+# same pitch, semitone, tone, wider; length of the shorter one, under 0.08 s, 0.12, 0.2, 0.4 and beyond.
+JOINED = [[[[0.59, 0.58, 0.68, 0.54, 0.47], [0.26, 0.38, 0.48, 0.42, 0.0], [0.19, 0.12, 0.07, 0.03, 0.0], [0.02, 0.015, 0.0, 0.0, 0.0]],
+           [[0.0, 0.05, 0.0, 0.0, 0.0], [0.055, 0.14, 0.075, 0.085, 0.0], [0.027, 0.01, 0.01, 0.0, 0.0], [0.0] * 5]],
+          [[[0.47, 0.52, 0.59, 0.51, 0.44], [0.245, 0.33, 0.31, 0.235, 0.0], [0.125, 0.06, 0.018, 0.0, 0.0], [0.02, 0.017, 0.0, 0.0, 0.0]],
+           [[0.0, 0.05, 0.0, 0.0, 0.0], [0.067, 0.086, 0.03, 0.053, 0.0], [0.0, 0.0, 0.012, 0.0, 0.0], [0.0] * 5]]]
+SHORTER = (0.08, 0.12, 0.2, 0.4)
 LOST_AT, LOST = [math.log(v) for v in (0.05, 0.07, 0.10, 0.15)], [0.55, 0.32, 0.03, 0.01]
 # Pauses between two notes of a phrase, consonants mostly, in seconds: 17 quantiles; same pitch, semitone, tone, wider. In scores they are zero.
 PAUSES = [[0.000, 0.000, 0.006, 0.012, 0.017, 0.023, 0.029, 0.046, 0.075, 0.099, 0.116, 0.134, 0.145, 0.180, 0.203, 0.273, 0.401],
@@ -98,7 +104,8 @@ def hear(note, y, dur, gap, mask, singer, gen: torch.Generator, length, tries=4,
 
     # Notes heard as one, and short ones not heard at all.
     kind = torch.diff(note, dim=1, prepend=note[:, :1]).abs().clamp(max=3)
-    p = torch.tensor(JOINED, device=device)[(gap >= 0.02).long() + (gap >= 0.10).long(), kind]
+    shorter = torch.bucketize(torch.minimum(dur, torch.cat([dur[:, :1], dur[:, :-1]], 1)), torch.tensor(SHORTER, device=device))
+    p = torch.tensor(JOINED, device=device)[mask.all(1).long()[:, None], (gap >= 0.02).long(), kind, shorter] * (gap < 0.10)
     group = torch.cumsum(~((r(B, S) < p) & (order > 0)), 1) - 1
     zero = torch.zeros(B, S, device=device)
     size = zero.scatter_add(1, group, dur)
@@ -123,17 +130,18 @@ def hear(note, y, dur, gap, mask, singer, gen: torch.Generator, length, tries=4,
     live = torch.zeros(B, 1, dtype=torch.bool, device=device) if studio else (r(B, 1) < 0.5) if live is None else torch.full((B, 1), bool(live), device=device)
     kind = live.long()[:, 0] + 2 * mask.all(1)                                   # with no key the tracker may stop at any semitone
     pick = lambda n: n[kind, 0][:, None, None] + torch.minimum((r(B, S, CANDIDATES) * n[kind, 1][:, None, None]).long(), n[kind, 1][:, None, None] - 1)
-    length_, edge_ = torch.log(span), border(pitch, mask)
+    came, goes = y.gather(1, first), y.gather(1, last)                           # the first and the last of the notes heard as one
+    length_, edge_, leaving, coming = torch.log(span), border(pitch, mask), border(goes, mask), border(came, mask)
     k = pick(many)
     far = (length_[..., None] - torch.log(mains[k, 0].clamp(min=0.02))).abs() / 0.15 + (edge_[..., None] - mains[k, 1]).abs() / 0.15
     main = k.gather(2, far.argmin(2, keepdim=True))[..., 0]
     nxt = lambda v: torch.cat([v[:, 1:], v[:, -1:]], 1)
-    step, pause = nxt(pitch) - pitch, (nxt(begin) - finish).clamp(min=0)
+    step, pause = nxt(came) - goes, (nxt(begin) - finish).clamp(min=0)
     k = pick(more)
     e = edges[k][..., :EDGE - 1]
     far = (step[..., None] - e[..., 0]).abs() / (0.35 + 0.25 * step[..., None].abs()) + torch.log((pause[..., None] + 0.01) / (e[..., 1] + 0.01)).abs() \
         + (length_[..., None] - torch.log(e[..., 2].clamp(min=0.02))).abs() / 0.4 + (nxt(length_)[..., None] - torch.log(e[..., 3].clamp(min=0.02))).abs() / 0.4 \
-        + (edge_[..., None] - e[..., 4]).abs() / 0.3 + (nxt(edge_)[..., None] - e[..., 5]).abs() / 0.3
+        + (leaving[..., None] - e[..., 4]).abs() / 0.3 + (nxt(coming)[..., None] - e[..., 5]).abs() / 0.3
     edge = k.gather(2, far.argmin(2, keepdim=True))[..., 0]
 
     # The stretches in the order they are told: a note, the scraps on the way to the next one.
@@ -144,8 +152,7 @@ def hear(note, y, dur, gap, mask, singer, gen: torch.Generator, length, tries=4,
     most = silent.argmax(2, keepdim=True)
     silent = silent.scatter(2, most, (silent.gather(2, most) + (pause - e[..., 1])[..., None]).clamp(0, 10))
     how, value = scraps[..., 4], scraps[..., 5]
-    y2 = nxt(pitch)
-    way = torch.where(how == 0, pitch[..., None] + value * step[..., None], torch.where(how == 1, pitch[..., None], y2[..., None]) + value)
+    way = torch.where(how == 0, goes[..., None] + value * step[..., None], torch.where(how == 1, goes[..., None], nxt(came)[..., None]) + value)
     flag = torch.cat([there[..., None], (scraps[..., 0] > 0) & (order < groups[:, None] - 1)[..., None]], 2).reshape(B, 4 * S)
     row = lambda a, b: torch.cat([a[..., None], b], 2).reshape(B, 4 * S)
     lasts = span * m[..., 2].clamp(0.2, 1.6)
@@ -170,17 +177,28 @@ def hear(note, y, dur, gap, mask, singer, gen: torch.Generator, length, tries=4,
     if studio:
         looks, tries = None, 1
     else:
-        some = (r(B, J, tries) * LOOKS).long()
-        looks = looks.gather(2, some[..., None].expand(B, J, tries, 4))
-        ratio = torch.where(slot == 0, out["dur"] / (mains[of(main), 0] * mains[of(main), 2]).clamp(min=0.01), torch.ones_like(out["dur"]))[..., None]
-        now = of(begin)[..., None] + looks[..., 0] * ratio / out["dur"][..., None].clamp(min=0.01) * of(span)[..., None]
+        # A moment anywhere in the stretch, and what was heard of the real one after as many seconds: a voice settles in its own time, however
+        # long the note. Once the real one is over it goes on as in its second half.
+        u, a_note = r(B, J, tries), (slot == 0)[..., None]
+        t, took = u * out["dur"][..., None], (mains[of(main), 0] * mains[of(main), 2]).clamp(min=0.01)[..., None]
+        beyond = a_note & (t >= took)
+        some = torch.where(beyond, 0.5 + 0.5 * r(B, J, tries), torch.where(a_note, t / took, u))
+        looks = looks.gather(2, (some * LOOKS).long().clamp(max=LOOKS - 1)[..., None].expand(B, J, tries, 4))
+        seconds = torch.where(beyond, t, looks[..., 0])
+        now = of(begin)[..., None] + u * of(span)[..., None]
         own = (torch.searchsorted(start, now.reshape(B, J * tries), right=True).reshape(B, J, tries) - 1).clamp(min=0)
         own = torch.minimum(torch.maximum(own, f1[..., None]), l1[..., None])
         c = looks[..., 3]
-        index = torch.where((slot == 0)[..., None], torch.where(c == 0, own, torch.where(c < 0, (f1[..., None] - 1).clamp(min=0), (l1[..., None] + 1).clamp(max=S - 1))), torch.where(c == 0, l1[..., None], f2[..., None]))
-        sung = note.gather(1, index.reshape(B, J * tries)).reshape(B, J, tries)
-        out |= dict(label=torch.where((c == NONE) | ~inside[..., None], -1, sung), heard=out["y"][..., None] + looks[..., 2] * shake[..., None], seconds=looks[..., 0] * ratio,
-                    rested=looks[..., 1] * ratio, weight=(out["dur"] * inside)[..., None].expand(B, J, tries) / tries)
+        index = torch.where(a_note, own, torch.where(c == 0, l1[..., None], f2[..., None]))
+        there_ = lambda v: v.gather(1, index.reshape(B, J * tries)).reshape(B, J, tries)
+        # Of notes heard as one the plug-in hears the mean so far.
+        sums = [torch.cumsum(v, 1) - v for v in ((dur * y).double(), dur.double())]
+        part = torch.minimum((now - there_(start)).clamp(min=1e-3), there_(dur))
+        above, below = (there_(v) - v.gather(1, f1)[..., None] for v in sums)
+        mean = ((above + part * there_(y)) / (below + part)).to(y.dtype)
+        heard = torch.where(a_note, mean + (mains[of(main), 4] * shake)[..., None], out["y"][..., None]) + looks[..., 2] * shake[..., None]
+        out |= dict(label=torch.where((c == NONE) | ~inside[..., None], -1, there_(note)), heard=heard, seconds=seconds, rested=looks[..., 1] * seconds / looks[..., 0].clamp(min=0.0025),
+                    weight=(out["dur"] * inside)[..., None].expand(B, J, tries) / tries)
     ends = torch.where((code == 0).sum(2) >= (code == 1).sum(2), note.gather(1, l1), note.gather(1, f2))
     whole = torch.where(slot == 0, of(label), torch.where((code == NONE).sum(2) > LOOKS // 2, -1, ends))
     out["whole"] = torch.where(inside, whole, -1)

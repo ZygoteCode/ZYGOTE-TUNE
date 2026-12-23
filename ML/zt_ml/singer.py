@@ -24,18 +24,24 @@ def length_factor(seconds, power=0.45):
     return (seconds.clamp(0.06, 4.0) / REFERENCE) ** -power
 
 
-def draw(batch: int, gen: torch.Generator, device="cpu"):
+def draw(batch: int, gen: torch.Generator, device="cpu", bold=None):
     """Parameters of `batch` singers, in semitones. Each habit is drawn by itself: a steady singer may be flat, a
-    singer in tune may be erratic. Two in five are precise: most people who use a corrector sing decently, and must not lose by it."""
+    singer in tune may be erratic. bold (batch): what the user said of the singer with Rescue Amount, 0 (nothing: the normal mode) to 1.
+    So often the singer is one of those who need Rescue; otherwise anybody, and then two in five are precise: most people who
+    use a corrector sing decently, and must not lose by it. The filter expects the same two crowds (filter.CROWDS)."""
     n = lambda: torch.randn(batch, 1, generator=gen, device=device)
     r = lambda: torch.rand(batch, 1, generator=gen, device=device)
+    needy = r() < (torch.zeros(batch, 1, device=device) if bold is None else bold[:, None])
     kind, sort, track = r(), r(), r() < 0.5
-    error = 0.9 * torch.where(kind < 0.40, 0.05 + 0.09 * r(), torch.where(kind < 0.72, 0.12 + 0.20 * r(), torch.where(kind < 0.91, 0.28 + 0.34 * r(), 0.55 + 0.60 * r())))
+    either = lambda a, b: torch.where(needy, a, b)
+    error = 0.9 * torch.where(kind < either(0.15, 0.40), 0.05 + 0.09 * r(), torch.where(kind < either(0.45, 0.72), 0.12 + 0.20 * r(),
+                                                                                      torch.where(kind < either(0.78, 0.91), 0.28 + 0.34 * r(), 0.55 + 0.60 * r())))
     loose = (error / 0.5).clamp(max=1.0)
     alone = n() * torch.where(sort < 0.40, 0.14, torch.where(sort < 0.80, 0.50, 0.90))
     over = -0.10 + n() * torch.where(sort < 0.65, 0.12, torch.where(sort < 0.90, 0.40, 0.90))
+    lost = n() * torch.where(sort < 0.35, 0.25, torch.where(sort < 0.75, 0.55, 0.95))
     wander = (0.010 + 0.025 * r() + 0.025 * r() * loose) * torch.where(r() < 0.15, 2.5, 1.0)   # 17 cents in 50 notes
-    return {"offset": torch.where(track, over, alone).clamp(-2.4, 2.4), "squeeze": torch.where(r() < 0.10 + 0.35 * loose, 1.0 - 0.38 * r(), 0.985 + 0.025 * n()), "error": error,
+    return {"offset": either(lost, torch.where(track, over, alone)).clamp(-2.4, 2.4), "squeeze": torch.where(r() < either(0.40, 0.10 + 0.35 * loose), 1.0 - 0.38 * r(), 0.985 + 0.025 * n()), "error": error,
             "power": 0.20 + 0.40 * r(), "wander": torch.where(track, 0.2 * wander, wander), "follow": torch.where(track, 0.15 * r(), -0.10 + 0.25 * r() + 0.40 * r() * loose),
             "blur": 0.25 * r(), "short": 0.03 * r(), "middle": 0.05 * r() * loose, "wrong": 0.03 * r() * loose, "habit": 0.2 + 0.7 * r(), "low": 2.0 * r(),
             "lean": torch.where(track, 0.20 * r(), 0.05 * r())}

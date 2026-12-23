@@ -23,7 +23,7 @@ for d, rounds, live in ((32, 3, True), (64, 2, True), (32, 3, False)):
             if name not in ("prior",):
                 p.add_(0.12 * torch.randn_like(p))
     with tempfile.TemporaryDirectory() as folder:
-        export.write(net, Path(folder) / "try.ztn", {"what": "random"}, {"margin": [3.0, 4.0], "guard": 1.5})
+        export.write(net, Path(folder) / "try.ztn", {"what": "random"}, {"margin": [3.0, 4.0], "guard": [1.5, 0.8]})
         r = subprocess.run([sys.argv[1], "--check-model", str(Path(folder) / "try.ztn")], capture_output=True, text=True)
     print(r.stdout.strip(), r.stderr.strip())
     assert r.returncode == 0

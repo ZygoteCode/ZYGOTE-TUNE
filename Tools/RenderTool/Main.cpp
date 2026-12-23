@@ -63,6 +63,7 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     else if (key == "rescueGuide") c.rescueGuide = v != 0.0;
     else if (key == "rescueAuto") c.rescueAuto = v != 0.0;
     else if (key == "rescueMemory") c.rescueMemory = v != 0.0;
+    else if (key == "smartNotes") c.smartNotes = v != 0.0;
     else if (key == "sustainThr") c.sustainThresholdMs = v;
     else if (key == "shortResp") c.shortNoteResponse = v;
     else if (key == "natSustain") c.naturalSustain = v;
@@ -123,14 +124,14 @@ int checkModel (const std::string& path)
     long long same = 0, looks = 0, compared = 0;
     using Clock = std::chrono::steady_clock;
     const auto since = [] (Clock::time_point a) { return std::chrono::duration<double, std::micro> (Clock::now() - a).count(); };
-    for (std::size_t at = 0; at + 3 < model->check.size();)
+    for (std::size_t at = 0; at + 4 < model->check.size();)
     {
         const float* c = model->check.data() + at;
         const int stretches = (int) c[0];
-        decoder.setContext ({ 0, (std::uint16_t) c[1], c[2] > 0.5f, 0, 0.6 });
+        decoder.setContext ({ 0, (std::uint16_t) c[1], c[2] > 0.5f, 0, true, c[3], 1.0 });
         decoder.reset();
-        at += 3 + (std::size_t) stretches * (7 + IntentDecoder::kAround);
-        const auto row = [c] (int j) { return c + 3 + j * (7 + IntentDecoder::kAround); }; // pitch, length, rest, pause; pitch, seconds, rest of a look; answers
+        at += 4 + (std::size_t) stretches * (7 + IntentDecoder::kAround);
+        const auto row = [c] (int j) { return c + 4 + j * (7 + IntentDecoder::kAround); }; // pitch, length, rest, pause; pitch, seconds, rest of a look; answers
         std::vector<IntentModel::Window> read;
         if (model->studio)
         {
@@ -138,7 +139,7 @@ int checkModel (const std::string& path)
             for (int j = 0; j < stretches; ++j)
                 take.push_back ({ row (j)[0], row (j)[1], row (j)[2], row (j)[3] });
             const auto a = Clock::now();
-            read = TakeReader::read (take, (std::uint16_t) c[1], c[2] > 0.5f, model.get());
+            read = TakeReader::read (take, (std::uint16_t) c[1], c[2] > 0.5f, c[3], model.get());
             learning += since (a);
         }
         for (int j = 0; j < stretches; ++j)
@@ -179,7 +180,7 @@ int checkModel (const std::string& path)
     return (double) same >= 0.995 * (double) looks && sum / (double) std::max<long long> (compared, 1) < 0.005 ? 0 : 1;
 }
 
-/** The exact filter alone, to compare with ML/zt_ml/filter.py. in: mask, minor, number of stretches, then pitch, seconds, steady of
+/** The exact filter alone, to compare with ML/zt_ml/filter.py. in: mask, minor, Rescue Amount, number of stretches, then pitch, seconds, steady of
     each and pitch and seconds of a look at it; out, for each: keys, facts, the kind of melody and the
     singer in tune, likelihood of the look, likelihood and belief of the stretch. */
 int filterFile (const std::string& inPath, const std::string& outPath)
@@ -193,12 +194,13 @@ int filterFile (const std::string& inPath, const std::string& outPath)
     using Clock = std::chrono::steady_clock;
     double cost = 0.0;
     int stretches = 0;
-    for (std::size_t at = 0; at + 3 < x.size();)
+    for (std::size_t at = 0; at + 4 < x.size();)
     {
         filter.setKey ((std::uint16_t) x[at], x[at + 1] > 0.5f);
+        filter.setBoldness (x[at + 2]);
         filter.reset();
-        const auto n = (std::size_t) x[at + 2];
-        at += 3;
+        const auto n = (std::size_t) x[at + 3];
+        at += 4;
         for (std::size_t j = 0; j < n; ++j, at += 5)
         {
             std::array<float, SongFilter::kWindow> look {}, whole {}, belief {};
@@ -223,7 +225,7 @@ int filterFile (const std::string& inPath, const std::string& outPath)
 
 /** The correction planner alone, on analyses written by --analyze: seconds for hours of singing. */
 int planFolder (const std::string& inDir, const std::string& outDir, int lookahead, const ZviaParameters& params, const std::string& guideDir,
-                const std::shared_ptr<const IntentModel>& model)
+                const std::shared_ptr<const IntentModel>& model, bool take)
 {
     namespace fs = std::filesystem;
     fs::create_directories (outDir);
@@ -248,7 +250,7 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
         auto& planner = *owned;
         planner.prepare (48000.0, 0.0025, lookahead);
         planner.setSettings (params.correction);
-        if (params.correction.rescueMemory)
+        if (params.correction.rescueMemory || params.correction.smartNotes)
             planner.prepareIntent (model);
         std::vector<float> rows, stretches, looks; // stretches: when it was over, cents, seconds, gap, steady (IntentDecoder::Stretch);
         long long heard = 0, looked = 0;           // looks: how many stretches were learned, time, and the same of the one going on
@@ -308,6 +310,26 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
             told.write (reinterpret_cast<const char*> (stretches.data()), (std::streamsize) (stretches.size() * sizeof (float)));
             std::ofstream seen (fs::path (outDir) / entry.path().stem().concat (".look"), std::ios::binary);
             seen.write (reinterpret_cast<const char*> (looks.data()), (std::streamsize) (looks.size() * sizeof (float)));
+        }
+        if (take && ! looks.empty()) // the studio: the take read again when it is over. When every stretch was over, seconds, pause before it, note
+        {
+            const auto& c = params.correction;
+            const int origin = c.scaleMask == 0xFFF ? 24 : 24 + ((c.keyRoot % 12) + 12) % 12;
+            const float* l = looks.data() + looks.size() - 6;
+            if ((long long) l[0] == heard && l[3] > 0.03f) // the last one: nothing began after it
+                stretches.insert (stretches.end(), { l[1] + 0.0025f, l[2], l[3], l[4], l[5] });
+            std::vector<TakeReader::Stretch> sung;
+            for (std::size_t i = 0; i < stretches.size(); i += 5)
+                sung.push_back ({ stretches[i + 1] * 0.01f - (float) origin, stretches[i + 2], stretches[i + 4], stretches[i + 3] });
+            const auto read = TakeReader::read (sung, c.scaleMask, ((c.scaleMask >> 3) & 1) != 0 && ((c.scaleMask >> 4) & 1) == 0, (float) c.rescueAmount, model.get());
+            std::vector<float> notes;
+            for (std::size_t j = 0; j < read.size(); ++j)
+            {
+                const auto best = (int) (std::max_element (read[j].begin(), read[j].end()) - read[j].begin());
+                notes.insert (notes.end(), { stretches[5 * j], sung[j].seconds, sung[j].gap, (float) ((int) std::nearbyint (sung[j].pitch) - 8 + best + origin) });
+            }
+            std::ofstream told (fs::path (outDir) / entry.path().stem().concat (".take"), std::ios::binary);
+            told.write (reinterpret_cast<const char*> (notes.data()), (std::streamsize) (notes.size() * sizeof (float)));
         }
         ++files;
     }
@@ -396,6 +418,7 @@ int main (int argc, char** argv)
         int lookahead = 8;
         std::string guideDir;
         std::shared_ptr<const IntentModel> model;
+        bool take = false;
         for (int i = 4; i + 1 < argc; i += 2)
         {
             const std::string k = argv[i], val = argv[i + 1];
@@ -403,13 +426,14 @@ int main (int argc, char** argv)
             if (k == "--lookahead") lookahead = std::atoi (val.c_str());
             else if (k == "--guide") guideDir = val;
             else if (k == "--model") model = readModel (val);
+            else if (k == "--take") take = val != "0";
             else if (k != "--set" || eq == std::string::npos || ! applySetting (p, val.substr (0, eq), std::atof (val.substr (eq + 1).c_str())))
             {
                 std::fprintf (stderr, "unknown option %s %s\n", k.c_str(), val.c_str());
                 return 2;
             }
         }
-        return planFolder (argv[2], argv[3], lookahead, p, guideDir, model);
+        return planFolder (argv[2], argv[3], lookahead, p, guideDir, model, take);
     }
     if (std::string (argv[1]) == "--analyze")
     {

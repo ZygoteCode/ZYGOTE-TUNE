@@ -71,8 +71,8 @@ void addHabits (const IntentModel::Window& q, int lowest, float pitch, float sec
 
 /** The degrees of every key, for the kinds of melody the filter believes in. */
 void setDegrees (const std::array<float, M::kKinds>& kinds, Place& p) noexcept;
-/** What the network reads of the filter: the singer, whether a key was set, the kind of melody. */
-void readFilter (const std::array<float, 6>& singer, const std::array<float, M::kKinds>& kinds, int state, std::array<float, M::kExact>& in) noexcept;
+/** What the network reads of the filter: the singer, whether a key was set, the kind of melody, what the user said of the singer. */
+void readFilter (const std::array<float, 6>& singer, const std::array<float, M::kKinds>& kinds, int state, float bold, std::array<float, M::kExact>& in) noexcept;
 /** K: how much every key gains from a stretch; and P (key) from all of it. found: the filter's P (key), used when none was set. */
 void addKeys (const IntentModel& net, int state, const Place& p, const IntentModel::Window& q, int lowest, float seconds, float real, std::array<float, M::kKeys>& one) noexcept;
 void findKey (const IntentModel& net, int state, const std::array<float, M::kKeys>& evidence, const std::array<float, M::kKeys>& found, Place& p) noexcept;

@@ -119,6 +119,7 @@ struct CorrectionSettings
     bool rescueGuide = false;             // the melody is the one of the guide input (setGuide), in the singer's octave
     bool rescueAuto = false;              // Rescue steps back while the singer shows to be in tune (rescueNeed)
     bool rescueMemory = false;            // research: the note is read by IntentDecoder; needs prepareIntent
+    bool smartNotes = false;              // research: the same in the normal mode, where it may only overrule the nearest note when it is sure
 
     // Speed, strength, tolerance
     double retuneMs = 20.0;               // > 0 lag (90 % time), 0 instant, < 0 anticipation (needs lookahead)

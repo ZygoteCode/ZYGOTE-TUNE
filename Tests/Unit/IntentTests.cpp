@@ -1,6 +1,7 @@
 // Which note was meant (docs/NEURAL_DESIGN.md): the exact filter over singer and key, the network file, the network, a whole take.
 #include "DSP/Neural/TakeReader.h"
 #include "DSP/PitchCorrection/IntentDecoder.h"
+#include "Support/AllocationCounter.h"
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -33,7 +34,7 @@ std::vector<unsigned char> modelFile (int d, int rounds, float noise, bool studi
     };
     for (int state = 0; state < 3; ++state)
         for (int k = 0; k < M::kKeys; ++k)
-            w.push_back (state == 2 ? 0.0f : (k == 12 * state ? 3.0f : -2.0f));
+            w.push_back (state == 2 ? 0.0f : (k == 12 * state ? 4.0f : (k == (state == 0 ? 21 : 3) ? 2.0f : -4.0f)));
     for (float v : { -0.4f, -0.4f, -1.5f, 0.0f, 2.0f, -1.5f, 1.0f, 0.0f })
         w.push_back (v);
     auto dense = [&] (int in, int out, bool bias) { put (in * out + (bias ? out : 0), 0.0f); };
@@ -64,7 +65,7 @@ std::vector<unsigned char> modelFile (int d, int rounds, float noise, bool studi
             dense (M::kWindow + 12 + M::kBelief, d, true);
     }
     const std::int32_t header[7] { d, rounds, 4, studio ? 1 : 0, 2, (std::int32_t) w.size(), 0 };
-    const float safety[3] { 3.0f, 3.0f, 2.0f };
+    const float safety[4] { 3.0f, 3.0f, 2.0f, 2.0f };
     std::vector<unsigned char> f { 'Z', 'T', 'N', '2' };
     auto add = [&f] (const void* p, std::size_t n) { f.insert (f.end(), static_cast<const unsigned char*> (p), static_cast<const unsigned char*> (p) + n); };
     add (header, sizeof (header));
@@ -94,7 +95,7 @@ struct Voice
     explicit Voice (std::uint16_t mask, std::shared_ptr<const IntentModel> m = nullptr)
     {
         decoder.prepare (std::move (m));
-        decoder.setContext ({ 0, mask, false, 0, 0.6 });
+        decoder.setContext ({ 0, mask, false, 0, true, 0.6, 1.0 });
     }
     /** One note of 0.4 s; the note read at its end. */
     int sing (double cents, double seconds = 0.4)
@@ -183,7 +184,7 @@ TEST_CASE ("An arpeggio is known for what it is", "[intent]")
     for (int time = 0; time < 2; ++time)
         for (int n : { 24, 28, 31, 36, 31, 28 })
             filter.learn ((float) n, 0.4f, 0.25f);
-    CHECK (filter.kinds()[1] > 0.8f);
+    CHECK (filter.kinds()[1] > 0.6f);
     filter.reset();
     for (int n : kSong)
         filter.learn ((float) (24 + n), 0.4f, 0.25f);
@@ -213,15 +214,15 @@ TEST_CASE ("A take that is over is read from both ends", "[intent]")
         for (int time = 0; time < 2; ++time)
             for (int n : kSong)
                 take.push_back ({ (float) (24 + n) - 0.6f, 0.4f, 0.25f, 0.05f });
-        const auto read = TakeReader::read (take, kMajorScale, false, m.get());
+        const auto read = TakeReader::read (take, kMajorScale, false, 0.6f, m.get());
         REQUIRE (read.size() == take.size());
         for (std::size_t j = 0; j < take.size(); ++j)
         {
             const int k = (int) (std::max_element (read[j].begin(), read[j].end()) - read[j].begin());
             CHECK ((int) std::nearbyint (take[j].pitch) - 8 + k == 24 + kSong[j % kSong.size()]);
         }
-        CHECK (TakeReader::read ({}, kMajorScale, false, m.get()).empty());
-        CHECK (TakeReader::read ({ { 24.2f, 0.4f, 0.2f, 1.0f } }, kEverything, false, m.get()).size() == 1);
+        CHECK (TakeReader::read ({}, kMajorScale, false, 0.6f, m.get()).empty());
+        CHECK (TakeReader::read ({ { 24.2f, 0.4f, 0.2f, 1.0f } }, kEverything, false, 0.6f, m.get()).size() == 1);
     }
 }
 
@@ -230,22 +231,83 @@ TEST_CASE ("Another key keeps the singer; a reset forgets", "[intent]")
     Voice voice (kMajorScale);
     voice.song (60, -65.0);
     voice.song (60, -65.0);
-    voice.decoder.setContext ({ 2, kMajorScale, false, 0, 0.6 }); // D major
+    voice.decoder.setContext ({ 2, kMajorScale, false, 0, true, 0.6, 1.0 }); // D major
     CHECK (std::abs (voice.decoder.getFilter().singer()[0] + 0.65f) < 0.15f);
     CHECK (voice.song (62, -65.0) == (int) kSong.size());
     voice.decoder.reset();
     CHECK (std::abs (voice.decoder.getFilter().singer()[0]) < 0.15f);
 }
 
-TEST_CASE ("Rescue Amount 0 is the nearest note of the key", "[intent]")
+TEST_CASE ("Rescue Amount says how far off key the singer is", "[intent]")
+{
+    // Before a note is sung: anybody at 0, one of those who need Rescue at 1. Less surely in tune, larger errors, offsets anywhere.
+    SongFilter filter;
+    filter.prepare();
+    filter.setKey (kMajorScale, false);
+    filter.setBoldness (0.0f);
+    const float calm = filter.calm();
+    const auto anybody = filter.singer();
+    filter.setBoldness (1.0f);
+    CHECK (filter.calm() < calm - 0.05f);
+    CHECK (filter.singer()[2] > anybody[2] + 0.2f);
+    CHECK (filter.singer()[3] > anybody[3] + 0.05f);
+    // What is heard counts more than what was said.
+    for (int time = 0; time < 2; ++time)
+        for (int n : kSong)
+            filter.learn ((float) (24 + n), 0.4f, 0.25f);
+    CHECK (filter.calm() > 0.9f);
+}
+
+TEST_CASE ("Rescue Learn 0 does not use what was learned", "[intent]")
 {
     Voice voice (kMajorScale);
     voice.song (60, -65.0);
     voice.song (60, -65.0);
-    voice.decoder.setContext ({ 0, kMajorScale, false, 0, 0.0 });
     CHECK (voice.sing (6335.0) == 64);
-    CHECK (voice.sing (6335.0 - 100.0) == 62);
-    CHECK (voice.sing (6320.0) == 64); // 62 is 120 cents below, 64 is 80 above
+    voice.decoder.setContext ({ 0, kMajorScale, false, 0, true, 0.6, 0.0 });
+    CHECK (voice.sing (6420.0) == 64); // as somebody nobody has heard: the nearest
+    CHECK (voice.sing (6480.0) == 65);
+    voice.decoder.setContext ({ 0, kMajorScale, false, 0, true, 0.6, 1.0 });
+    CHECK (voice.sing (6435.0) == 65); // who sings 65 cents flat means F
+}
+
+TEST_CASE ("In the normal mode the nearest note is overruled only when it is sure", "[intent]")
+{
+    for (const auto& m : { std::shared_ptr<const IntentModel> {}, model (0.0f) })
+    {
+        const IntentDecoder::Context normal { 0, kMajorScale, false, 0, false, 0.6, 1.0 };
+        const auto sing = [] (IntentDecoder& d, double cents, int nearest) {
+            const int n = d.overrule ({ cents, 0.4, 0.0, 0.24 }, nearest, -1);
+            d.learn ({ cents, 0.4, 0.0, 0.24 });
+            return n;
+        };
+        Voice good (kMajorScale, m), flat (kMajorScale, m);
+        good.decoder.setContext (normal);
+        flat.decoder.setContext (normal);
+        for (int time = 0; time < 3; ++time)
+            for (int n : kSong)
+            {
+                CHECK (sing (good.decoder, 100.0 * (60 + n) + (n % 3 - 1) * 20.0, 60 + n) == 60 + n);
+                sing (flat.decoder, 100.0 * (60 + n) - 70.0, 60 + n);
+            }
+        CHECK (sing (good.decoder, 6440.0, 64) == 64);
+        CHECK (sing (flat.decoder, 6430.0, 64) == 65); // 70 cents flat for three verses: F is meant, E is what everybody else plays
+    }
+}
+
+TEST_CASE ("Deciding and learning allocate nothing", "[intent]")
+{
+    Voice voice (kEverything, model (0.1f));
+    voice.song (60, 10.0);
+    zygote::test::ScopedAllocationCounter counter;
+    for (int n : kSong)
+        voice.sing (100.0 * (60 + n) - 20.0);
+    voice.decoder.setContext ({ 0, kEverything, false, 0, true, 0.8, 0.5 });
+    voice.sing (6400.0);
+    voice.decoder.setContext ({ 3, kMajorScale, false, 0, false, 0.6, 1.0 });
+    voice.sing (6700.0);
+    voice.decoder.reset();
+    CHECK (counter.allocations() == 0);
 }
 
 TEST_CASE ("The network file is checked before it is believed", "[intent]")

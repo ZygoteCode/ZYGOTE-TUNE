@@ -41,7 +41,7 @@ MIXTURE = 4             # ways this singer may treat a note
 FAR = 27                # steps from -13 (anything beyond an octave) to 13
 LIKELY = 4              # how many readings of the last note are followed
 READ = 12 + 2 + 5 + 25 + 12
-HABITS, BELIEF, EXACT = 12, 4, 7 + SORTS - 1
+HABITS, BELIEF, EXACT = 12, 4, 7 + SORTS - 1 + 1
 NEVER = -1e4
 
 
@@ -137,9 +137,10 @@ class IntentNet(nn.Module):
         self.told = nn.ModuleList(nn.Linear(WINDOW + 12 + BELIEF, d) for _ in range(layers - 1))
         self.sizes = [2 * LEAP + 1, 12, MIXTURE, MIXTURE, MIXTURE, MIXTURE, 1, 5, 2]
         # K: what the user set (a major key, a minor key, nothing) says of the key of the song; how much a note says of it.
-        guess = torch.full((3, KEYS), -2.0)
+        # Mostly the key it is in, sometimes its relative (songs.settings): whoever sets a key is believed.
+        guess = torch.full((3, KEYS), -4.0)
         for mode, own, relative in ((0, 0, 12 + 9), (1, 12, 3)):
-            guess[mode, own], guess[mode, relative] = 3.0, 1.5
+            guess[mode, own], guess[mode, relative] = 4.0, 2.0
         guess[2] = 0.0
         self.set, self.tonal = nn.Parameter(guess), nn.Parameter(torch.tensor([-0.4, -0.4, -1.5]))   # with no key set the filter has counted the notes already
         self.head = nn.Linear(d, sum(self.sizes))                                 # the same for all rounds
@@ -154,7 +155,7 @@ class IntentNet(nn.Module):
         # Before any training the answer is the filter's: single notes in a key. Steps, copies and its own view of the singer have a foot in
         # the door, and grow as far as they help.
         self.register_buffer("sources", torch.log(torch.tensor([0.85, 0.10, 0.05, 0.10, 0.05])))
-        self.first = 2.5
+        self.first = 3.0
         # shrinkage of offset and intervals, first guess of the error and how much it counts, uncertainty at the start of a note
         self.prior = nn.Parameter(torch.tensor([0.0, 2.0, math.log(0.22), 1.0, 0.0]))
 
@@ -230,9 +231,10 @@ class IntentNet(nn.Module):
         # The pointer: attention over the stretches before, scraps counting little. Never written out as a table of J by J, which would not
         # fit for long songs: "strictly before" is everything moved one place on, behind a first place that says nothing.
         ask, point, worth = self.ask(h) / math.sqrt(32), self.key(h), torch.log(real.clamp(min=1e-4))[..., None]
-        q, k = torch.cat([ask, torch.ones_like(worth)], -1), torch.cat([point, worth], -1)
+        # 40 channels, the last seven empty: with a number that is not a multiple of 8 the card would write the table after all.
+        q, k = F.pad(torch.cat([ask, torch.ones_like(worth)], -1), (0, 7)), F.pad(torch.cat([point, worth], -1), (0, 7))
         if self.causal:
-            nothing = torch.cat([torch.zeros_like(point[:, :1]), torch.full_like(worth[:, :1], NEVER)], -1)
+            nothing = F.pad(torch.full_like(worth[:, :1], NEVER), (32, 7))
             k, v = torch.cat([nothing, k[:, :-1]], 1), later(full)
             copy = F.scaled_dot_product_attention(q[:, None], k[:, None], v[:, None], is_causal=True, scale=1.0)[:, 0]
         else:
@@ -291,8 +293,8 @@ class IntentNet(nn.Module):
                            (torch.arange(J, device=y.device) == 0).to(y.dtype).expand(B, J), step.clamp(-12, 12) / 4], -1)
         return torch.cat([chroma, one, logs(dur, steady, dur)[..., :2], near, mask.to(y.dtype)[:, None].expand(B, J, 12)], -1)
 
-    def forward(self, y, dur, steady, gap, mask, minor, count, heard, seconds, rested, split=None, **_):
-        """Stretches: pitch, length, how much of it rested, pause before it (B, J). Questions (B, J, M): pitch, seconds and rest heard
+    def forward(self, y, dur, steady, gap, mask, minor, bold, count, heard, seconds, rested, split=None, **_):
+        """Stretches: pitch, length, how much of it rested, pause before it (B, J). bold (B): Rescue Amount, 0 in the normal mode. Questions (B, J, M): pitch, seconds and rest heard
         so far of the stretch of that place. Answers: notes around round(heard) (B, J, M, WINDOW) and their log p; after every round
         what is believed of the stretches themselves, a list of (notes, log p, the hidden things it decided on the way); and how sure the
         filter was, before every stretch, that this singer sings in tune (B, J)."""
@@ -315,11 +317,11 @@ class IntentNet(nn.Module):
         edge = lambda v: F.pad(v, (2 * REACH, 2 * REACH), value=NEVER)
         near = lambda v: v.expand(B, J, ROWS + 4 * REACH).gather(2, (rows + 2 * REACH).clamp(0, ROWS + 4 * REACH - 1))
         with torch.autocast(y.device.type, enabled=False):
-            exact, belief, asked, found, kinds, facts, calm = listen(y, dur, steady, count, mask, minor, heard, seconds, self.causal, split)
+            exact, belief, asked, found, kinds, facts, calm = listen(y, dur, steady, count, mask, minor, bold, heard, seconds, self.causal, split)
             table = profiles(torch.device(y.device)).to(y.dtype)
             degrees = sum(kinds[..., z, None, None] * table[z] for z in range(SORTS))                                                    # B, J, KEYS, 12
         logq = torch.log_softmax(belief + near(edge(inside)), -1)
-        x = x + self.exact(torch.cat([facts[..., :1], 3 * facts[..., 1:2], facts[..., 2:3] + 1.5, 2 * facts[..., 3:], (state == 2).to(y.dtype)[:, None, None].expand(B, J, 1), kinds[..., 1:]], -1))
+        x = x + self.exact(torch.cat([facts[..., :1], 3 * facts[..., 1:2], facts[..., 2:3] + 1.5, 2 * facts[..., 3:], (state == 2).to(y.dtype)[:, None, None].expand(B, J, 1), kinds[..., 1:], bold[:, None, None].expand(B, J, 1)], -1))
         rounds = []
         belief = torch.zeros(B, J, BELIEF, device=y.device, dtype=y.dtype)
         times = torch.cat([logs(dur, steady, gap), after, (y - later(y)).abs().clamp(max=6)[..., None] / 3, (steady / dur.clamp(min=0.01))[..., None]], -1)
@@ -370,10 +372,11 @@ def nearest(pitch, mask):
 
 
 def choose(notes, logp, calm, pitch, mask, guard):
-    """The note to play. Who sings in tune wants the nearest one: it is `guard` nats better as far as the singer is known to be such,
-    and a singer who is not loses nothing. (IntentDecoder::weigh does the same.)"""
+    """The note to play. Who sings in tune wants the nearest one: it is `guard` nats better (with a key set, with none) as far as the singer
+    is known to be such, and a singer who is not loses nothing. (IntentDecoder::weigh does the same.)"""
     near = nearest(pitch, mask)
-    bonus = guard * calm.reshape(*calm.shape, *[1] * (notes.dim() - calm.dim()))
+    here, none = guard if isinstance(guard, (tuple, list)) else (guard, guard)
+    bonus = (torch.where(mask.all(1), none, here)[:, None].to(calm.dtype) * calm).reshape(*calm.shape, *[1] * (notes.dim() - calm.dim()))
     return notes.gather(-1, (logp + bonus * (notes == near[..., None])).argmax(-1, keepdim=True))[..., 0]
 
 

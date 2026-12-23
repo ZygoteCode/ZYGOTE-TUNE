@@ -9,7 +9,9 @@ namespace zygote::tune
 void IntentDecoder::prepare (std::shared_ptr<const IntentModel> model)
 {
     filter.prepare();
-    guard = model != nullptr && ! model->studio ? model->guard : kGuard;
+    const bool own = model != nullptr && ! model->studio;
+    guard = own ? model->guard : kGuard;
+    margin = own ? model->margin : kMargin;
     net.prepare (std::move (model));
     prepared = true;
     const Context c = context;
@@ -48,6 +50,11 @@ void IntentDecoder::setContext (const Context& c) noexcept
         net.begin (c.mask, c.minor);
         arrived = false;
     }
+    if (const float bold = c.rescue ? (float) std::clamp (c.amount, 0.0, 1.0) : 0.0f; bold != filter.boldness())
+    {
+        filter.setBoldness (bold);
+        arrived = false; // the network reads it too
+    }
     origin = from;
     context = c;
 }
@@ -62,39 +69,52 @@ void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp)
         arrive (now.gap);
         net.look (pitch, (float) now.seconds, (float) now.steady, likelihood, logp);
     }
-    // Rescue Amount: 0.6 is what the song says, 0 the nearest note, above it the song counts more than the voice.
-    const float amount = (float) std::clamp (context.amount, 0.0, 1.0), song = std::min (1.0f, amount / 0.6f), more = std::max (0.0f, amount - 0.6f);
-    float top = -1.0e30f, sum = 0.0f, closest = 1.0e9f;
+    // Rescue Learn: under 1, part of the answer is that of somebody nobody has heard yet.
+    const float learn = context.rescue ? (float) std::clamp (context.learn, 0.0, 1.0) : 1.0f;
+    std::array<float, kAround> fresh {};
+    if (learn < 1.0f)
+        filter.lookFresh (pitch, (float) now.seconds, fresh);
+    std::array<bool, kAround> allowed {};
     int nearest = -1;
     for (int k = 0; k < kAround; ++k)
     {
-        auto& s = logp[(std::size_t) k];
-        const float n = std::nearbyint (pitch) + (float) (k - kAround / 2), apart = pitch - n;
-        const int absolute = (int) n + origin, chroma = (((int) n % 12) + 12) % 12;
-        if (absolute < 0 || absolute > 127 || ((context.mask >> chroma) & 1) == 0)
-        {
-            s = -1.0e4f;
-            continue;
-        }
-        if (std::abs (apart) < closest) // of two as near the lower, as in intent.nearest
-        {
-            closest = std::abs (apart);
+        const int n = (int) std::nearbyint (pitch) + k - kAround / 2, absolute = n + origin;
+        allowed[(std::size_t) k] = absolute >= 0 && absolute <= 127 && ((context.mask >> (((n % 12) + 12) % 12)) & 1) != 0;
+        // The allowed note next to the pitch; of two as near the lower, as in intent.nearest.
+        if (allowed[(std::size_t) k] && (nearest < 0 || std::abs (pitch - (float) n) < std::abs (pitch - (float) (n + nearest - k))))
             nearest = k;
-        }
-        s = song * s - (1.0f - song) * 20.0f * apart * apart + more * (s - likelihood[(std::size_t) k]);
-        if (context.chord != 0 && ((context.chord >> (absolute % 12)) & 1) != 0)
-            s += std::log (1.0f + 4.0f * amount);
     }
-    // Who sings in tune wants the nearest note, and gets it unless the song says something else loudly.
-    if (nearest >= 0)
-        logp[(std::size_t) nearest] += guard * filter.calm();
-    for (float s : logp)
-        top = std::max (top, s);
-    for (float s : logp)
-        sum += std::exp (std::max (s - top, -80.0f));
-    for (float& s : logp)
-        if (s > -1.0e4f)
-            s -= top + std::log (sum);
+    const auto normalise = [&allowed] (std::array<float, kAround>& p) {
+        float top = -1.0e30f, sum = 0.0f;
+        for (std::size_t k = 0; k < p.size(); ++k)
+            top = std::max (top, allowed[k] ? p[k] : -1.0e30f);
+        for (std::size_t k = 0; k < p.size(); ++k)
+            sum += allowed[k] ? std::exp (std::max (p[k] - top, -80.0f)) : 0.0f;
+        for (std::size_t k = 0; k < p.size(); ++k)
+            p[k] = allowed[k] ? p[k] - top - std::log (sum) : -1.0e4f;
+    };
+    if (nearest < 0)
+    {
+        logp.fill (-1.0e4f);
+        return;
+    }
+    normalise (logp);
+    if (learn < 1.0f)
+    {
+        normalise (fresh);
+        for (std::size_t k = 0; k < logp.size(); ++k)
+            if (allowed[k])
+                logp[k] = std::log (learn * std::exp (std::max (logp[k], -80.0f)) + (1.0f - learn) * std::exp (std::max (fresh[k], -80.0f)) + 1.0e-30f);
+    }
+    // The chord being played, as in Rescue since 0.5.0. And who sings in tune wants the nearest note: they get it unless the song says
+    // something else loudly.
+    if (context.chord != 0)
+        for (int k = 0; k < kAround; ++k)
+            if (const int absolute = (int) std::nearbyint (pitch) + k - kAround / 2 + origin; allowed[(std::size_t) k] && ((context.chord >> (absolute % 12)) & 1) != 0)
+                logp[(std::size_t) k] += std::log (1.0f + 4.0f * (context.rescue ? (float) std::clamp (context.amount, 0.0, 1.0) : 0.6f));
+    if (context.rescue)
+        logp[(std::size_t) nearest] += guard[(context.mask & 0x0FFF) == 0x0FFF ? 1 : 0] * filter.calm();
+    normalise (logp);
 }
 
 int IntentDecoder::decode (const Stretch& now, int current, double& ratio) noexcept
@@ -113,6 +133,15 @@ int IntentDecoder::decode (const Stretch& now, int current, double& ratio) noexc
     const int was = current - first;
     ratio = first + k == current ? 1.0 : std::exp (std::min (20.0f, logp[(std::size_t) k] - (was >= 0 && was < kAround ? logp[(std::size_t) was] : -20.0f)));
     return first + k;
+}
+
+int IntentDecoder::overrule (const Stretch& now, int nearest, int holding) noexcept
+{
+    double ratio = 1.0;
+    const int note = decode (now, nearest, ratio);
+    const bool none = (context.mask & 0x0FFF) == 0x0FFF;
+    const double need = std::exp ((double) margin[none ? 1 : 0] * (note == holding && note != nearest ? 0.5 : 1.0));
+    return note != nearest && ratio > need ? note : nearest;
 }
 
 void IntentDecoder::learn (const Stretch& s) noexcept

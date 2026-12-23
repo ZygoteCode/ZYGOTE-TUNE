@@ -43,7 +43,7 @@ namespace
     }
 }
 
-std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& take, std::uint16_t mask, bool minor, const IntentModel* model)
+std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& take, std::uint16_t mask, bool minor, float bold, const IntentModel* model)
 {
     const std::size_t J = take.size();
     std::vector<IntentModel::Window> logq (J), q (J);
@@ -53,6 +53,7 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
     SongFilter filter;
     filter.prepare();
     filter.setKey (mask, minor);
+    filter.setBoldness (bold);
     std::vector<SongFilter::Heard> heard;
     for (const auto& s : take)
         heard.push_back ({ s.pitch, s.seconds, s.steady });
@@ -87,7 +88,7 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
         readStretch (scale, s.pitch, j > 0 ? s.pitch - before : 0.0f, s.seconds, s.steady, place, j == 0, in);
         const float silence[2] { logGap (s.gap), j + 1 < J ? logGap (take[j + 1].gap) : 0.0f };
         std::array<float, M::kExact> known {};
-        readFilter (exact[j].singer, exact[j].kinds, scale.state, known);
+        readFilter (exact[j].singer, exact[j].kinds, scale.state, filter.boldness(), known);
         float* to = x.data() + j * d;
         net.enter (in.data(), to);
         const IntentModel::Dense* layers[3] { &net.start, &net.pause, &net.exact };

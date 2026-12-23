@@ -27,7 +27,7 @@ std::shared_ptr<const IntentModel> IntentModel::load (const void* data, std::siz
 {
     const auto* p = static_cast<const unsigned char*> (data);
     std::int32_t header[7] {};
-    float safety[3] {};
+    float safety[4] {};
     constexpr std::size_t start = 4 + sizeof (header) + sizeof (safety);
     if (data == nullptr || size < start + 8 || std::memcmp (p, "ZTN2", 4) != 0)
     {
@@ -58,11 +58,11 @@ std::shared_ptr<const IntentModel> IntentModel::load (const void* data, std::siz
     m->heads = heads;
     m->studio = whole == 1;
     m->margin = { safety[0], safety[1] };
-    m->guard = safety[2];
+    m->guard = { safety[2], safety[3] };
     m->description.assign (reinterpret_cast<const char*> (p) + start, (std::size_t) words);
     const unsigned char* w = p + start + words;
     std::size_t left = (std::size_t) count;
-    bool good = std::isfinite (safety[0]) && std::isfinite (safety[1]) && std::isfinite (safety[2]) && safety[2] >= 0.0f;
+    bool good = std::all_of (std::begin (safety), std::end (safety), [] (float v) { return std::isfinite (v) && v >= 0.0f; });
     auto take = [&] (float* to, std::size_t n) {
         good = good && left >= n;
         if (! good)
@@ -207,7 +207,7 @@ void IntentNet::arrive (float gap, const SongFilter& filter) noexcept
     }
     const float silence[2] { intent::logGap (gap), 0.0f };
     std::array<float, IntentModel::kExact> known {};
-    intent::readFilter (filter.singer(), filter.kinds(), s.scale.state, known);
+    intent::readFilter (filter.singer(), filter.kinds(), s.scale.state, filter.boldness(), known);
     net.pause (silence, a.data());
     net.exact (known.data(), b.data());
     for (std::size_t i = 0; i < x.size(); ++i)

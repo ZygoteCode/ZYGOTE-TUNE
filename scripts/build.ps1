@@ -5,7 +5,7 @@
 .EXAMPLE
     .\scripts\build.ps1                      # Release build + tests
     .\scripts\build.ps1 -Config Debug
-    .\scripts\build.ps1 -Target zygote_tests -NoTests
+    .\scripts\build.ps1 -Target zygote_tune_render,zygote_tune_tests -NoTests
 #>
 param(
     [ValidateSet('Debug', 'Release', 'RelWithDebInfo')]
@@ -48,7 +48,7 @@ if ($Fresh) { $configureArgs += '--fresh' }
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 
 $buildArgs = @('--build', $build, '--parallel')
-if ($Target) { $buildArgs += @('--target', $Target) }
+if ($Target) { $buildArgs += @('--target') + $Target.Split(',') }
 & $cmake @buildArgs
 if ($LASTEXITCODE -ne 0) { throw 'Build failed.' }
 

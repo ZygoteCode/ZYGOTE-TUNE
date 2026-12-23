@@ -41,18 +41,22 @@ def settings(note, mask, gen, unset):
 
 
 @torch.no_grad()
-def make(size, length, gen, device, studio=False, tries=4, bank=None, real=0.65, live=None, unset=0.35, singers=singer.draw):
+def make(size, length, gen, device, studio=False, tries=4, bank=None, real=0.65, live=None, unset=0.35, singers=singer.draw, amount=None):
     """What the network reads and what it should answer: a dictionary of hearing.hear(), with mask, minor and split, the number of
     songs without a key, which come first (unset: their share); and what only a simulator knows: the key of the song (major on
-    twelve roots, then minor) and the error of the singer. length: places for stretches; a note takes 1.4 of them, with the scraps
-    around it."""
+    twelve roots, then minor) and the error of the singer. amount: Rescue Amount for all, or anything. length: places for stretches; a
+    note takes 1.4 of them, with the scraps around it."""
     note, dur, gap, mask, place = melodies(size, max(8, round(0.8 * length)), gen, device, bank, real)
     split = round(unset * size)
     minor = minor_of(mask)
     note, mask, up = settings(note, mask, gen, split)
     # Singing is quicker than scores: half of the sung notes last less than 0.2 s (hearing.py). Every song has its own pace.
     pace = torch.exp(-0.25 + 0.45 * torch.randn(size, 1, generator=gen, device=device)).clamp(0.3, 1.8)
-    who = singers(size, gen, device)
+    # Rescue Amount: one song in four in the normal mode, where nobody said anything of the singer; otherwise anywhere.
+    bold = torch.rand(size, generator=gen, device=device) if amount is None else torch.full((size,), float(amount), device=device)
+    if amount is None:
+        bold = torch.where(torch.rand(size, generator=gen, device=device) < 0.25, torch.zeros_like(bold), bold)
+    who = singers(size, gen, device, bold)
     dur, gap = (dur * pace).clamp(0.05, 6.0), gap * pace.clamp(min=0.6)
     dur, gap = hearing.breathe(note, dur, gap, gen)
     y, aim = singer.sing(note, dur, gap, who, gen, place)
@@ -60,4 +64,4 @@ def make(size, length, gen, device, studio=False, tries=4, bank=None, real=0.65,
     # whole melody stays in one, the nearest to the voice.
     down = torch.where(torch.arange(size, device=device) < split, torch.round(who["offset"][:, 0]), 0.0).long()
     x = hearing.hear(note + down[:, None], y, dur, gap, mask, who, gen, length, tries, studio, live, aim, place)
-    return x | dict(mask=mask, minor=minor_of(mask), split=split, key=12 * minor + (up + down) % 12, error=who["error"][:, 0])
+    return x | dict(mask=mask, minor=minor_of(mask), bold=bold, split=split, key=12 * minor + (up + down) % 12, error=who["error"][:, 0])

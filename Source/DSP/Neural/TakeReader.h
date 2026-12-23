@@ -22,7 +22,8 @@ public:
     };
 
     /** For every stretch, log probabilities of the notes from round (pitch) - 8 on; notes not allowed: -1e4. mask: allowed pitch classes
-        from the tonic, all twelve when nobody set a key. model: may be null, and a network made for live use is not used. */
-    [[nodiscard]] static std::vector<IntentModel::Window> read (const std::vector<Stretch>& take, std::uint16_t mask, bool minor, const IntentModel* model);
+        from the tonic, all twelve when nobody set a key. bold: Rescue Amount (SongFilter::setBoldness). model: may be null, and a
+        network made for live use is not used. */
+    [[nodiscard]] static std::vector<IntentModel::Window> read (const std::vector<Stretch>& take, std::uint16_t mask, bool minor, float bold, const IntentModel* model);
 };
 } // namespace zygote::tune

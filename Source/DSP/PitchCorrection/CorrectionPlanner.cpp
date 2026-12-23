@@ -516,7 +516,8 @@ int CorrectionPlanner::meantNote (long long i) noexcept
         }
     }
 
-    const bool reading = settings.rescue && settings.rescueMemory && ! settings.rescueGuide && intent.ready();
+    const bool played = (settings.midiMode == MidiMode::Target || settings.midiMode == MidiMode::TargetOctave) && held.any(); // the notes are given
+    const bool reading = intent.ready() && ! played && (settings.rescue ? settings.rescueMemory && ! settings.rescueGuide : settings.smartNotes);
     const long long previous = lastSung;
     lastSung = i;
     if (i == runStart || s.noteNumber != stretchNote || syllable)
@@ -560,12 +561,13 @@ int CorrectionPlanner::meantNote (long long i) noexcept
         decoder.setSettings (d);
         decoder.setContext (allowedNotes(), ((settings.keyRoot % 12) + 12) % 12,
                             ((settings.scaleMask >> 3) & 1u) != 0 && ((settings.scaleMask >> 4) & 1u) == 0, chordMask());
-        return s.noteNumber;
+        if (! reading)
+            return s.noteNumber;
     }
 
     // A guide: the octave the singer sings it in, from the distance of the two voices over some seconds.
     NoteTracker::NoteSet guided;
-    if (settings.rescueGuide)
+    if (settings.rescue && settings.rescueGuide)
     {
         if (const int g = s.guide; g >= 0)
         {
@@ -593,6 +595,13 @@ int CorrectionPlanner::meantNote (long long i) noexcept
 
     const int root = ((settings.keyRoot % 12) + 12) % 12;
     const bool minorKey = ((settings.scaleMask >> 3) & 1u) != 0 && ((settings.scaleMask >> 4) & 1u) == 0;
+    const double pitch = sum / std::max (n, 1.0e-9);
+    const IntentDecoder::Stretch now { pitch, (double) (ahead - stretchStart + 1) * hop, sinceTaught (stretchStart), n * hop };
+    if (reading)
+        intent.setContext ({ root, (std::uint16_t) (((allowedMask() >> root) | (allowedMask() << (12 - root))) & 0xFFF), minorKey, chordMask(), settings.rescue, clamp01 (settings.rescueAmount),
+                             clamp01 (settings.rescueLearn) });
+    if (! settings.rescue)
+        return meant = intent.overrule (now, s.noteNumber, age > 0.0 ? meant : -1);
     MelodyDecoder::Settings d;
     d.amount = clamp01 (settings.rescueAmount);
     d.tonal = settings.scaleMask != 0xFFF && settings.midiMode != MidiMode::Scale; // no key: only the learned habits
@@ -602,10 +611,7 @@ int CorrectionPlanner::meantNote (long long i) noexcept
     decoder.setSettings (d);
     decoder.setContext (guided.any() ? guided : allowedNotes(), root, minorKey, guided.any() ? (std::uint16_t) 0 : chordMask());
     double ratio = 1.0;
-    if (reading)
-        intent.setContext ({ root, (std::uint16_t) (((allowedMask() >> root) | (allowedMask() << (12 - root))) & 0xFFF), minorKey, chordMask(), d.amount });
-    const double pitch = sum / std::max (n, 1.0e-9);
-    const int note = reading ? intent.decode ({ pitch, (double) (ahead - stretchStart + 1) * hop, sinceTaught (stretchStart), n * hop }, meant, ratio) : decoder.decode (pitch, meant, ratio);
+    const int note = reading ? intent.decode (now, meant, ratio) : decoder.decode (pitch, meant, ratio);
     // While a stretch is young its reading may still change; later only strong evidence moves it.
     const double need = 1.2 * std::pow (1.0 + 10.0 * clamp01 (settings.rescueHold), smoothstep (age, 0.06, 0.5));
     if (meant < 0 || (note != meant && ratio > need))

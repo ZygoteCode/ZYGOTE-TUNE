@@ -18,11 +18,11 @@ torch.set_num_threads(1)
 x = songs.make(24, 120, torch.Generator().manual_seed(4), "cpu", tries=1)
 x.pop("split")
 twice = lambda k: x[k].double()
-whole, belief, asked, key, kinds, facts, calm = exact.listen(twice("y"), twice("dur"), twice("steady"), x["count"], x["mask"], x["minor"], twice("heard"), twice("seconds"))
+whole, belief, asked, key, kinds, facts, calm = exact.listen(twice("y"), twice("dur"), twice("steady"), x["count"], x["mask"], x["minor"], twice("bold"), twice("heard"), twice("seconds"))
 rows = []
 for b in range(len(x["y"])):
     n = int(x["count"][b])
-    rows += [np.array([sum(1 << k for k in range(12) if x["mask"][b, k]), float(x["minor"][b]), n]),
+    rows += [np.array([sum(1 << k for k in range(12) if x["mask"][b, k]), float(x["minor"][b]), float(x["bold"][b]), n]),
              torch.stack([x["y"][b, :n], x["dur"][b, :n], x["steady"][b, :n], x["heard"][b, :n, 0], x["seconds"][b, :n, 0]], 1).numpy().ravel()]
 with tempfile.TemporaryDirectory() as d:
     np.concatenate(rows).astype(np.float32).tofile(Path(d) / "in.f32")
@@ -37,7 +37,7 @@ for name, w, a, b in zip(("keys", "singer", "kind, calm", "looks", "stretches", 
     if name == "beliefs":
         g, w = np.where(allowed, g, 0), np.where(allowed, w, 0)
     d = np.abs(g - w)
-    if w.shape[1] == 17:                                                          # far from the best note one state of the 32 more or less shows
+    if w.shape[1] == 17:                                                          # with a key, far from the best note one state of the 32 more or less shows
         d = np.where(w > w.max(1, keepdims=True) - 7, d, 0)
     print(f"  {name:10s} differ by {d.mean():.6f} on average, {np.percentile(d, 99.9):.5f} in 999 of 1000, {d.max():.4f} at most")
     assert np.percentile(d, 99.9) < 0.06, name

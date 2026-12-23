@@ -48,24 +48,25 @@ def checks(net, guard, count=6, length=120, seed=9):
     x.pop("split")
     notes, logp, _, calm = net(**x)
     if net.causal:
-        logp = torch.log_softmax(logp + guard * calm[..., None, None] * (notes == nearest(x["heard"], x["mask"])[..., None]), -1)
+        bonus = torch.where(x["mask"].all(1), guard[1], guard[0])[:, None] * calm
+        logp = torch.log_softmax(logp + bonus[..., None, None] * (notes == nearest(x["heard"], x["mask"])[..., None]), -1)
     out = []
     for b in range(count):
         n = int(x["count"][b])
         rows = torch.cat([torch.stack([x["y"][b, :n], x["dur"][b, :n], x["steady"][b, :n], x["gap"][b, :n], x["heard"][b, :n, 0], x["seconds"][b, :n, 0], x["rested"][b, :n, 0]], 1), logp[b, :n, 0]], 1)
-        out += [np.array([n, sum(1 << k for k in range(12) if x["mask"][b, k]), float(x["minor"][b])]), rows.numpy().ravel()]
+        out += [np.array([n, sum(1 << k for k in range(12) if x["mask"][b, k]), float(x["minor"][b]), float(x["bold"][b])]), rows.numpy().ravel()]
     return np.concatenate(out).astype("<f4")
 
 
 def write(net, path, about, safety=None):
-    safety = safety or {"margin": [3.5, 3.5], "guard": 0.0}
+    safety = safety or {"margin": [3.5, 3.5], "guard": [0.0, 0.0]}
     text = json.dumps(ABOUT | about, ensure_ascii=False).encode("utf-8")
     weights = np.concatenate([p.detach().cpu().numpy().ravel() for p in ordered(net)]).astype("<f4")
     if len(weights) != sum(p.numel() for p in net.parameters()):
         raise SystemExit("a part of the network has no place in the file")
     proof = checks(net, safety["guard"])
     c = net.config
-    data = b"ZTN2" + struct.pack("<7i", c["d"], c["layers"], c["heads"], int(not net.causal), len(text), len(weights), len(proof)) + struct.pack("<3f", *safety["margin"], safety["guard"]) + text + weights.tobytes() + proof.tobytes()
+    data = b"ZTN2" + struct.pack("<7i", c["d"], c["layers"], c["heads"], int(not net.causal), len(text), len(weights), len(proof)) + struct.pack("<4f", *safety["margin"], *safety["guard"]) + text + weights.tobytes() + proof.tobytes()
     h = 14695981039346656037
     for b in data:
         h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF

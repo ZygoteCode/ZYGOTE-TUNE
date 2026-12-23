@@ -119,14 +119,21 @@ def score(job):
     out = WORK / "out" / f"{os.getpid()}_{tag}_{person}_{folder.name}"
     shutil.rmtree(out, ignore_errors=True)
     words = settings.split()
-    args = [a for s in words if s.startswith("model=") for a in ("--model", s[6:])]
-    args += [a for s in ["retune=15", f"key={root}", f"scale={1 + int(minor)}"] + [s for s in words if not s.startswith("model=")] for a in ("--set", s)]
+    take = "take=1" in words                                                     # the studio: the take read again when it is over
+    args = [a for s in words if s.startswith("model=") for a in ("--model", s[6:])] + (["--take", "1"] if take else [])
+    args += [a for s in ["retune=15", f"key={root}", f"scale={1 + int(minor)}"] + [s for s in words if not s.startswith(("model=", "take="))] for a in ("--set", s)]
     subprocess.run([exe, "--plan", str(folder), str(out), "--lookahead", str(LOOKAHEAD[mode])] + args, check=True, capture_output=True)
     good = total = late = later = flips = 0
     for f in folder.glob("*.npz"):
         z = np.load(f)
         b = np.fromfile(out / f"{f.stem}.f32", dtype=np.float32).reshape(-1, 8)
         t, v, target = b[:, 0], b[:, 1] > 0.5, b[:, 4]
+        if take:                                                                 # the note of the stretch every frame is in
+            r = np.fromfile(out / f"{f.stem}.take", dtype=np.float32).reshape(-1, 4).astype(float)
+            end = r[:, 0].copy()
+            for j in range(len(r) - 1, 0, -1):
+                end[j - 1] = min(end[j - 1], end[j] - r[j, 1] - r[j, 2]) if r[j, 2] < 9.9 else end[j - 1]
+            target = 100 * r[np.clip(np.searchsorted(end - r[:, 1], t, side="right") - 1, 0, None), 3]
         spans = [(np.round(target[(t >= s + 0.03) & (t <= e) & v] / 100).astype(int), n, r) for s, e, n, r in zip(z["start"], z["end"], z["note"], z["verse"])]
         # With no key set a song a semitone lower is the same song: what counts is that the whole of it stays in one key.
         up = max(range(-3, 4), key=lambda u: sum(int(np.sum(k == n + u)) for k, n, _ in spans)) if "scale=0" in words else 0

@@ -15,12 +15,12 @@ class SongFilter;
     Read once, never changed, shared by all instances.
 
     File: "ZTN2", then 32-bit integers: width d, rounds, heads, 1 for the network that reads a whole take, length of the
-    description, number of weights, number of check values; three floats (margins and guard, below); the description (JSON: data and their licences, training); the weights as 32-bit floats in the order of
+    description, number of weights, number of check values; four floats (margins and guards, below); the description (JSON: data and their licences, training); the weights as 32-bit floats in the order of
     load(); a check (stretches, looks and the answers of the training environment); an FNV-1a hash of all before it. */
 struct IntentModel
 {
     static constexpr int kReach = 8, kWindow = 2 * kReach + 1, kRows = 72, kKeys = 24, kLeap = 16, kMixture = 4, kPoint = 32, kSmall = 16, kKinds = 2;
-    static constexpr int kRead = 12 + 2 + 5 + 25 + 12, kHabits = 12, kBelief = 4, kExact = 7 + kKinds - 1;
+    static constexpr int kRead = 12 + 2 + 5 + 25 + 12, kHabits = 12, kBelief = 4, kExact = 7 + kKinds;
     // The head: intervals, degrees, then weight, shift, bend and width of the ways to treat a note, how much of it is the filter's, sources, trust.
     static constexpr int kDegree = 2 * kLeap + 1, kWeight = kDegree + 12, kShift = kWeight + kMixture, kBend = kShift + kMixture, kWide = kBend + kMixture;
     static constexpr int kPart = kWide + kMixture, kSource = kPart + 1, kTrust = kSource + 5, kHead = kTrust + 2;
@@ -44,9 +44,8 @@ struct IntentModel
     int d = 0, rounds = 0, heads = 0;
     bool studio = false; // reads a whole take (TakeReader), not live
     // Never hurting a singer in tune (ML/zt_ml/calibrate.py). Normal mode: another note than the nearest must be exp (margin) times more
-    // likely, with a key set and with none. Rescue: the nearest is exp (guard x how surely the singer sings in tune) times better.
-    std::array<float, 2> margin { 3.5f, 3.5f };
-    float guard = 0.0f;
+    // likely. Rescue: the nearest is exp (guard x how surely the singer sings in tune) times better. With a key set, with none.
+    std::array<float, 2> margin { 3.5f, 3.5f }, guard { 0.0f, 0.0f };
     std::string description;
     Dense enter, start, pause, exact, head, ask, point, note1, note2, sure1, sure2;
     std::array<std::array<float, kKeys>, 3> set {}; // what a major key, a minor key and none say of the key of the song

@@ -1,6 +1,6 @@
 """The examination of the note-intent networks, in the questions the plug-in asks.
 
-    python -m zt_ml.exams [runs/<name>/net.pt ...] [--sets voices-live,songs-standard,corpus]
+    python -m zt_ml.exams [runs/<name>/net.pt ...] [--sets voices-live,songs-standard,corpus] [--device cuda] [--normal]
 
 voices, songs   what the C++ planner told and asked on 91 real recordings and 18 whole songs (build_replay.py), Live and Standard
 corpus          887 real tunes kept aside, sung by six kinds of people of the simulator (hearing.py for what is told and asked)
@@ -23,8 +23,9 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import corpus, hearing, intent, published, singer, songs
+from . import corpus, filter, hearing, intent, published, singer, songs
 
+AMOUNT = 0.6      # Rescue Amount, as the plug-in comes; the normal mode is 0
 DATA = Path(__file__).resolve().parents[1] / "data"
 PEOPLE = {   # offset, intervals, error on a note of 0.45 s, share of it that comes back with the phrase, wander for each note (semitones)
     "trained": (0.0, 1.0, 0.08, 0.3, 0.010), "flat": (-0.55, 1.0, 0.18, 0.3, 0.02), "narrow": (0.2, 0.8, 0.18, 0.3, 0.02), "amateur": (-0.25, 0.95, 0.30, 0.4, 0.03),
@@ -52,7 +53,7 @@ def corpus_set(size=120, length=120, seed=6, studio=False, live=None, free=False
         y, _ = singer.sing(note, dur, gap, who, gen, place)
         meant = note + torch.round(who["offset"]).long() if free else note       # see songs.make
         x = hearing.hear(meant, y, dur, gap, mask, who, gen, length, 6, studio, live)
-        out.append((name, x | dict(mask=mask, minor=songs.minor_of(mask))))
+        out.append((name, x | dict(mask=mask, minor=songs.minor_of(mask), bold=torch.full((size,), AMOUNT))))
     return out
 
 
@@ -62,7 +63,7 @@ def replay_set(name):
     who = z.pop("singer")
     z.pop("song", None)
     t = {k: torch.as_tensor(v) for k, v in z.items()}
-    t["whole"] = torch.full(t["y"].shape, -1)
+    t["whole"], t["bold"] = torch.full(t["y"].shape, -1), torch.full((len(t["y"]),), AMOUNT)
     return [(n, {k: v[torch.as_tensor(who == i)] for k, v in t.items()}) for i, n in enumerate(names)]
 
 
@@ -109,23 +110,27 @@ def released(x, amount=0.6):
     return (now + torch.log(published.prior_of(x["mask"], x["minor"], known, amount) + 1e-12)[:, None, None]).argmax(-1)
 
 
-def network(path):
-    """A trained network, with the guard calibrate.py found for it (0 before)."""
-    z = torch.load(path, map_location="cpu", weights_only=True)
-    net = intent.IntentNet(**z["config"])
+def network(path, device="cpu"):
+    """A trained network, with the guard calibrate.py found for it (0 before). On the card everything is computed in 32 bits, as in the
+    plug-in."""
+    filter.HALF = False
+    z = torch.load(path, map_location=device, weights_only=True)
+    net = intent.IntentNet(**z["config"]).to(device)
     net.load_state_dict(z["weights"])
     net.eval()
     safety = Path(path).parent / "safety.json"
-    net.guard = json.loads(safety.read_text(encoding="utf-8"))["guard"] if safety.exists() else 0.0
+    net.guard = json.loads(safety.read_text(encoding="utf-8"))["guard"] if safety.exists() else (0.0, 0.0)
     return net
 
 
-def read(net, x, part=32):
+@torch.no_grad()
+def read(net, x):
     """Notes, their log p, and how sure it is of a singer in tune, for all questions."""
-    out = []
+    device, out = next(net.parameters()).device, []
+    part = 32 if device.type == "cpu" else 256
     for i in range(0, len(x["y"]), part):
-        notes, logp, _, calm = net(**{k: v[i:i + part] for k, v in x.items()})
-        out.append((notes, logp, calm))
+        notes, logp, _, calm = net(**{k: v[i:i + part].to(device) for k, v in x.items()})
+        out.append((notes.cpu(), logp.cpu(), calm.cpu()))
     return tuple(torch.cat(p) for p in zip(*out))
 
 
@@ -135,8 +140,9 @@ def answers(net, x):
 
 
 def careful(net, x, margin):
-    """What it would play in the normal mode: the nearest note unless another one is exp(margin) times more likely."""
-    notes, logp, _ = read(net, x)
+    """What it would play in the normal mode, where nobody said anything of the singer: the nearest note unless another one is exp(margin)
+    times more likely."""
+    notes, logp, _ = read(net, x | dict(bold=torch.zeros_like(x["bold"])))
     near, best = nearest(x), logp.argmax(-1, keepdim=True)
     odds = logp.gather(-1, best)[..., 0] - (logp * (notes == near[..., None])).sum(-1)
     return torch.where(odds > margin[bool(x["mask"].all())], notes.gather(-1, best)[..., 0], near)
@@ -172,14 +178,17 @@ def share(x, said, since=0.0, until=99.0):
 
 
 @torch.no_grad()
-def report(methods, sets, early=False):
-    """Prints a table for every set and returns {method: mean over the sets of the mean over the singers}."""
+def report(methods, sets, early=False, answered=None):
+    """Prints a table for every set and returns {method: mean over the sets of the mean over the singers}. answered: a dictionary that gets
+    what every method said, set by set."""
     total = {m: [] for m, _ in methods}
     for s in sets:
         batches = SETS[s]()
         print(f"{s}: " + " | ".join(n for n, _ in batches) + " | mean" + ("   (first 0.1 s of what is heard | later)" if early else ""))
         for m, call in methods:
             said = [call(x) for _, x in batches]
+            if answered is not None:
+                answered[s, m] = said
             a = [share(x, k) for (_, x), k in zip(batches, said)]
             total[m].append(sum(a) / len(a))
             more = "   (%.3f | %.3f)" % tuple(sum(share(x, k, *w) for (_, x), k in zip(batches, said)) / len(a) for w in ((0, 0.1), (0.1, 99))) if early else ""
@@ -191,24 +200,26 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("nets", nargs="*")
     ap.add_argument("--sets", default="voices-live,voices-live-free,songs-live,songs-live-free,corpus,corpus-free")
+    ap.add_argument("--device", default="cpu")
+    ap.add_argument("--normal", action="store_true", help="the normal mode too, where the nearest note is left only when it is sure")
     a = ap.parse_args()
     torch.set_num_threads(1)
     methods = [("nearest note", nearest), ("0.7.0, Rescue", released)]
     for p in a.nets:
-        net = network(p)
+        net = network(p, a.device)
         methods.append((Path(p).parent.name, functools.partial(answers, net)))
         safety = Path(p).parent / "safety.json"
-        if safety.exists() and net.causal:
+        if a.normal and safety.exists() and net.causal:
             methods.append(("  normal mode, sure", functools.partial(careful, net, margin=json.loads(safety.read_text(encoding="utf-8"))["margin"])))
     for s in a.sets.split(","):
-        report(methods, [s], early=True)
+        said = {}
+        report(methods, [s], early=True, answered=said)
         file = DATA / f"replay-{s.replace('studio', 'live')}.npz"
         if a.nets and file.exists():
             z, sets = np.load(file), [x for _, x in SETS[s]()]
             names = [list(z["song"][z["singer"] == i]) for i in range(len(sets))]
-            old = [released(x) for x in sets]
-            for m, call in methods[2:3]:
-                print("  %s against 0.7.0: %+.1f points of the time, 95 %% between %+.1f and %+.1f" % (m, *difference(sets, names, [call(x) for x in sets], old)), flush=True)
+            for m, _ in methods[2:]:
+                print("  %s against 0.7.0: %+.1f points of the time, 95 %% between %+.1f and %+.1f" % (m.strip(), *difference(sets, names, said[s, m], said[s, "0.7.0, Rescue"])), flush=True)
 
 
 if __name__ == "__main__":

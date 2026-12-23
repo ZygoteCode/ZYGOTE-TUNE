@@ -13,12 +13,12 @@ inline constexpr float kKindDegrees[kMelodyKinds][2][12] {
         { 0.22771f, 0.00794f, 0.10040f, 0.17309f, 0.00778f, 0.11073f, 0.00430f, 0.16685f, 0.08556f, 0.01240f, 0.08936f, 0.01387f }
     },
     {
-        { 0.35644f, 0.00198f, 0.01980f, 0.00198f, 0.25743f, 0.01980f, 0.00198f, 0.29703f, 0.00198f, 0.01980f, 0.00198f, 0.01980f },
-        { 0.35644f, 0.00198f, 0.01980f, 0.25743f, 0.00198f, 0.01980f, 0.00198f, 0.29703f, 0.01980f, 0.00198f, 0.01980f, 0.00198f }
+        { 0.31696f, 0.00200f, 0.04500f, 0.00200f, 0.22891f, 0.04500f, 0.00200f, 0.26413f, 0.00200f, 0.04500f, 0.00200f, 0.04500f },
+        { 0.31696f, 0.00200f, 0.04500f, 0.22891f, 0.00200f, 0.04500f, 0.00200f, 0.26413f, 0.04500f, 0.00200f, 0.04500f, 0.00200f }
     }
 };
 /** How usual each kind is before a note is sung. */
-inline constexpr float kKindShare[kMelodyKinds] { 0.88f, 0.12f };
+inline constexpr float kKindShare[kMelodyKinds] { 0.93f, 0.07f };
 
 /** P (interval | degree of the note before), -12 to 12 semitones. */
 inline constexpr float kMelodySteps[2][12][25] {

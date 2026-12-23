@@ -15,7 +15,7 @@ namespace
     constexpr int kFar = 27, kLikely = 4; // steps from -13 (anything beyond an octave) to 13; readings of a note that are followed
     constexpr std::array<float, M::kMixture> kUsual { 0.45f, 0.25f, 0.20f, 0.10f }, kWider { 1.0f, 1.0f, 1.0f, 4.0f };
     constexpr std::array<float, 4> kSources { 0.85f, 0.10f, 0.05f, 0.10f };
-    constexpr float kFirst = 2.5f; // the filter's share before any training (a logit)
+    constexpr float kFirst = 3.0f; // the filter's share before any training (a logit)
 
     float logSigmoid (float v) noexcept { return v > 0.0f ? -std::log1p (std::exp (-v)) : v - std::log1p (std::exp (v)); }
     float longer (float seconds) noexcept { return std::pow (std::clamp (seconds, 0.06f, 4.0f) / 0.45f, -0.45f); }
@@ -105,10 +105,11 @@ void readStretch (const Scale& s, float pitch, float step, float seconds, float 
     std::copy (s.mask.begin(), s.mask.end(), in.begin() + 44);
 }
 
-void readFilter (const std::array<float, 6>& f, const std::array<float, M::kKinds>& kinds, int state, std::array<float, M::kExact>& in) noexcept
+void readFilter (const std::array<float, 6>& f, const std::array<float, M::kKinds>& kinds, int state, float bold, std::array<float, M::kExact>& in) noexcept
 {
     in = { f[0], 3.0f * f[1], f[2] + 1.5f, 2.0f * f[3], 2.0f * f[4], 2.0f * f[5], state == 2 ? 1.0f : 0.0f };
     std::copy (kinds.begin() + 1, kinds.end(), in.begin() + 7);
+    in.back() = bold;
 }
 
 void turn (float* v, int heads, int size, long long position) noexcept
