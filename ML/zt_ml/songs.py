@@ -1,69 +1,63 @@
-"""Batches for the intent networks: melodies, singers, and what the exact experts say about every stretch."""
+"""Batches for the note-intent networks: melodies, singers, and what the plug-in hears of them. No loops over the notes: a batch
+of any size costs a few hundred operations."""
 from __future__ import annotations
 
 import torch
 
-from . import bayes, hearing, melody, motif, singer
-from .intent import REACH
+from . import hearing, melody, singer
 
-LIVE, STUDIO = 3, 5            # experts
+
+EXERCISES = 0.10   # share of scales and arpeggios
 
 
 def minor_of(mask):
     return mask[:, 3] & ~mask[:, 4]
 
 
-def _around(x, centre):
-    """x: ..., ROWS on absolute notes -> the 2 REACH + 1 of them around `centre` (...)."""
-    n = torch.round(centre).long()[..., None] + torch.arange(-REACH, REACH + 1, device=x.device)
-    inside = (n >= 0) & (n < bayes.ROWS)
-    return torch.where(inside, x.gather(-1, n.clamp(0, bayes.ROWS - 1)), torch.full((), -12.0, device=x.device))
+def melodies(size, length, gen, device, bank=None, real=0.65, beginning=0.5):
+    """note, dur, gap (B, length), mask (B, 12), place (B, length): real tunes (corpus.Bank), generated ones, exercises."""
+    taken = round(real * size) if bank is not None else 0
+    drill = round(EXERCISES * size) if real < 1 else 0
+    parts = [bank.draw(taken, length, gen, beginning)] if taken else []
+    parts += [melody.exercise(drill, length, gen, device)] if drill else []
+    parts += [melody.generate(size - taken - drill, length, gen, device, places=True)] if taken + drill < size else []
+    mixed = torch.randperm(size, generator=gen, device=device)
+    return [torch.cat(p)[mixed] for p in zip(*parts)]
 
 
-def inputs_of(y, dur, gap, mask, known, heard=None, evidence=None, studio=False, amount=0.6):
-    """What the network reads. heard, evidence: B, J, M (pitch and seconds of the stretch so far); without them the whole
-    stretch is heard. Experts, as log scores of the notes around the pitch heard: this singer, the key, the phrases sung
-    before; studio adds the singer and the phrases read backwards from the end of the take."""
-    B, J = y.shape
-    minor = minor_of(mask)
-    key = bayes.prior_of(mask, minor, known, amount)
-    now, whole, who, missed = bayes.follow(y, dur, mask, minor, known, heard, amount)
-    before, _, free = motif.recall(y, dur, whole, key)
-    if heard is None:
-        now, heard, evidence = whole[:, :, None], y[..., None], dur[..., None]
-    M = heard.shape[2]
-    wide = lambda x: _around(x[:, :, None].expand(B, J, M, bayes.ROWS), heard)
-    keys = torch.log(key + 1e-6)[:, None].expand(B, J, bayes.ROWS)
-    experts = [_around(now, heard), wide(keys), wide(torch.log(before + 1e-6))]
-    extra = [who, missed[..., None], free[..., None]]
-    if studio:
-        back = lambda x: x.flip(1)
-        _, whole2, who2, missed2 = bayes.follow(back(y), back(dur), mask, minor, known, None, amount)
-        before2, _, free2 = motif.recall(back(y), back(dur), whole2, key)
-        experts += [wide(back(whole2)), wide(torch.log(back(before2) + 1e-6))]
-        extra += [back(who2), back(missed2)[..., None], back(free2)[..., None]]
-    return dict(y=y, dur=dur, gap=gap, mask=mask, known=known, heard=heard, evidence=evidence, experts=torch.stack(experts, -2), extra=torch.cat(extra, -1))
+def settings(note, mask, gen, unset):
+    """What the user set in the plug-in: mostly the key of the song; for the first `unset` songs nothing (Chromatic, as the plug-in
+    comes: the notes counted from a C that has nothing to do with the song); sometimes its relative key, or a scale with other
+    notes in it."""
+    B, device = len(note), note.device
+    u, minor = torch.rand(B, 1, generator=gen, device=device), minor_of(mask)[:, None]
+    free = torch.arange(B, device=device)[:, None] < unset
+    other, wide = ~free & (u < 0.12), ~free & (u > 0.92)
+    up = torch.where(free, (torch.rand(B, 1, generator=gen, device=device) * 12).long(), torch.where(other, torch.where(minor, 9, 3), 0))
+    n = torch.arange(12, device=device)
+    mask = mask.gather(1, (n - up) % 12)
+    more = torch.rand(B, 12, generator=gen, device=device) < 0.25
+    return note + up, mask | free | (wide & more), up[:, 0]
 
 
 @torch.no_grad()
-def make(size, length, gen, device, unknown=0.2, tries=0, studio=False, rough=1.0, bank=None, real=0.65):
-    """note, inputs. unknown: share of the songs whose key is not set. tries: ways the same stretch may be heard while it
-    goes on (0: only the whole one). rough: how untidily the performance is cut into stretches (hearing.py). bank, real:
-    real melodies (corpus.Bank) and their share; the others are generated: more keys, exercises, songs nobody wrote."""
-    taken = round(real * size) if bank is not None else 0
-    parts = ([bank.draw(taken, length, gen)] if taken else []) + ([melody.generate(size - taken, length, gen, device, places=True)] if taken < size else [])
-    note, dur, gap, mask, place = (torch.cat(p) for p in zip(*parts))
-    who = singer.draw(size, gen, device)
-    y = singer.sing(note, dur, who, gen, place)
-    if rough:
-        note, y, dur, gap, _ = hearing.hear(note, y, dur, gap, who, gen, rough * torch.rand(size, 1, generator=gen, device=device) * 1.5)
-    known = torch.rand(size, generator=gen, device=device) >= unknown
-    turn = torch.where(known, 0, torch.randint(0, 12, (size,), generator=gen, device=device))[:, None]
-    note, y, mask = torch.where(note < 0, -1, note + turn), y + turn, mask | ~known[:, None]
-    heard = tau = None
-    if tries:
-        shape = y.shape + (tries,)
-        tau = dur[..., None] * torch.rand(shape, generator=gen, device=device).clamp(min=0.12)
-        tau[..., 0] = dur
-        heard = y[..., None] + 0.25 * torch.randn(shape, generator=gen, device=device) * torch.sqrt(1 / (1 + tau / 0.04) - 1 / (1 + dur[..., None] / 0.04)).clamp(min=0)
-    return note, inputs_of(y, dur, gap, mask, known, heard, tau, studio)
+def make(size, length, gen, device, studio=False, tries=4, bank=None, real=0.65, live=None, unset=0.35, singers=singer.draw):
+    """What the network reads and what it should answer: a dictionary of hearing.hear(), with mask, minor and split, the number of
+    songs without a key, which come first (unset: their share); and what only a simulator knows: the key of the song (major on
+    twelve roots, then minor) and the error of the singer. length: places for stretches; a note takes 1.4 of them, with the scraps
+    around it."""
+    note, dur, gap, mask, place = melodies(size, max(8, round(0.8 * length)), gen, device, bank, real)
+    split = round(unset * size)
+    minor = minor_of(mask)
+    note, mask, up = settings(note, mask, gen, split)
+    # Singing is quicker than scores: half of the sung notes last less than 0.2 s (hearing.py). Every song has its own pace.
+    pace = torch.exp(-0.25 + 0.45 * torch.randn(size, 1, generator=gen, device=device)).clamp(0.3, 1.8)
+    who = singers(size, gen, device)
+    dur, gap = (dur * pace).clamp(0.05, 6.0), gap * pace.clamp(min=0.6)
+    dur, gap = hearing.breathe(note, dur, gap, gen)
+    y, aim = singer.sing(note, dur, gap, who, gen, place)
+    # With no key and no other instrument a song sung a semitone low is the same song in another key: what can be asked is that the
+    # whole melody stays in one, the nearest to the voice.
+    down = torch.where(torch.arange(size, device=device) < split, torch.round(who["offset"][:, 0]), 0.0).long()
+    x = hearing.hear(note + down[:, None], y, dur, gap, mask, who, gen, length, tries, studio, live, aim, place)
+    return x | dict(mask=mask, minor=minor_of(mask), split=split, key=12 * minor + (up + down) % 12, error=who["error"][:, 0])

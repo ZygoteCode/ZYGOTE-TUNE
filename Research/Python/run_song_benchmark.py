@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import os
 import re
 import shutil
 import subprocess
@@ -115,7 +116,7 @@ def make(job):
 def score(job):
     exe, settings, person, mode, tag, folder = job
     root, minor = folder.name.split("_")
-    out = WORK / "out" / f"{tag}_{person}_{folder.name}"
+    out = WORK / "out" / f"{os.getpid()}_{tag}_{person}_{folder.name}"
     shutil.rmtree(out, ignore_errors=True)
     words = settings.split()
     args = [a for s in words if s.startswith("model=") for a in ("--model", s[6:])]
@@ -126,8 +127,11 @@ def score(job):
         z = np.load(f)
         b = np.fromfile(out / f"{f.stem}.f32", dtype=np.float32).reshape(-1, 8)
         t, v, target = b[:, 0], b[:, 1] > 0.5, b[:, 4]
-        for s, e, n, r in zip(z["start"], z["end"], z["note"], z["verse"]):
-            k = np.round(target[(t >= s + 0.03) & (t <= e) & v] / 100).astype(int)
+        spans = [(np.round(target[(t >= s + 0.03) & (t <= e) & v] / 100).astype(int), n, r) for s, e, n, r in zip(z["start"], z["end"], z["note"], z["verse"])]
+        # With no key set a song a semitone lower is the same song: what counts is that the whole of it stays in one key.
+        up = max(range(-3, 4), key=lambda u: sum(int(np.sum(k == n + u)) for k, n, _ in spans)) if "scale=0" in words else 0
+        for k, n, r in spans:
+            n = n + up
             right = int(np.sum(k == n))
             good, total, flips = good + right, total + len(k), flips + int(np.sum(np.diff(k) != 0))
             if r:
@@ -142,12 +146,16 @@ def main():
     ap.add_argument("--mode", default="standard", choices=list(LOOKAHEAD))
     ap.add_argument("--copies", type=int, default=1)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--fresh", action="store_true", help="draw the songs again")
     a = ap.parse_args()
     exes = [(str(Path(e.partition("::")[0]).resolve()), e.partition("::")[2]) for e in a.exes]
-    shutil.rmtree(WORK, ignore_errors=True)
-    WORK.mkdir(parents=True)
+    ready = not a.fresh and len(list(WORK.glob("*/*/*.trk"))) == len(tunes()) * len(PEOPLE) * a.copies      # always the same songs
+    if not ready:
+        shutil.rmtree(WORK, ignore_errors=True)
+        WORK.mkdir(parents=True)
     with ProcessPoolExecutor(max_workers=a.workers) as pool:
-        list(pool.map(make, [(k, p, c) for k in range(len(tunes())) for p in PEOPLE for c in range(a.copies)], chunksize=4))
+        if not ready:
+            list(pool.map(make, [(k, p, c) for k in range(len(tunes())) for p in PEOPLE for c in range(a.copies)], chunksize=4))
         jobs = [(exe, s, p, a.mode, k, d) for k, (exe, s) in enumerate(exes) for p in PEOPLE for d in sorted((WORK / p).iterdir())]
         res = {}
         for tag, person, r in pool.map(score, jobs, chunksize=4):

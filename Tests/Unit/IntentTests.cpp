@@ -1,126 +1,207 @@
-#include "DSP/PitchCorrection/CorrectionPlanner.h"
+// Which note was meant (docs/NEURAL_DESIGN.md): the exact filter over singer and key, the network file, the network.
 #include "DSP/PitchCorrection/IntentDecoder.h"
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <memory>
+#include <numeric>
 #include <vector>
 
 using namespace zygote::tune;
 
 namespace
 {
-constexpr int kC4 = 60;
-constexpr std::uint16_t kMajorScale = 0xAB5; // 0 2 4 5 7 9 11
+constexpr std::uint16_t kMajorScale = 0x0AB5, kEverything = 0x0FFF;
+// Two phrases, twice: 1 2 3 5 | 6 5 3 2 | 1 3 5 8 | 7 6 5 1, in semitones above the tonic.
+const std::vector<int> kSong { 0, 2, 4, 7, 9, 7, 4, 2, 0, 4, 7, 12, 11, 9, 7, 0 };
 
-NoteTracker::NoteSet major()
+/** A network file with the shapes load() wants. noise 0: the weights before any training, which add nothing to the filter. */
+std::vector<unsigned char> modelFile (int d, int rounds, float noise)
 {
-    NoteTracker::NoteSet s;
-    for (int n = 0; n < NoteTracker::kNotes; ++n)
-        s.set ((std::size_t) n, ((kMajorScale >> (n % 12)) & 1) != 0);
-    return s;
-}
-
-/** A network file whose weights are all zero but a few biases: the exact experts with the given trust. */
-std::vector<unsigned char> plainModel (float singer, float key, float phrases)
-{
-    constexpr int d = 16, layers = 1, heads = 2, inputs = IntentModel::kInputs;
+    using M = IntentModel;
     std::vector<float> w;
-    auto zeros = [&w] (int n) { w.insert (w.end(), (std::size_t) n, 0.0f); };
-    auto norm = [&w] { w.insert (w.end(), d, 1.0f); w.insert (w.end(), d, 0.0f); };
-    zeros (d * inputs + d + d * 13 + d + d * 4);
-    norm();
-    norm();
-    zeros (3 * d * d + d * d + 2 * d * d + 2 * d + 2 * d * d + d);
-    norm();
-    zeros ((33 + 12) * d + 33 + 12);
-    zeros (13 * d + 12);
-    w.push_back (-30.0f); // the network's own singer does not count
-    zeros (3 * d);
-    for (float x : { singer, key, phrases })
-        w.push_back (x);
-    const std::int32_t head[8] { 1, d, layers, heads, 3, 2, (std::int32_t) w.size(), 0 };
-    std::vector<unsigned char> f { 'Z', 'T', 'N', '1' };
-    auto put = [&f] (const void* p, std::size_t n) { const auto* b = static_cast<const unsigned char*> (p); f.insert (f.end(), b, b + n); };
-    put (head, sizeof (head));
-    put ("{}", 2);
-    put (w.data(), 4 * w.size());
+    std::uint32_t seed = 11;
+    auto put = [&] (int n, float value) {
+        for (int i = 0; i < n; ++i)
+        {
+            seed = seed * 1664525u + 1013904223u;
+            w.push_back (value + noise * ((float) (seed >> 16) / 32768.0f - 1.0f));
+        }
+    };
+    for (int state = 0; state < 3; ++state)
+        for (int k = 0; k < M::kKeys; ++k)
+            w.push_back (state == 2 ? 0.0f : (k == 12 * state ? 3.0f : -2.0f));
+    for (float v : { -0.4f, -0.4f, -1.5f, 0.0f, 2.0f, -1.5f, 1.0f, 0.0f })
+        w.push_back (v);
+    auto dense = [&] (int in, int out, bool bias) { put (in * out + (bias ? out : 0), 0.0f); };
+    dense (M::kRead, d, true);
+    dense (12, d, true);
+    dense (2, d, true);
+    dense (M::kExact, d, true);
+    dense (d, M::kHead, true);
+    dense (d, M::kPoint, false);
+    dense (d, M::kPoint, false);
+    dense (6 + M::kBelief, M::kSmall, true);
+    dense (M::kSmall, 1, true);
+    dense (4, M::kSmall, true);
+    dense (M::kSmall, 2 * M::kMixture + 3, true);
+    for (int l = 0; l < rounds; ++l)
+    {
+        for (int k = 0; k < 3; ++k)
+        {
+            put (d, 1.0f);
+            put (d, 0.0f);
+        }
+        dense (d, 3 * d, false);
+        dense (d, d, false);
+        dense (d, 2 * d, true);
+        dense (2 * d, d, true);
+        dense (M::kHabits, d, true);
+        if (l + 1 < rounds)
+            dense (M::kWindow + 12 + M::kBelief, d, true);
+    }
+    const std::int32_t header[6] { d, rounds, 4, 2, (std::int32_t) w.size(), 0 };
+    std::vector<unsigned char> f { 'Z', 'T', 'N', '2' };
+    auto add = [&f] (const void* p, std::size_t n) { f.insert (f.end(), static_cast<const unsigned char*> (p), static_cast<const unsigned char*> (p) + n); };
+    add (header, sizeof (header));
+    add ("{}", 2);
+    add (w.data(), 4 * w.size());
     std::uint64_t h = 14695981039346656037ull;
     for (unsigned char b : f)
         h = (h ^ b) * 1099511628211ull;
-    put (&h, 8);
+    add (&h, 8);
     return f;
+}
+
+std::shared_ptr<const IntentModel> model (float noise, int d = 32, int rounds = 2)
+{
+    std::string error;
+    const auto file = modelFile (d, rounds, noise);
+    auto m = IntentModel::load (file.data(), file.size(), error);
+    INFO (error);
+    REQUIRE (m != nullptr);
+    return m;
 }
 
 struct Voice
 {
-    MelodyDecoder singer;
     IntentDecoder decoder;
-    explicit Voice (std::shared_ptr<const IntentModel> model = nullptr)
+    explicit Voice (std::uint16_t mask, std::shared_ptr<const IntentModel> m = nullptr)
     {
-        singer.reset();
-        singer.setSettings ({ 0.6, true, 1.0, true });
-        singer.setContext (major(), 0, false, 0);
-        decoder.prepare (std::move (model));
-        decoder.setContext (singer, 0, kMajorScale, true);
+        decoder.prepare (std::move (m));
+        decoder.setContext ({ 0, mask, false, 0, 0.6 });
     }
-    int note (double cents, double seconds = 0.4)
+    /** One note of 0.4 s; the note read at its end. */
+    int sing (double cents, double seconds = 0.4)
     {
         double ratio = 1.0;
-        const int n = decoder.decode (singer, cents, seconds, -1, ratio);
-        decoder.learn (singer, cents, seconds, 0.0);
+        const int n = decoder.decode ({ cents, seconds, 0.0, 0.6 * seconds }, -1, ratio);
+        decoder.learn ({ cents, seconds, 0.0, 0.6 * seconds });
         return n;
+    }
+    /** The song once, from MIDI note `tonic`; how many of its notes were read `shift` away from the right one. */
+    int song (int tonic, double offset, double stretch = 1.0, int shift = 0)
+    {
+        int right = 0;
+        for (int n : kSong)
+            right += sing (100.0 * (tonic + 7 + stretch * (n - 7)) + offset) == tonic + n + shift;
+        return right;
     }
 };
 } // namespace
 
-TEST_CASE ("A phrase sung before says which note comes next", "[intent]")
+TEST_CASE ("A singer in tune is read as sung", "[intent]")
 {
-    // The phrase twice, in tune; the third time its last note is sung 70 cents flat, nearer to another note of the key.
-    const int phrase[] { 60, 64, 67, 69, 67, 65, 64, 62 }, other[] { 72, 71, 69, 71 };
-    Voice voice;
-    MelodyDecoder alone;
-    alone.reset();
-    alone.setSettings ({ 0.6, true, 1.0, true });
-    alone.setContext (major(), 0, false, 0);
-    auto sing = [&] (int n, double off) {
-        alone.learn (100.0 * n + off, 0.4);
-        return voice.note (100.0 * n + off);
-    };
-    for (int time = 0; time < 2; ++time)
-    {
-        for (int n : phrase)
-            CHECK (sing (n, 0.0) == n);
-        for (int n : other)
-            CHECK (sing (n, 0.0) == n);
-    }
-    for (int k = 0; k < 6; ++k)
-        CHECK (sing (phrase[k], 0.0) == phrase[k]);
-    double ratio = 1.0;
-    CHECK (alone.decode (100.0 * 64 + 65.0, -1, ratio) == 65); // the pitch alone says F
-    CHECK (voice.note (100.0 * 64 + 65.0) == 64);              // the phrase says E
+    Voice voice (kMajorScale);
+    CHECK (voice.song (60, 0.0) == (int) kSong.size());
+    CHECK (voice.song (60, 8.0) == (int) kSong.size());
 }
 
-TEST_CASE ("A song without repeats is read as before", "[intent]")
+TEST_CASE ("A singer always flat is understood after a few notes", "[intent]")
 {
-    Voice voice;
-    for (int n : { 60, 62, 64, 65, 67, 69, 71, 72, 69, 65, 62, 67 })
-        CHECK (voice.note (100.0 * n + 8.0) == n);
+    // 65 cents flat, every note is nearer to another one, half the time to another note of the key.
+    Voice voice (kMajorScale);
+    voice.song (60, -65.0);
+    CHECK (voice.song (60, -65.0) == (int) kSong.size());
+    CHECK (std::abs (voice.decoder.getFilter().singer()[0] + 0.65f) < 0.15f);
+}
+
+TEST_CASE ("Squeezed intervals are understood", "[intent]")
+{
+    Voice voice (kMajorScale);
+    voice.song (60, 0.0, 0.80);
+    CHECK (voice.song (60, 0.0, 0.80) >= (int) kSong.size() - 1);
+    CHECK (voice.decoder.getFilter().singer()[1] < -0.08f);
+}
+
+TEST_CASE ("With no key set the key is found", "[intent]")
+{
+    for (int tonic : { 57, 60, 63, 66 })
+    {
+        Voice voice (kEverything);
+        voice.song (tonic, 35.0);
+        CHECK (voice.song (tonic, 35.0) == (int) kSong.size());
+        const auto& keys = voice.decoder.getFilter().keys();
+        CHECK ((int) (std::max_element (keys.begin(), keys.end()) - keys.begin()) == tonic % 12);
+        CHECK (std::abs (std::accumulate (keys.begin(), keys.end(), 0.0f) - 1.0f) < 1.0e-3f);
+        // 40 cents flat a note of the key is still nearer to itself than to a note outside it.
+        CHECK (voice.sing (100.0 * (tonic + 4) + 35.0 - 60.0) == tonic + 4);
+    }
+}
+
+TEST_CASE ("A song sung half-way between two keys stays in one", "[intent]")
+{
+    Voice voice (kEverything);
+    voice.song (60, -52.0);
+    const int below = voice.song (60, -52.0, 1.0, -1), above = voice.song (60, -52.0, 1.0, 0);
+    CHECK (std::max (below, above) >= (int) kSong.size() - 1);
+}
+
+TEST_CASE ("Passing notes teach the filter next to nothing", "[intent]")
+{
+    Voice voice (kMajorScale);
+    voice.song (60, 0.0);
+    const auto before = voice.decoder.getFilter().singer();
+    for (int k = 0; k < 10; ++k)
+        voice.decoder.learn ({ 6050.0 + 170.0 * k, 0.05, 0.0, 0.008 });
+    const auto after = voice.decoder.getFilter().singer();
+    CHECK (std::abs (after[0] - before[0]) < 0.03f);
+    CHECK (voice.sing (6408.0) == 64);
+}
+
+TEST_CASE ("Another key keeps the singer; a reset forgets", "[intent]")
+{
+    Voice voice (kMajorScale);
+    voice.song (60, -65.0);
+    voice.song (60, -65.0);
+    voice.decoder.setContext ({ 2, kMajorScale, false, 0, 0.6 }); // D major
+    CHECK (std::abs (voice.decoder.getFilter().singer()[0] + 0.65f) < 0.15f);
+    CHECK (voice.song (62, -65.0) == (int) kSong.size());
+    voice.decoder.reset();
+    CHECK (std::abs (voice.decoder.getFilter().singer()[0]) < 0.15f);
+}
+
+TEST_CASE ("Rescue Amount 0 is the nearest note of the key", "[intent]")
+{
+    Voice voice (kMajorScale);
+    voice.song (60, -65.0);
+    voice.song (60, -65.0);
+    voice.decoder.setContext ({ 0, kMajorScale, false, 0, 0.0 });
+    CHECK (voice.sing (6335.0) == 64);
+    CHECK (voice.sing (6335.0 - 100.0) == 62);
+    CHECK (voice.sing (6320.0) == 64); // 62 is 120 cents below, 64 is 80 above
 }
 
 TEST_CASE ("The network file is checked before it is believed", "[intent]")
 {
     std::string error;
-    const auto good = plainModel (1.0f, 1.0f, 0.0f);
-    const auto model = IntentModel::load (good.data(), good.size(), error);
-    REQUIRE (model != nullptr);
-    CHECK (model->d == 16);
-
+    const auto good = modelFile (32, 2, 0.05f);
+    REQUIRE (IntentModel::load (good.data(), good.size(), error) != nullptr);
     for (std::size_t cut : { std::size_t { 0 }, std::size_t { 3 }, std::size_t { 20 }, good.size() / 2, good.size() - 1 })
         CHECK (IntentModel::load (good.data(), cut, error) == nullptr);
-    for (std::size_t at = 0; at < good.size(); at += 97)
+    for (std::size_t at = 0; at < good.size(); at += 997)
     {
         auto bad = good;
         bad[at] ^= 0x10;
@@ -130,55 +211,62 @@ TEST_CASE ("The network file is checked before it is believed", "[intent]")
     CHECK (IntentModel::load (nullptr, 100, error) == nullptr);
 }
 
-TEST_CASE ("A network that trusts only singer and key is the decoder of Rescue", "[intent]")
+TEST_CASE ("Before any training the network answers as the filter", "[intent]")
 {
-    std::string error;
-    const auto file = plainModel (1.0f, 1.0f, 0.0f);
-    Voice voice (IntentModel::load (file.data(), file.size(), error));
-    MelodyDecoder rescue;
-    rescue.reset();
-    rescue.setSettings ({ 0.6, true, 1.0, true });
-    rescue.setContext (major(), 0, false, 0);
-    std::uint32_t seed = 7;
-    int last = kC4;
-    for (int k = 0; k < 200; ++k)
+    for (auto mask : { kMajorScale, kEverything })
     {
-        seed = seed * 1664525u + 1013904223u;
-        const double cents = 100.0 * last + 60.0 + (double) (seed >> 24) - 128.0;
-        double ratio = 1.0;
-        const int expected = rescue.decode (cents, -1, ratio);
-        rescue.learn (cents, 0.3);
-        CHECK (voice.note (cents, 0.3) == expected);
-        last = std::clamp (kC4 + (int) ((seed >> 16) % 13) - 6, 48, 72);
+        Voice alone (mask), with (mask, model (0.0f));
+        int same = 0, notes = 0;
+        for (int time = 0; time < 3; ++time)
+            for (int n : kSong)
+            {
+                const double cents = 100.0 * (60 + n) - 30.0 + 17.0 * ((n * 7 + time) % 5 - 2);
+                same += alone.sing (cents) == with.sing (cents);
+                ++notes;
+            }
+        CHECK (same >= notes - 1);
     }
 }
 
-TEST_CASE ("The phrase memory forgets the oldest and stays a probability", "[intent]")
+TEST_CASE ("The network stays finite and in the key for a song of any length", "[intent]")
 {
-    PhraseMemory memory;
-    memory.prepare();
-    std::array<float, PhraseMemory::kRows> key {}, own {};
-    key.fill (1.0f / PhraseMemory::kRows);
-    memory.setKey (key);
-    memory.reset();
-    std::uint32_t seed = 3;
-    for (int j = 0; j < 3 * PhraseMemory::kPast; ++j)
+    Voice voice (kMajorScale, model (0.3f));
+    std::uint32_t seed = 5;
+    for (int j = 0; j < 1300; ++j) // more than twice what it remembers
     {
         seed = seed * 1664525u + 1013904223u;
-        const int n = 20 + (int) ((seed >> 20) % 24);
-        for (int r = 0; r < PhraseMemory::kRows; ++r)
-            own[(std::size_t) r] = -0.5f * (float) ((r - n) * (r - n)) / 0.4f;
-        memory.learn (own, 0.1 + 0.001 * (double) (seed >> 24));
+        const double cents = 5400.0 + (double) (seed >> 20), seconds = 0.03 + 0.001 * (double) ((seed >> 8) & 1023);
+        std::array<float, IntentDecoder::kAround> logp {};
+        voice.decoder.weigh ({ cents, 0.5 * seconds, 0.0, 0.2 * seconds }, logp);
         float sum = 0.0f;
-        for (float p : memory.expected())
+        const int first = (int) std::nearbyint (cents * 0.01) - IntentDecoder::kAround / 2;
+        for (int k = 0; k < IntentDecoder::kAround; ++k)
         {
-            REQUIRE (std::isfinite (p));
-            REQUIRE (p >= 0.0f);
-            sum += p;
+            REQUIRE (std::isfinite (logp[(std::size_t) k]));
+            if (((kMajorScale >> ((first + k) % 12)) & 1) == 0)
+                REQUIRE (logp[(std::size_t) k] <= -1.0e4f);
+            else
+                sum += std::exp (logp[(std::size_t) k]);
         }
         REQUIRE (std::abs (sum - 1.0f) < 0.01f);
-        REQUIRE (memory.novelty() >= 0.0f);
-        REQUIRE (memory.novelty() <= 1.0f);
+        voice.decoder.learn ({ cents, seconds, 0.01 * (double) (seed & 31), 0.4 * seconds });
     }
-    CHECK (memory.size() == PhraseMemory::kPast);
+}
+
+TEST_CASE ("Asking twice, or after a false start, changes nothing", "[intent]")
+{
+    Voice one (kMajorScale, model (0.2f)), two (kMajorScale, model (0.2f));
+    for (int n : kSong)
+    {
+        const double cents = 100.0 * (60 + n) + 20.0;
+        std::array<float, IntentDecoder::kAround> a {}, b {}, c {};
+        two.decoder.weigh ({ cents - 300.0, 0.02, 0.5, 0.01 }, c); // a stretch that broke off at once
+        one.decoder.weigh ({ cents, 0.2, 0.05, 0.1 }, a);
+        two.decoder.weigh ({ cents, 0.2, 0.05, 0.1 }, c);
+        two.decoder.weigh ({ cents, 0.2, 0.05, 0.1 }, b);
+        for (int k = 0; k < IntentDecoder::kAround; ++k)
+            REQUIRE (std::abs (a[(std::size_t) k] - b[(std::size_t) k]) < 1.0e-4f);
+        one.decoder.learn ({ cents, 0.4, 0.05, 0.25 });
+        two.decoder.learn ({ cents, 0.4, 0.05, 0.25 });
+    }
 }

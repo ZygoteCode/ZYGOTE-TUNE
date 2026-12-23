@@ -232,6 +232,20 @@ def clusters(songs, n=8, share=0.35, least=5, common=40):
     return np.array([root(k) for k in range(len(songs))])
 
 
+def known_already(lines, exam, n=8, share=0.4, least=3):
+    """Exam lines (exam: which) that a single training line knows by a good part of their stretches of n intervals, formulas everybody
+    prints included: clusters() leaves those out, and pools the voices of a song."""
+    where, own = collections.defaultdict(list), {k: {x for x in grams(lines[k], n) if not plain(x)} for k in np.flatnonzero(exam)}
+    for k, g in own.items():
+        for x in g:
+            where[x].append(k)
+    best = collections.Counter()
+    for k in np.flatnonzero(~exam):
+        for j, c in collections.Counter(j for x in grams(lines[k], n) for j in where.get(x, ())).items():
+            best[j] = max(best[j], c)
+    return {j for j, c in best.items() if c >= max(least, share * len(own[j]))}
+
+
 def read_all(workers, limit=0):
     """Every sung line of the collection -> RAW (numbers) and the titles beside it. The slow part, done once."""
     begin, info = time.time(), table()
@@ -287,6 +301,10 @@ def arrange():
             chosen.append(k)
     rng = np.random.default_rng(20261223)
     exam = {g for g in sorted({int(group[song[k]]) for k in chosen}) if rng.random() < 0.04}
+    leaks = known_already([note[k] for k in chosen], np.array([int(group[song[k]]) in exam for k in chosen]))
+    gone = {int(group[song[chosen[j]]]) for j in leaks}
+    print(f"{len(leaks)} exam lines are half known from a training line: their {len(gone)} tunes go to the training side, for example: " + "; ".join(sorted({titles[song[chosen[j]]][1][:36] for j in leaks})[:8]), flush=True)
+    exam -= gone
     join = lambda name: np.concatenate([raw[name][at[k]:at[k + 1]] for k in chosen])
     size = np.array([len(note[k]) for k in chosen])
     np.savez_compressed(BANK, start=np.concatenate([[0], np.cumsum(size)]), **{n: join(n) for n in ("note", "dur", "gap", "place")}, **{n: raw[n][chosen] for n in ("mask", "minor", "inside", "lead")},

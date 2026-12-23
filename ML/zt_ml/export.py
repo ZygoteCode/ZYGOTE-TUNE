@@ -1,66 +1,85 @@
-"""Weights for the plug-in: runs/<name>/net.pt -> <name>.ztn, with a check the C++ side must reproduce.
+"""Writes a trained network for the plug-in (.ztn; Source/DSP/Neural/IntentNet.h describes the file).
 
-    python -m zt_ml.export runs/<name>/net.pt out.ztn
+    python -m zt_ml.export runs/intent-live/net.pt runs/intent-live.ztn
 
-The format is described in Source/DSP/Neural/IntentNet.h.
+Inside go a description (data, licences, training) and songs with the answers of this environment, which the plug-in's tests and
+`zygote_tune_render --check-model` compare with their own.
 """
 from __future__ import annotations
 
 import json
+import struct
 import sys
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from . import melody, singer, songs
+from . import songs
 from .intent import IntentNet
 
+ABOUT = {
+    "what": "ZYGOTE TUNE: which note was meant, read from the melody sung so far",
+    "melodies": "PDMX (Long, Novack, Berg-Kirkpatrick, McAuley 2024), CC BY 4.0, scores in the public domain or under free licences; and generated ones",
+    "hearing": "vocadito (Bittner et al. 2021), CC BY 4.0: how the plug-in cuts twenty real songs into stretches",
+    "singers": "simulated after published measurements; no recording was used as a target",
+}
 
-def arrays(net):
-    """The weights in the order of IntentModel::load."""
-    w = net.state_dict()
-    out = [w["enter.weight"], w["enter.bias"], w["start.weight"], w["start.bias"], w["state.weight"]]
-    for i in range(len(net.blocks)):
-        b = lambda n: w[f"blocks.{i}.{n}"]
-        out += [torch.cat([b("n1.weight"), b("n1.bias")]), torch.cat([b("n2.weight"), b("n2.bias")]), b("qkv.weight"), b("out.weight"),
-                b("up.weight"), b("up.bias"), b("down.weight"), b("down.bias")]
-    return out + [torch.cat([w["norm.weight"], w["norm.bias"]])] + [w[f"{n}.{k}"] for n in ("melody", "singer", "trust") for k in ("weight", "bias")]
+
+def ordered(net):
+    """The weights in the order of IntentModel::load()."""
+    yield net.set
+    yield net.tonal
+    yield net.prior
+    both = lambda m: [m.weight] + ([m.bias] if m.bias is not None else [])
+    for m in (net.enter, net.start, net.pause, net.exact, net.head, net.ask, net.key, net.note[0], net.note[2], net.sure[0], net.sure[2]):
+        yield from both(m)
+    for l, b in enumerate(net.blocks):
+        for m in (b.n1, b.n2, net.norms[l], b.qkv, b.out, b.up, b.down, net.habits[l]):
+            yield from both(m)
+        if l + 1 < len(net.blocks):
+            yield from both(net.told[l])
 
 
 @torch.no_grad()
-def example(net, stretches=60, seed=17):
-    """A song nobody trained on and what the network makes of it: stretches, mask, known, pitches, results."""
-    gen = torch.Generator().manual_seed(seed)
-    note, dur, gap, mask, place = melody.generate(1, stretches, gen, places=True)
-    y = singer.sing(note, dur, singer.draw(1, gen), gen, place)
-    n, logp = net(**songs.inputs_of(y, dur, gap, mask, torch.ones(1, dtype=torch.bool)))
-    bits = sum(1 << k for k in range(12) if mask[0, k])
-    return np.concatenate([[stretches, bits, 1.0], torch.stack([y[0], dur[0], gap[0]], 1).flatten().numpy(), logp[0, :, 0].flatten().numpy()]).astype("<f4")
+def checks(net, count=6, length=120, seed=9):
+    """Songs, one question at every stretch, and what the network answers."""
+    x = songs.make(count, length, torch.Generator().manual_seed(seed), "cpu", tries=1, live=True)
+    x.pop("split")
+    _, logp, _ = net(**x)
+    out = []
+    for b in range(count):
+        n = int(x["count"][b])
+        rows = torch.cat([torch.stack([x["y"][b, :n], x["dur"][b, :n], x["steady"][b, :n], x["gap"][b, :n], x["heard"][b, :n, 0], x["seconds"][b, :n, 0], x["rested"][b, :n, 0]], 1), logp[b, :n, 0]], 1)
+        out += [np.array([n, sum(1 << k for k in range(12) if x["mask"][b, k]), float(x["minor"][b])]), rows.numpy().ravel()]
+    return np.concatenate(out).astype("<f4")
 
 
-def write(net, path, description):
-    net = net.float().eval().cpu()
-    if not net.causal:
-        raise ValueError("the studio network has its own reader")
-    flat = torch.cat([a.flatten() for a in arrays(net)]).numpy().astype("<f4")
-    check, words = example(net), json.dumps(description, ensure_ascii=False).encode()
+def write(net, path, about):
+    text = json.dumps(ABOUT | about, ensure_ascii=False).encode("utf-8")
+    weights = np.concatenate([p.detach().cpu().numpy().ravel() for p in ordered(net)]).astype("<f4")
+    if len(weights) != sum(p.numel() for p in net.parameters()):
+        raise SystemExit("a part of the network has no place in the file")
+    proof = checks(net)
     c = net.config
-    data = b"ZTN1" + np.array([1, c["d"], c["layers"], c["heads"], net.experts, len(words), len(flat), len(check)], "<i4").tobytes() + words + flat.tobytes() + check.tobytes()
+    data = b"ZTN2" + struct.pack("<6i", c["d"], c["layers"], c["heads"], len(text), len(weights), len(proof)) + text + weights.tobytes() + proof.tobytes()
     h = 14695981039346656037
-    for byte in data:                                                            # FNV-1a, 64 bits
-        h = ((h ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
-    Path(path).write_bytes(data + h.to_bytes(8, "little"))
-    return len(data) + 8
+    for b in data:
+        h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+    Path(path).write_bytes(data + struct.pack("<Q", h))
+    print(f"{path}: {len(weights)} weights, {len(data) / 1024:.0f} KB")
 
 
 def main():
+    torch.set_num_threads(1)
     z = torch.load(sys.argv[1], map_location="cpu", weights_only=True)
+    if not z["config"]["causal"]:
+        raise SystemExit("the studio network does not run in the plug-in")
+    if z["config"]["parts"] != "fgkmbcx":
+        raise SystemExit("a network with parts missing, made to compare")
     net = IntentNet(**z["config"])
     net.load_state_dict(z["weights"])
-    size = write(net, sys.argv[2], {"name": Path(sys.argv[1]).parent.name, "notes": z["notes"], "steps": z["steps"], "minutes": z["minutes"],
-                                    "data": "generated melodies and singers (ML/zt_ml), no recordings"})
-    print(sys.argv[2], size, "bytes")
+    write(net.eval(), sys.argv[2], {"stretches": z["notes"], "minutes": round(z["minutes"], 1), "steps": z["steps"]})
 
 
 if __name__ == "__main__":

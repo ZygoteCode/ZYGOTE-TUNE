@@ -1,0 +1,172 @@
+"""The examination of the note-intent networks, in the questions the plug-in asks.
+
+    python -m zt_ml.exams [runs/<name>/net.pt ...] [--sets voices-live,songs-standard,corpus]
+
+voices, songs   what the C++ planner told and asked on 91 real recordings and 18 whole songs (build_replay.py), Live and Standard
+corpus          887 real tunes kept aside, sung by six kinds of people of the simulator (hearing.py for what is told and asked)
+
+live-free, corpus-free: nobody set a key (Chromatic, as the plug-in comes). A melody sung in one key throughout is right then, whatever
+the key: a song sung a semitone low is the same song.
+
+Share of the sung time in which the most likely note is the one that was meant, short notes and first moments included. The
+published plug-in (0.7.0, Rescue) answers the same questions with its own filter (published.py); neither has the hysteresis
+of the planner here. Nothing of this was used in training.
+"""
+from __future__ import annotations
+
+import argparse
+import functools
+import zlib
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from . import corpus, hearing, published, singer, songs
+from .intent import IntentNet
+
+DATA = Path(__file__).resolve().parents[1] / "data"
+PEOPLE = {   # offset, intervals, error on a note of 0.45 s, share of it that comes back with the phrase, wander for each note (semitones)
+    "trained": (0.0, 1.0, 0.08, 0.3, 0.010), "flat": (-0.55, 1.0, 0.18, 0.3, 0.02), "narrow": (0.2, 0.8, 0.18, 0.3, 0.02), "amateur": (-0.25, 0.95, 0.30, 0.4, 0.03),
+    "poor": (-0.5, 0.88, 0.45, 0.4, 0.03), "lost": (0.7, 0.8, 0.75, 0.4, 0.04)}
+
+
+def person(name, size, gen):
+    offset, squeeze, error, habit, wander = PEOPLE[name]
+    one = lambda v: torch.full((size, 1), float(v))
+    sign = torch.where(torch.rand(size, 1, generator=gen) < 0.7, 1.0, -1.0)
+    return {"offset": sign * offset, "squeeze": one(squeeze), "error": one(error), "habit": one(habit), "power": one(0.45), "wander": one(wander), "follow": one(0.0),
+            "blur": one(0.12), "short": one(0.0), "middle": one(0.0), "wrong": one(0.0), "low": one(0.6), "lean": one(0.0)}
+
+
+def corpus_set(size=120, length=120, seed=6, studio=False, live=None, free=False):
+    """(name of the person, batch) for each of PEOPLE: the same tunes, sung quickly and slowly. free: nobody set the key."""
+    gen, bank, out = torch.Generator().manual_seed(seed), corpus.Bank(exam=True), []
+    note, dur, gap, mask, place = bank.draw(size, round(0.8 * length), gen, beginning=1.0)
+    if free:
+        note, mask = note + (torch.rand(size, 1, generator=gen) * 12).long(), torch.ones_like(mask)
+    pace = torch.exp(-0.25 + 0.40 * torch.randn(size, 1, generator=gen)).clamp(0.3, 1.6)
+    dur, gap = hearing.breathe(note, (dur * pace).clamp(0.05, 6), gap * pace.clamp(min=0.6), gen)
+    for name in PEOPLE:
+        who = person(name, size, gen)
+        y, _ = singer.sing(note, dur, gap, who, gen, place)
+        meant = note + torch.round(who["offset"]).long() if free else note       # see songs.make
+        x = hearing.hear(meant, y, dur, gap, mask, who, gen, length, 6, studio, live)
+        out.append((name, x | dict(mask=mask, minor=songs.minor_of(mask))))
+    return out
+
+
+def replay_set(name):
+    z = dict(np.load(DATA / f"replay-{name}.npz"))
+    names = [str(n) for n in z.pop("names")]
+    who = z.pop("singer")
+    z.pop("song", None)
+    t = {k: torch.as_tensor(v) for k, v in z.items()}
+    t["whole"] = torch.full(t["y"].shape, -1)
+    return [(n, {k: v[torch.as_tensor(who == i)] for k, v in t.items()}) for i, n in enumerate(names)]
+
+
+SETS = {f"{s}-{m}": functools.partial(replay_set, f"{s}-{m}") for s in ("voices", "songs") for m in ("live", "standard", "live-free", "standard-free")}
+SETS |= {f"{s}-studio{f}": functools.partial(lambda k: whole_take(replay_set(k)), f"{s}-live{f}") for s in ("voices", "songs") for f in ("", "-free")}
+SETS |= {"corpus": corpus_set, "corpus-studio": lambda: corpus_set(studio=True), "corpus-free": lambda: corpus_set(free=True)}
+
+
+def whole_take(sets):
+    """The same performances read again when they are over, a decision for every stretch (the studio): one question each, about all of it."""
+    out = []
+    for name, x in sets:
+        sung = x["weight"] * (x["label"] >= 0)
+        best = sung.argmax(-1, keepdim=True)
+        one = lambda v: v[..., None]
+        # The note that was sung for most of it.
+        votes = torch.stack([(sung * (x["label"] == x["label"].gather(-1, torch.full_like(best, m)))).sum(-1) for m in range(sung.shape[-1])], -1)
+        label = torch.where(sung.sum(-1) > 0, x["label"].gather(-1, votes.argmax(-1, keepdim=True))[..., 0], -1)
+        inside = torch.arange(x["y"].shape[1])[None] < x["count"][:, None]
+        out.append((name, x | dict(label=one(torch.where(inside, label, -1)), heard=one(x["y"]), seconds=one(x["dur"]), rested=one(x["steady"]), weight=one(sung.sum(-1) * inside))))
+    return out
+
+
+def nearest(x):
+    n = torch.round(x["heard"]).long()[..., None] + torch.arange(-6, 7)
+    ok = x["mask"][:, None, None].expand(*x["heard"].shape, 12).gather(-1, n % 12)
+    return n.gather(-1, ((n - x["heard"][..., None]).abs() + 1e3 * ~ok).argmin(-1, keepdim=True))[..., 0]
+
+
+def remembered(call):
+    """Slow answers that never change are kept in ML/runs/exams."""
+    def ask(x):
+        path = DATA.parent / "runs" / "exams" / f"{call.__name__}-{zlib.crc32(b''.join(x[k].numpy().tobytes() for k in ('y', 'steady', 'heard', 'mask'))):08x}.pt"
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            torch.save(call(x), path)
+        return torch.load(path, weights_only=True)
+    return ask
+
+
+@remembered
+def released(x, amount=0.6):
+    """Rescue of 0.7.0: it learns only from what rested for more than 60 ms, and by how long it rested."""
+    known = ~x["mask"].all(1)
+    now, _, _, _ = published.follow(x["y"], x["steady"], x["mask"], x["minor"], known, x["heard"], amount, x["steady"] > 0.06)
+    return (now + torch.log(published.prior_of(x["mask"], x["minor"], known, amount) + 1e-12)[:, None, None]).argmax(-1)
+
+
+def network(path):
+    z = torch.load(path, map_location="cpu", weights_only=True)
+    net = IntentNet(**z["config"])
+    left = net.load_state_dict(z["weights"], strict=False)
+    if left.missing_keys or left.unexpected_keys:
+        print(f"{path}: made by another version of the network ({', '.join(left.missing_keys + left.unexpected_keys)})")
+    net.eval()
+    return net
+
+
+def answers(net, x, part=128):
+    out = []
+    for i in range(0, len(x["y"]), part):
+        n, logp, _ = net(**{k: v[i:i + part] for k, v in x.items()})
+        out.append(n.gather(-1, logp.argmax(-1, keepdim=True))[..., 0])
+    return torch.cat(out)
+
+
+def share(x, said, since=0.0, until=99.0):
+    allowed = x["mask"][:, None, None].expand(*x["label"].shape, 12).gather(-1, x["label"].clamp(min=0)[..., None] % 12)[..., 0]
+    w = x["weight"] * (x["label"] >= 0) * allowed
+    # No key set: the whole song a few semitones higher or lower is right too, but the same for all of its notes.
+    up = torch.stack([((said == x["label"] + u) * w).sum((1, 2)) for u in range(-3, 4)]).argmax(0) - 3 if bool(x["mask"].all()) else torch.zeros(len(said), dtype=torch.long)
+    w = w * (x["seconds"] >= since) * (x["seconds"] < until)
+    return ((said == x["label"] + up[:, None, None]) * w).sum().item() / max(w.sum().item(), 1e-9)
+
+
+@torch.no_grad()
+def report(methods, sets, early=False):
+    """Prints a table for every set and returns {method: mean over the sets of the mean over the singers}."""
+    total = {m: [] for m, _ in methods}
+    for s in sets:
+        batches = SETS[s]()
+        print(f"{s}: " + " | ".join(n for n, _ in batches) + " | mean" + ("   (first 0.1 s of what is heard | later)" if early else ""))
+        for m, call in methods:
+            said = [call(x) for _, x in batches]
+            a = [share(x, k) for (_, x), k in zip(batches, said)]
+            total[m].append(sum(a) / len(a))
+            more = "   (%.3f | %.3f)" % tuple(sum(share(x, k, *w) for (_, x), k in zip(batches, said)) / len(a) for w in ((0, 0.1), (0.1, 99))) if early else ""
+            print(f"  {m:26s} " + " | ".join(f"{v:.3f}" for v in a) + f" | {total[m][-1]:.4f}{more}", flush=True)
+    return {m: sum(v) / len(v) for m, v in total.items()}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("nets", nargs="*")
+    ap.add_argument("--sets", default="voices-live,voices-standard,songs-live,songs-standard,corpus")
+    a = ap.parse_args()
+    torch.set_num_threads(1)
+    methods = [("nearest note", nearest), ("0.7.0, Rescue", released)]
+    for p in a.nets:
+        net = network(p)
+        methods.append((Path(p).parent.name, lambda x, net=net: answers(net, x)))
+    for m, v in report(methods, a.sets.split(","), early=True).items():
+        print(f"overall {m:26s} {v:.4f}")
+
+
+if __name__ == "__main__":
+    main()

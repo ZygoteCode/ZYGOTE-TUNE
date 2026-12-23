@@ -1,9 +1,8 @@
-"""The plug-in's MelodyDecoder as a layer: every song of a batch at once, on the training device.
+"""Rescue as it was published in 0.7.0 (MelodyDecoder), every song of a batch at once: the baseline of the exams.
 
-The network does not learn from nothing what the plug-in already computes exactly: it reads what this filter says and
-corrects it. The densities depend on offset and note only through their difference, and the offsets (20
+The densities depend on offset and note only through their difference, and the offsets (20
 cents) divide the notes (100 cents), so 116 values per state serve all the 21 x 20 pairs: a strided window, no copies.
-decoder.py is the plain version of the same maths; tests/test_bayes.py holds the two together.
+decoder.py is the plain version of the same maths; tests/test_published.py holds the two together.
 """
 from __future__ import annotations
 
@@ -35,13 +34,14 @@ def prior_of(mask, minor, tonal, amount=0.6):
     return weight / weight.sum(1, keepdim=True)
 
 
-def follow(y, dur, mask, minor, tonal, heard=None, amount=0.6):
+def follow(y, dur, mask, minor, tonal, heard=None, amount=0.6, learned=None):
     """y: B, J semitones, the pitch of the whole stretch; heard: B, J, M what may be heard of it before it is over. Returns
     now    B, J, M, ROWS: log p(heard | note) for every note from the lowest tonic up, as this singer is believed to
            sing it (None without `heard`);
     whole  B, J, ROWS: the same for the whole stretch;
     singer B, J, 4: offset, stretch - 1, error (semitones) and pivot believed before every stretch;
-    missed B, J: how far from the note decided the whole stretch was, in semitones."""
+    missed B, J: how far from the note decided the whole stretch was, in semitones.
+    learned (B, J): the stretches it learns from; the others leave no trace."""
     device, (B, J) = y.device, y.shape
     stretch, error, off, apart, major, minor_, ladder, k = _constants(torch.device(device))
     a = torch.as_tensor(amount, device=device, dtype=torch.float32).expand(B)
@@ -94,8 +94,10 @@ def follow(y, dur, mask, minor, tonal, heard=None, amount=0.6):
         move = torch.exp(-0.5 * apart / drift[:, None, None] ** 2) + 1e-4 * w[:, None, None]
         move = move / move.sum(2, keepdim=True)                                  # B, to, from
         seen = torch.einsum("bseko,bk->bseo", d, prior) * mean[:, None, None, None]
-        belief = torch.einsum("bseo,bpo->bsep", belief, move) * (seen + 0.02) ** w[:, None, None, None]
-        belief = belief / belief.sum((1, 2, 3), keepdim=True)
+        then = torch.einsum("bseo,bpo->bsep", belief, move) * (seen + 0.02) ** w[:, None, None, None]
+        then = then / then.sum((1, 2, 3), keepdim=True)
+        use = torch.ones(B, dtype=torch.bool, device=device) if learned is None else learned[:, j]
+        belief, w = torch.where(use[:, None, None, None], then, belief), w * use
         heavy = (heavy + w).clamp(max=24.0)
         pivot = pivot + (cents - pivot) * w / torch.maximum(heavy, w).clamp(min=1e-6)
     whole = torch.stack(whole, 1)

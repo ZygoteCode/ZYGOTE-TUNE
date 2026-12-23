@@ -10,20 +10,27 @@ Nothing in this folder ships in the plug-in; only exported weights will, once th
 |---|---|
 | `build_corpus.py`, `zt_ml/corpus.py`, `midi.py` | the bank of real melodies, from the public-domain scores of PDMX; what is in the exams is taken out |
 | `zt_ml/melody.py`, `singer.py`, `hearing.py` | generated songs, singers who miss notes, and what the plug-in hears of them; in batches on the training device |
-| `zt_ml/bayes.py`, `keys.py`, `motif.py` | the exact experts: the singer, key and singer together, the phrases that come back |
-| `zt_ml/intent.py` | the network that weighs the experts |
+| `build_hearing.py` | how the C++ planner cuts twenty real songs into stretches, for the simulator to copy |
+| `zt_ml/steps.py` | how often every degree and interval occurs in real melodies, by key |
+| `zt_ml/filter.py` | what can be known exactly: singer and key together, 609 or 3528 states, no loop over the song |
+| `zt_ml/intent.py` | the network: belief propagation unrolled, exact layers with learned corrections, starting from that filter |
 | `zt_ml/train_intent.py`, `run_all.py` | training within a time budget; everything in a row |
 | `zt_ml/calibrate.py` | how sure the network must be before it overrules the nearest note |
-| `zt_ml/evaluate_intent.py`, `tunes.py` | the exams: 887 real tunes kept aside, 18 traditional tunes, 91 recorded melodies, long simulated songs |
+| `build_replay.py`, `zt_ml/exams.py`, `tunes.py` | the exams, in the questions the C++ planner asks: 91 recordings, 18 whole songs, 860 real tunes kept aside; with a key and without |
+| `zt_ml/published.py`, `decoder.py` | Rescue of 0.7.0, the baseline |
 | `zt_ml/export.py` | weights for `Source/DSP/Neural/IntentNet` with a built-in check |
-| `tests/` | the batched filter against a plain port of the plug-in's, the MIDI reader against damaged files, the bank |
+| `tests/` | no sight of the future, padding, exact gradients, C++ against PyTorch, the training step on an imagined graphics card, the baseline, the MIDI reader against damaged files, the bank |
 
 Needs Python 3.11 with PyTorch (CUDA for the real runs), NumPy and SciPy.
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts\fetch_datasets.ps1 -Only pdmx     (440 MB, once)
 .venv\Scripts\python.exe -I ML\build_corpus.py                                    (6 minutes, once)
+.venv\Scripts\python.exe -I ML\build_hearing.py build\release\Tools\zygote_tune_render.exe
+.venv\Scripts\python.exe -I ML\build_replay.py build\release\Tools\zygote_tune_render.exe
 cd ML
-python tests/test_bayes.py
+python tests/test_intent.py
+python tests/test_card.py
+python tests/test_parity.py ..\build\release\Tools\zygote_tune_render.exe
 python -m zt_ml.run_all --minutes 45 --wait
 ```

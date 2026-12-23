@@ -24,7 +24,6 @@ public:
         double amount = 0.6;  // 0..1: how far off key the singer is expected to be
         bool tonal = true;    // the notes have a key: its degrees weigh differently
         double learn = 1.0;   // 0..1: how far the singer's offset and squeeze are believed
-        bool thorough = false; // no shortcuts: unlikely singers are followed too (IntentDecoder; the network was trained so)
     };
 
     void reset() noexcept;
@@ -53,16 +52,6 @@ public:
     [[nodiscard]] double getOffset() const noexcept { return offsetMean; }
     [[nodiscard]] double getSqueeze() const noexcept { return 1.0 / stretchMean; }
     [[nodiscard]] double getError() const noexcept { return errorMean; }
-
-    // For IntentDecoder, which weighs what this decoder knows with more.
-    /** out[r] = log p (cents | note lowest + r) for this singer as believed now, -12 far away; missed: cents from the note
-        it most likely was, on average over the notes of the key. */
-    void likelihood (double cents, int lowest, std::array<float, 72>& out, double& missed) const noexcept;
-    /** Weight of a note in the key and chord, relative to the mean allowed note (0: not allowed). */
-    [[nodiscard]] double priorOf (int note) const noexcept { return note >= 0 && note < NoteTracker::kNotes ? prior[(std::size_t) note] : 0.0; }
-    [[nodiscard]] bool isAllowed (int note) const noexcept { return notes.test ((std::size_t) note); }
-    [[nodiscard]] double getPivot() const noexcept { return pivot; }
-    [[nodiscard]] bool hasLearned() const noexcept { return pivotWeight > 0.0; }
 
 private:
     static constexpr int kOffsets = 21;    // -200 .. 200 cents in steps of 20

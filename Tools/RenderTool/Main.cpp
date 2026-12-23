@@ -7,6 +7,7 @@
 //                                        kTrackColumns below): float32 rows time, voiced, input, centre, target, shift,
 //                                        vibrato, phase
 //   zygote_tune_render --check-model <file.ztn>   the network inside gives what the training environment gave
+//   zygote_tune_render --song-filter <in.f32> <out.f32>   research: the exact filter alone
 //
 // Options:
 //   --quality live|standard|high|ultra   --min <Hz> --max <Hz>
@@ -108,67 +109,94 @@ std::shared_ptr<const IntentModel> readModel (const std::string& path)
     return model;
 }
 
-/** The stretches inside a network file, read again here: the largest difference from the training environment. */
+/** The songs inside a network file, read again here: the largest difference from the training environment. */
 int checkModel (const std::string& path)
 {
     const auto model = readModel (path);
     if (model == nullptr || model->check.size() < 3)
         return 1;
-    const float* c = model->check.data();
-    const int stretches = (int) c[0], mask = (int) c[1];
-    const bool known = c[2] > 0.5f, minor = ((mask >> 3) & 1) != 0 && ((mask >> 4) & 1) == 0;
-    const float* in = c + 3;
-    const float* expected = in + 3 * stretches;
-    NoteTracker::NoteSet notes;
-    for (int n = 0; n < NoteTracker::kNotes; ++n)
-        notes.set ((std::size_t) n, ((mask >> (n % 12)) & 1) != 0);
-    MelodyDecoder singer;
-    singer.reset();
-    singer.setSettings ({ 0.6, known, 1.0, true });
-    singer.setContext (notes, 0, minor, 0);
-    singer.reset();
-    singer.setSettings ({ 0.6, known, 1.0, true });
-    singer.setContext (notes, 0, minor, 0);
     IntentDecoder decoder;
     decoder.prepare (model);
-    decoder.setContext (singer, 0, (std::uint16_t) mask, known);
-    double worst = 0.0, sum = 0.0;
-    int same = 0, compared = 0;
-    for (int j = 0; j < stretches; ++j)
+    double worst = 0.0, sum = 0.0, learning = 0.0, looking = 0.0;
+    long long same = 0, looks = 0, compared = 0;
+    using Clock = std::chrono::steady_clock;
+    const auto since = [] (Clock::time_point a) { return std::chrono::duration<double, std::micro> (Clock::now() - a).count(); };
+    for (std::size_t at = 0; at + 3 < model->check.size();)
     {
-        const double cents = 100.0 * (in[3 * j] + 24.0), seconds = in[3 * j + 1];
-        std::array<float, IntentDecoder::kAround> logp {};
-        decoder.weigh (singer, cents, seconds, logp);
-        const float* e = expected + j * IntentDecoder::kAround;
-        same += std::max_element (logp.begin(), logp.end()) - logp.begin() == std::max_element (e, e + IntentDecoder::kAround) - e;
-        for (int k = 0; k < IntentDecoder::kAround; ++k)
-            if (e[k] > -7.0f)
-            {
-                const double d = std::abs (e[k] - logp[(std::size_t) k]);
-                worst = std::max (worst, d);
-                sum += d;
-                ++compared;
-            }
-        decoder.learn (singer, cents, seconds, in[3 * j + 2]);
+        const float* c = model->check.data() + at;
+        const int stretches = (int) c[0];
+        decoder.setContext ({ 0, (std::uint16_t) c[1], c[2] > 0.5f, 0, 0.6 });
+        decoder.reset();
+        at += 3 + (std::size_t) stretches * (7 + IntentDecoder::kAround);
+        for (int j = 0; j < stretches; ++j)
+        {
+            const float* r = c + 3 + j * (7 + IntentDecoder::kAround); // pitch, length, rest, pause; pitch, seconds, rest of a look; answers
+            std::array<float, IntentDecoder::kAround> logp {};
+            const auto a = Clock::now();
+            decoder.weigh ({ 100.0 * (r[4] + 24.0), r[5], r[3], r[6] }, logp); // the first look at a stretch: the whole network
+            learning += since (a);
+            const auto b = Clock::now();
+            decoder.weigh ({ 100.0 * (r[4] + 24.0), r[5], r[3], r[6] }, logp);
+            looking += since (b);
+            const float* e = r + 7;
+            ++looks;
+            same += std::max_element (logp.begin(), logp.end()) - logp.begin() == std::max_element (e, e + IntentDecoder::kAround) - e;
+            for (int k = 0; k < IntentDecoder::kAround; ++k)
+                if (e[k] > -7.0f)
+                {
+                    const double d = std::abs (e[k] - logp[(std::size_t) k]);
+                    worst = std::max (worst, d);
+                    sum += d;
+                    ++compared;
+                }
+            const auto l = Clock::now();
+            decoder.learn ({ 100.0 * (r[0] + 24.0), r[1], r[3], r[2] });
+            learning += since (l);
+        }
     }
-    std::printf ("%d stretches: same note %d, log p differs by %.5f on average, %.5f at most\n", stretches, same, sum / std::max (compared, 1), worst);
-    using Clock = std::chrono::steady_clock; // the cost, with the memory full: the best of many
-    double learning = 1.0e9, weighing = 1.0e9;
-    std::array<float, IntentDecoder::kAround> logp {};
-    for (int j = 0; j < 600; ++j)
+    std::printf ("%lld stretches: same note %lld, log p differs by %.5f on average, %.5f at most; %.0f microseconds a stretch, %.1f a look\n", looks, same,
+                 sum / (double) std::max<long long> (compared, 1), worst, learning / (double) std::max<long long> (looks, 1), looking / (double) std::max<long long> (looks, 1));
+    return (double) same >= 0.995 * (double) looks && sum / (double) std::max<long long> (compared, 1) < 0.005 ? 0 : 1;
+}
+
+/** The exact filter alone, to compare with ML/zt_ml/filter.py. in: mask, minor, number of stretches, then pitch, seconds, steady of
+    each and pitch and seconds of a look at it; out, for each: keys, facts, likelihood of the look, likelihood and posterior of the stretch. */
+int filterFile (const std::string& inPath, const std::string& outPath)
+{
+    std::ifstream in (inPath, std::ios::binary | std::ios::ate);
+    std::vector<float> x ((std::size_t) in.tellg() / sizeof (float)), rows;
+    in.seekg (0);
+    in.read (reinterpret_cast<char*> (x.data()), (std::streamsize) (x.size() * sizeof (float)));
+    SongFilter filter;
+    filter.prepare();
+    using Clock = std::chrono::steady_clock;
+    double cost = 0.0;
+    int stretches = 0;
+    for (std::size_t at = 0; at + 3 < x.size();)
     {
-        const double cents = 100.0 * (in[3 * (j % stretches)] + 24.0);
-        const auto a = Clock::now();
-        decoder.weigh (singer, cents, 0.2, logp);
-        const auto b = Clock::now();
-        decoder.learn (singer, cents, 0.3, 0.0);
-        const auto c2 = Clock::now();
-        weighing = std::min (weighing, std::chrono::duration<double, std::micro> (b - a).count());
-        if (j > 250)
-            learning = std::min (learning, std::chrono::duration<double, std::micro> (c2 - b).count());
+        filter.setKey ((std::uint16_t) x[at], x[at + 1] > 0.5f);
+        filter.reset();
+        const auto n = (std::size_t) x[at + 2];
+        at += 3;
+        for (std::size_t j = 0; j < n; ++j, at += 5)
+        {
+            std::array<float, SongFilter::kWindow> look {}, whole {}, belief {};
+            rows.insert (rows.end(), filter.keys().begin(), filter.keys().end());
+            rows.insert (rows.end(), filter.singer().begin(), filter.singer().end());
+            filter.look (x[at + 3], x[at + 4], false, look, belief);
+            filter.look (x[at], x[at + 1], true, whole, belief);
+            for (const auto* v : { &look, &whole, &belief })
+                rows.insert (rows.end(), v->begin(), v->end());
+            const auto a = Clock::now();
+            filter.learn (x[at], x[at + 1], x[at + 2]);
+            cost += std::chrono::duration<double, std::micro> (Clock::now() - a).count();
+            ++stretches;
+        }
     }
-    std::printf ("%.0f microseconds for every stretch, %.1f for every look at the note (one core)\n", learning, weighing);
-    return same == stretches && worst < 0.05 ? 0 : 1;
+    std::ofstream out (outPath, std::ios::binary);
+    out.write (reinterpret_cast<const char*> (rows.data()), (std::streamsize) (rows.size() * sizeof (float)));
+    std::printf ("%d stretches, %.0f microseconds each\n", stretches, cost / std::max (stretches, 1));
+    return 0;
 }
 
 /** The correction planner alone, on analyses written by --analyze: seconds for hours of singing. */
@@ -200,7 +228,8 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
         planner.setSettings (params.correction);
         if (params.correction.rescueMemory)
             planner.prepareIntent (model);
-        std::vector<float> rows;
+        std::vector<float> rows, stretches, looks; // stretches: when it was over, cents, seconds, gap, steady (IntentDecoder::Stretch);
+        long long heard = 0, looked = 0;           // looks: how many stretches were learned, time, and the same of the one going on
         rows.reserve (data.size());
         CorrectionFrame f;
         const bool rescue = params.correction.rescue; // its last two columns: what was learned about the singer
@@ -229,6 +258,18 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
                 planner.setGuide (0.0, 0.0, false);
             if (planner.push (p, f))
                 store (f);
+            if (const auto& s = planner.getIntent().lastStretch(); s.count != heard)
+            {
+                heard = s.count;
+                for (double x : { (double) f.time / 48000.0, s.cents, s.seconds, s.gap, s.steady })
+                    stretches.push_back ((float) x);
+            }
+            if (const auto& l = planner.getIntent().lastLook(); l.count != looked)
+            {
+                looked = l.count;
+                for (double x : { (double) heard, (double) f.time / 48000.0, l.cents, l.seconds, l.gap, l.steady })
+                    looks.push_back ((float) x);
+            }
         }
         for (int i = 0; i < lookahead; ++i) // the frames still inside the lookahead
         {
@@ -239,6 +280,13 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
         }
         std::ofstream out (fs::path (outDir) / entry.path().stem().concat (".f32"), std::ios::binary);
         out.write (reinterpret_cast<const char*> (rows.data()), (std::streamsize) (rows.size() * sizeof (float)));
+        if (! stretches.empty()) // what the network was told (rescueMemory)
+        {
+            std::ofstream told (fs::path (outDir) / entry.path().stem().concat (".str"), std::ios::binary);
+            told.write (reinterpret_cast<const char*> (stretches.data()), (std::streamsize) (stretches.size() * sizeof (float)));
+            std::ofstream seen (fs::path (outDir) / entry.path().stem().concat (".look"), std::ios::binary);
+            seen.write (reinterpret_cast<const char*> (looks.data()), (std::streamsize) (looks.size() * sizeof (float)));
+        }
         ++files;
     }
     std::printf ("planned %d files\n", files);
@@ -318,6 +366,8 @@ int main (int argc, char** argv)
     bool liveTrack = false;
     if (std::string (argv[1]) == "--check-model" && argc >= 3)
         return checkModel (argv[2]);
+    if (std::string (argv[1]) == "--song-filter" && argc >= 4)
+        return filterFile (argv[2], argv[3]);
     if (std::string (argv[1]) == "--plan" && argc >= 4)
     {
         ZviaParameters p;

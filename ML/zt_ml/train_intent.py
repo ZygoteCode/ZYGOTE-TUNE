@@ -1,17 +1,17 @@
-"""Trains an intent network within a time budget. Everything is made on the training device; the bank of real melodies (5 MB) is read once.
+"""Trains an intent network within a time budget. Everything is made on the training device; the bank of real melodies (5 MB) and
+the copies of how the planner hears (2 MB) are read once.
 
     python -m zt_ml.train_intent --name intent-live --minutes 25                 the real run, on the graphics card
     python -m zt_ml.train_intent --name intent-studio --studio --minutes 20
-    python -m zt_ml.train_intent --name try --device cpu --minutes 5 --d 64 --layers 2 --notes 5376 --pool data/a.pt
+    python -m zt_ml.train_intent --name try --device cpu --minutes 5 --d 64 --layers 3 --notes 1152
 
-Why it is fast (docs/NEURAL_DESIGN.md section 6): a song is a few hundred stretches, not millions of samples; songs, singers
-and the exact experts are computed in big batches on the card, each of them once, and serve several steps; every stretch
-is tried several times at the head for one pass of the transformer; the learning rate follows the clock, so the run ends
-annealed whatever the speed of the card.
+Why it is fast (docs/NEURAL_DESIGN.md section 6): a song is a few hundred stretches, not millions of samples; songs, singers and
+hearing are a few hundred operations for a batch of any size; the exact parts have no loop over the song and their gradient is
+written by hand where it counts; the learning rate follows the clock, so the run ends annealed whatever the speed of the card.
 
 Safe on a computer that is also used for other things: waits while another program computes on the card (--wait), saves
-every two minutes and goes on from there after a power cut, stops at the end of a step when ML/runs/stop exists, and
-never touches another program.
+every two minutes and goes on from there after a power cut, goes back to the last good state if a number stops being one, stops at
+the end of a step when ML/runs/stop exists, and never touches another program.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from . import corpus, songs
 from .intent import IntentNet, loss_of
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
-LENGTHS = ((20, 0.35), (64, 0.25), (192, 0.40))   # stretches in a song, share of the stretches: beginnings, verses, songs
+LENGTHS = ((32, 0.25), (96, 0.30), (256, 0.45))   # stretches in a song, share of the stretches: beginnings, verses, songs
 
 
 def card_is_free(need_gb):
@@ -56,110 +56,119 @@ def wait_for_card(need_gb, patient):
 
 
 class Songs:
-    """An endless stream of batches of about `notes` stretches. Songs are made `ahead` batches at a time: the exact experts
-    walk along the song one stretch after the other, which costs the same for 200 songs or for 2000."""
+    """An endless stream of batches of about `notes` stretches, always new."""
 
-    def __init__(self, notes, gen, device, studio, ahead, bank, real):
-        self.notes, self.gen, self.device, self.studio, self.ahead, self.bank, self.real = notes, gen, device, studio, ahead, bank, real
-        self.store, self.turn = [], 0
+    def __init__(self, notes, gen, device, studio, bank, real, tries, lengths=LENGTHS):
+        self.notes, self.gen, self.device, self.studio, self.bank, self.real, self.tries, self.lengths, self.turn = notes, gen, device, studio, bank, real, tries, lengths, 0
 
     def next(self):
-        if not self.store:
-            shares = [s for _, s in LENGTHS]
-            u, k = (self.turn * 0.618033988749895) % 1.0, 0                      # golden ratio: the shares come out even over time
-            while k < len(LENGTHS) - 1 and u >= sum(shares[:k + 1]):
-                k += 1
-            self.turn += 1
-            length = LENGTHS[k][0]
-            size = max(1, self.notes // length)
-            note, x = songs.make(size * self.ahead, length, self.gen, self.device, unknown=0.0, tries=0 if self.studio else 3, studio=self.studio, bank=self.bank, real=self.real)
-            self.store = [(note[i:i + size], {n: v[i:i + size] for n, v in x.items()}) for i in range(0, size * self.ahead, size)]
-        return self.store.pop()
-
-
-class Pool:
-    """Songs made before, for short runs on the processor."""
-
-    def __init__(self, paths, notes, gen):
-        self.parts, self.notes, self.gen, self.turn = [torch.load(p, weights_only=True) for p in paths], notes, gen, 0
-
-    def next(self):
-        note, x = self.parts[self.turn % len(self.parts)]
+        u, k = (self.turn * 0.618033988749895) % 1.0, 0                          # golden ratio: the shares come out even over time
+        while k < len(self.lengths) - 1 and u >= sum(s for _, s in self.lengths[:k + 1]):
+            k += 1
         self.turn += 1
-        k = torch.randint(0, len(note), (max(1, self.notes // note.shape[1]),), generator=self.gen)
-        return note[k], {n: v[k].float() if v.dtype == torch.float16 else v[k] for n, v in x.items()}
+        length = self.lengths[k][0]
+        return songs.make(max(1, self.notes // length), length, self.gen, self.device, studio=self.studio, tries=self.tries, bank=self.bank, real=self.real)
 
 
-def make_pool(path, wanted, length, seed, studio):
-    gen, parts = torch.Generator().manual_seed(seed), []
-    while sum(len(p[0]) for p in parts) < wanted:
-        note, x = songs.make(128, length, gen, "cpu", unknown=0.0, studio=studio)
-        parts.append((note, {k: v.half() if v.dtype == torch.float32 else v for k, v in x.items()}))
-    torch.save((torch.cat([p[0] for p in parts]), {k: torch.cat([p[1][k] for p in parts]) for k in parts[0][1]}), path)
+def room(net, a, source, say):
+    """The number of stretches in a step that goes through the card fastest without filling it: a few steps of each, half a minute."""
+    free = torch.cuda.mem_get_info()[0]
+    best, fastest = None, 0.0
+    for notes in (16384, 24576, 32768, 49152, 65536):
+        source.notes = notes
+        try:
+            torch.cuda.reset_peak_memory_stats()
+            for k in range(2 + 4):
+                if k == 2:
+                    torch.cuda.synchronize()
+                    begin = time.perf_counter()
+                with torch.autocast("cuda", dtype=torch.float16):
+                    loss = loss_of(net, source.next(), a.help_rounds, not a.plain)[0]
+                loss.backward()
+                net.zero_grad(set_to_none=True)
+            torch.cuda.synchronize()
+            pace, used = 4 * notes / (time.perf_counter() - begin), torch.cuda.max_memory_reserved()
+        except torch.cuda.OutOfMemoryError:
+            net.zero_grad(set_to_none=True)
+            torch.cuda.empty_cache()
+            break
+        say(f"  {notes} stretches in a step: {pace / 1e3:.0f} k/s, {used / 2 ** 30:.1f} GB")
+        if used > 0.85 * free:                                                   # beyond that Windows moves memory out of the card, and everything slows down
+            break
+        if pace > 1.05 * fastest:
+            best, fastest = notes, pace
+        torch.cuda.empty_cache()
+    source.notes, source.turn = best or 8192, 0
+    return source.notes
 
 
 @torch.no_grad()
 def examine(net, exam):
-    """Cross-entropy and share of time on the right note, on songs kept aside."""
+    """Cross-entropy and share of the time on the right note, on songs kept aside."""
     net.eval()
-    out = [loss_of(net, note, x) for note, x in exam]
+    out = [loss_of(net, x) for x in exam]
     net.train()
-    return sum(o[0].item() for o in out) / len(out), sum(o[1].item() for o in out) / len(out)
+    return sum(o[1].item() for o in out) / len(out), sum(o[2].item() for o in out) / len(out)
+
+
+def sound(net):
+    """Every weight is a number."""
+    return bool(torch.stack([p.detach().abs().amax() for p in net.parameters()]).amax().isfinite())
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
     ap.add_argument("--minutes", type=float, default=25, help="of training: waiting and time before a power cut do not count twice")
+    ap.add_argument("--steps", type=int, default=0, help="instead of --minutes: this many steps (to compare networks on a busy computer)")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--studio", action="store_true", help="reads the whole take, forwards and backwards")
     ap.add_argument("--d", type=int, default=128)
     ap.add_argument("--layers", type=int, default=4)
     ap.add_argument("--heads", type=int, default=4)
-    ap.add_argument("--notes", type=int, default=49152, help="stretches in a step")
-    ap.add_argument("--ahead", type=int, default=6, help="steps served by one batch of songs")
+    ap.add_argument("--parts", default="fgkmbcx", help="see IntentNet")
+    ap.add_argument("--notes", type=int, default=0, help="stretches in a step; 0: what suits the card best")
+    ap.add_argument("--tries", type=int, default=4, help="questions for each of them")
     ap.add_argument("--rate", type=float, default=2e-3)
+    ap.add_argument("--help-rounds", type=float, default=0.25, help="weight of what every round believes of the stretches themselves")
+    ap.add_argument("--plain", action="store_true", help="teach only the answers, not the hidden things a round has to find out")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--wait", action="store_true", help="start when the graphics card is free")
     ap.add_argument("--fresh", action="store_true", help="forget an interrupted run with this name")
     ap.add_argument("--real", type=float, default=0.65, help="share of real melodies (ML/data/melodies.npz, made by build_corpus.py)")
-    ap.add_argument("--pool", default="", help="processor: files with songs made before")
-    ap.add_argument("--make-pool", type=int, default=0, help="write the file --pool with this many songs of --length, and stop")
-    ap.add_argument("--length", type=int, default=112)
     a = ap.parse_args()
     if a.device == "cpu":
         torch.set_num_threads(1)
-    if a.make_pool:
-        return make_pool(a.pool, a.make_pool, a.length, a.seed, a.studio)
     cuda = a.device.startswith("cuda")
     if cuda:
-        os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "max_split_size_mb:256")
         wait_for_card(3.2, a.wait)
     torch.manual_seed(a.seed)
     gen = torch.Generator(a.device).manual_seed(a.seed)
-    net = IntentNet(a.d, a.layers, a.heads, causal=not a.studio).to(a.device)
-    mean = IntentNet(a.d, a.layers, a.heads, causal=not a.studio).to(a.device)
+    net, mean = (IntentNet(a.d, a.layers, a.heads, causal=not a.studio, parts=a.parts).to(a.device) for _ in range(2))
     mean.load_state_dict(net.state_dict())
-    decay = [p for p in net.parameters() if p.dim() > 1]
-    rest = [p for p in net.parameters() if p.dim() <= 1]
-    opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.02}, {"params": rest, "weight_decay": 0.0}], lr=a.rate, betas=(0.9, 0.98), fused=cuda)
+    decay, rest = [p for p in net.parameters() if p.dim() > 1], [p for p in net.parameters() if p.dim() <= 1]
+    opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.02}, {"params": rest, "weight_decay": 0.0}], lr=a.rate, betas=(0.9, 0.97), fused=cuda)
     scaler = torch.amp.GradScaler("cuda", enabled=cuda)
     run = RUNS / a.name
     run.mkdir(parents=True, exist_ok=True)
-    state, step, seen, spent = run / "state.pt", 0, 0, 0.0
-    if state.exists() and not a.fresh:
+    state, step, seen, spent, calmer = run / "state.pt", 0, 0, 0.0, 1.0
+    config = net.config | {"seed": a.seed, "notes": a.notes, "rate": a.rate}
+
+    def load():
         z = torch.load(state, map_location=a.device, weights_only=True)
-        if z["config"] == net.config:
-            net.load_state_dict(z["net"]), mean.load_state_dict(z["mean"]), opt.load_state_dict(z["opt"]), scaler.load_state_dict(z["scaler"])
-            step, seen, spent = z["step"], z["seen"], z["spent"]
-            gen.manual_seed(a.seed + 1 + step)                                   # other songs than those already heard
-            print(f"goes on from step {step}, {spent / 60:.1f} minutes", flush=True)
-    bank = corpus.Bank(a.device) if a.real > 0 and not a.pool else None           # stops here if the bank is not there
-    source = Pool(a.pool.split(","), a.notes, gen) if a.pool else Songs(a.notes, gen, a.device, a.studio, a.ahead, bank, a.real)
+        net.load_state_dict(z["net"]), mean.load_state_dict(z["mean"]), opt.load_state_dict(z["opt"]), scaler.load_state_dict(z["scaler"])
+        return z["step"], z["seen"], z["spent"]
+    if a.fresh:
+        state.unlink(missing_ok=True)
+    elif state.exists() and torch.load(state, map_location="cpu", weights_only=True)["config"] == config:
+        step, seen, spent = load()
+        gen.manual_seed(a.seed + 1000 + step)                                    # other songs than those already heard
+        print(f"goes on from step {step}, {spent / 60:.1f} minutes", flush=True)
+    bank = corpus.Bank(a.device) if a.real > 0 else None                          # stops here if the bank is not there
+    source = Songs(a.notes or 1152, gen, a.device, a.studio, bank, a.real, a.tries)
     aside = torch.Generator(a.device).manual_seed(777)
-    sizes = ((20, 512), (64, 128), (192, 48)) if cuda else ((20, 64), (64, 24))
     held = corpus.Bank(a.device, exam=True) if corpus.BANK.exists() else None     # real tunes no network has seen
-    exam = [songs.make(n, length, aside, a.device, unknown=0.0, studio=a.studio, bank=held, real=1.0) for length, n in sizes]
+    exam = [songs.make(n, length, aside, a.device, studio=a.studio, bank=held, real=1.0) for length, n in (((32, 768), (96, 256), (256, 96)) if cuda else ((32, 96), (96, 32), (256, 12)))]
     start = examine(mean, exam)
     text = open(run / "log.txt", "a", encoding="utf-8")
 
@@ -170,55 +179,69 @@ def main():
             pass
         text.write(line + "\n"), text.flush()
     say(f"{a.name}: {sum(p.numel() for p in net.parameters())} weights, {a.minutes:g} minutes; before training: cross-entropy {start[0]:.4f}, right {start[1]:.4f}")
+    if cuda and not a.notes:
+        say(f"  {room(net, a, source, say)} it is")
 
     def save(name, done):
-        z = {"config": net.config, "net": net.state_dict(), "mean": mean.state_dict(), "opt": opt.state_dict(), "scaler": scaler.state_dict(), "step": step, "seen": seen, "spent": spent}
+        z = {"config": config, "net": net.state_dict(), "mean": mean.state_dict(), "opt": opt.state_dict(), "scaler": scaler.state_dict(), "step": step, "seen": seen, "spent": spent}
         if done:
             z = {"config": net.config, "weights": mean.state_dict(), "steps": step, "notes": seen, "minutes": spent / 60}
         torch.save(z, run / (name + ".part"))
         os.replace(run / (name + ".part"), run / name)                           # never a half-written file
 
-    budget, clock, told, kept, sums, count = 60 * a.minutes, time.perf_counter(), spent, spent, torch.zeros(2, device=a.device), 0
-    first = (spent, seen)
-    while spent < budget and not (RUNS / "stop").exists():
-        now = spent / budget
-        rate = a.rate * min(1.0, (step + 1) / 200) * (0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * now)))
+    budget, clock, told, kept, sums, count = 60 * a.minutes, time.perf_counter(), spent, spent, torch.zeros(3, device=a.device), 0
+    first, weights, means = (spent, seen), list(net.parameters()), list(mean.parameters())
+    if not state.exists():
+        save("state.pt", False)
+    clock = time.perf_counter()
+    while (step < a.steps if a.steps else spent < budget) and not (RUNS / "stop").exists():
+        now = step / a.steps if a.steps else spent / budget
+        rate = calmer * a.rate * min(1.0, (step + 1) / 200) * (0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * min(now, 1.0))))
         for g in opt.param_groups:
             g["lr"] = rate
-        note, x = source.next()
+        x = source.next()
         with torch.autocast("cuda", dtype=torch.float16, enabled=cuda):
-            loss, right = loss_of(net, note, x)
+            loss, ce, right = loss_of(net, x, a.help_rounds, not a.plain)
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         scaler.unscale_(opt)
-        torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
+        norm = torch.nn.utils.clip_grad_norm_(weights, 1.0)
+        if not cuda and not norm.isfinite():
+            raise SystemExit(f"step {step}: a gradient is not a number")          # the card skips such a step by itself (GradScaler)
         scaler.step(opt)
         scaler.update()
-        step, seen, count = step + 1, seen + note.numel(), count + 1
+        step, seen, count = step + 1, seen + x["y"].numel(), count + 1
         with torch.no_grad():
-            keep = min(0.998, (step + 1) / (step + 20))
-            torch._foreach_lerp_(list(mean.parameters()), list(net.parameters()), 1 - keep)
-            sums += torch.stack([loss.detach().float(), right.float()])
+            torch._foreach_lerp_(means, weights, 1 - min(0.998, (step + 1) / (step + 20)))
+            sums += torch.stack([ce.float(), right.float(), torch.nan_to_num(norm.detach().float(), 0, 0, 0)])
         tick = time.perf_counter()
         spent, clock = spent + tick - clock, tick
-        if spent - told > min(60.0, budget / 10) or step == 50:
+        if spent - told > (60.0 if a.steps else min(60.0, budget / 10)) or step == 50:
             told = spent
-            c, r = (sums / count).tolist()                                       # waits for the card: only now and then
-            e, q = examine(mean, exam)
+            c, r, n = (sums / count).tolist()                                    # waits for the card: only now and then
             sums.zero_()
             count = 0
+            if not (math.isfinite(c) and sound(net)):
+                calmer *= 0.5
+                step, seen, _ = load()
+                say(f"{spent / 60:5.1f} min  a number stopped being one: back to step {step}, learning half as fast")
+                clock = time.perf_counter()
+                continue
+            e, q = examine(mean, exam)
             pace = (seen - first[1]) / max(spent - first[0], 1e-6)
-            say(f"{spent / 60:5.1f} min  step {step:6d}  {seen / 1e6:8.1f} M stretches ({pace / 1e6:.2f} M/s)  train {c:.4f} {r:.4f}  kept aside {e:.4f} {q:.4f}"
+            say(f"{spent / 60:5.1f} min  step {step:6d}  {seen / 1e6:8.2f} M stretches ({pace / 1e3:.1f} k/s)  train {c:.4f} {r:.4f}  gradient {n:.2f}  kept aside {e:.4f} {q:.4f}"
                 + (f"  {torch.cuda.max_memory_allocated() / 2 ** 30:.1f} GB" if cuda else ""))
             clock = time.perf_counter()                                          # the examination is not training time
-        if spent - kept > 120:
+        if spent - kept > 120 and sound(net):
             kept = spent
             save("state.pt", False)
             clock = time.perf_counter()
-    save("net.pt", True)
     save("state.pt", False)
+    if (RUNS / "stop").exists() and (step < a.steps if a.steps else spent < budget):
+        return say(f"stopped after {spent / 60:.1f} minutes, {step} steps: the same command goes on from here")   # no net.pt: it is not finished
+    save("net.pt", True)
     e, q = examine(mean, exam)
-    say(f"done: {spent / 60:.1f} minutes, {step} steps, {seen / 1e6:.0f} M stretches (about {seen / 2.6 / 3600:.0f} hours of singing); kept aside {start[0]:.4f} -> {e:.4f}, right {start[1]:.4f} -> {q:.4f}")
+    say(f"done: {spent / 60:.1f} minutes, {step} steps, {seen / 1e6:.2f} M stretches; kept aside {start[0]:.4f} -> {e:.4f}, right {start[1]:.4f} -> {q:.4f}")
     (run / "config.json").write_text(json.dumps(vars(a) | {"steps": step, "stretches": seen, "right": q, "cross_entropy": e}, indent=1))
 
 

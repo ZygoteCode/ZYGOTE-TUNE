@@ -115,3 +115,36 @@ def generate(batch: int, length: int, gen: torch.Generator, device="cpu", places
     breath = torch.cat([torch.ones(B, 1, dtype=torch.bool, device=device), is_tail[:, :-1]], 1)
     gap = torch.where(breath, 0.15 + 0.7 * r(B, length), torch.where(r(B, length) < 0.45, 0.02 + 0.10 * r(B, length), torch.zeros_like(dur)))
     return (note, dur, gap, masks[scale]) + ((flat,) if places else ())
+
+
+# What singers sing to warm up, and to try a plug-in: degrees of the scale, 7 to the octave.
+EXERCISES = [
+    [0, 1, 2, 3, 4, 3, 2, 1], [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1], [0, 1, 2, 3, 4, 5, 6, 7, 8, 7, 6, 5, 4, 3, 2, 1],
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1], [7, 6, 5, 4, 3, 2, 1, 0],
+    [0, 2, 4, 2], [0, 2, 4, 7, 4, 2], [0, 2, 4, 7, 9, 7, 4, 2], [0, 2, 4, 7, 9, 11, 14, 11, 9, 7, 4, 2], [0, 2, 4, 6, 7, 6, 4, 2],
+    [0, 2, 1, 3, 2, 4, 3, 5, 4, 6, 5, 7, 7, 5, 6, 4, 5, 3, 4, 2, 3, 1, 2, 0], [0, 4, 2, 7, 4, 9, 7, 4, 2, 4, 1, 0], [0, 7, 0], [4, 3, 2, 1, 0],
+]
+
+
+def exercise(batch, length, gen, device="cpu"):
+    """Scales, arpeggios, thirds, octaves: over and over, or each time one degree higher. The same five things as generate()."""
+    r = lambda *shape: torch.rand(shape, generator=gen, device=device)
+    longest = max(map(len, EXERCISES))
+    size = torch.tensor([len(e) for e in EXERCISES], device=device)
+    table = torch.tensor([e + [0] * (longest - len(e)) for e in EXERCISES], device=device)
+    k = (r(batch) * len(EXERCISES)).long()
+    order, n = torch.arange(length, device=device).expand(batch, length), size[k][:, None]
+    turn, at = order // n, order % n
+    climb = (r(batch, 1) < 0.35).long()                                          # one degree higher every time, back after an octave
+    degree = table[k].gather(1, at) + climb * (turn % 7)
+    minor = r(batch) < 0.25
+    scales = torch.tensor([[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10]], device=device)
+    scale = scales[minor.long()]
+    note = scale.gather(1, degree % 7) + 12 * (degree // 7) + 12
+    mask = torch.zeros(batch, 12, dtype=torch.bool, device=device).scatter(1, scale, True)
+    last = at == n - 1
+    beat = 0.12 + 0.9 * r(batch, 1) ** 2
+    dur = beat * torch.exp(0.08 * torch.randn(batch, length, generator=gen, device=device)) * torch.where(last, 1.8, 1.0)
+    first = (at == 0) & (order > 0)
+    gap = torch.where(first & (r(batch, 1) < 0.7), 0.25 + 0.6 * r(batch, length), torch.zeros_like(dur))
+    return note, dur, gap, mask, at + longest * climb * (turn % 7)
