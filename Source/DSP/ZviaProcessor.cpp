@@ -103,10 +103,17 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
         guideAnalyzer = std::make_unique<PitchAnalyzer>();
     guideAnalyzer->prepare (fs, a);
     guideHp.setParameters (30.0, 0.7071, fs);
+    listener.prepare (fs);
+    backing.prepare (listener.hopSeconds());
+    listening = false;
+    trackCents = trackGoal = 0.0;
+    planner.setBacking (nullptr, fs);
 
     const int hopIn = analyzer.getHopInputSamples();
     const int plannerLookahead = lookaheadFrames (config.quality);
     planner.prepare (fs, hopIn / fs, plannerLookahead);
+    if (! config.legacy041)
+        planner.prepareIntent (config.intentModel);
 
     const double t0Max = fs / config.minHz;
     const int psolaMin = PsolaShifter::minimumLatency (fs, config.minHz);
@@ -215,6 +222,8 @@ void ZviaProcessor::reset() noexcept
     guideHp.reset();
     guideFrame = PitchFrame {};
     guideRunning = false;
+    listener.reset();
+    backing.restart(); // the key of the song stays known
     planner.reset();
     psola.reset();
     live.reset();
@@ -254,7 +263,7 @@ void ZviaProcessor::reset() noexcept
         spectral.reset();
     if (useHnm)
         hnm.reset();
-    planner.setSettings (params.correction);
+    applyGrid();
     gIn = gInTarget;
     gOut = gOutTarget;
     mixNow = params.mix;
@@ -272,6 +281,33 @@ void ZviaProcessor::reset() noexcept
     frames->clear();
 }
 
+void ZviaProcessor::applyGrid() noexcept
+{
+    auto c = params.correction;
+    if (trackCents != 0.0)
+        c.referenceHz *= std::exp2 (trackCents / 1200.0);
+    planner.setSettings (c);
+    gridOffset = 1200.0 * std::log2 (std::clamp (c.referenceHz, 380.0, 500.0) / 440.0);
+    warp.set (config.legacy041 ? TuningTable {} : params.tuning, params.correction.keyRoot, gridOffset);
+}
+
+void ZviaProcessor::followTuning (const BackingFrame& f) noexcept
+{
+    // The nearest way from Reference to the tuning of the track, once that is sure; the grid goes there at 20 cents a second.
+    if (f.sounding && f.tuningSure > 0.9)
+    {
+        double apart = f.tuningCents - 1200.0 * std::log2 (std::clamp (params.correction.referenceHz, 380.0, 500.0) / 440.0);
+        apart -= 100.0 * std::nearbyint (apart / 100.0);
+        if (std::abs (apart - trackGoal) > 2.0)
+            trackGoal = std::abs (apart) < 2.0 ? 0.0 : apart;
+    }
+    if (trackCents == trackGoal || warp.isActive())
+        return;
+    const double step = 20.0 * listener.hopSeconds();
+    trackCents = std::abs (trackGoal - trackCents) <= step ? trackGoal : trackCents + (trackGoal > trackCents ? step : -step);
+    applyGrid();
+}
+
 void ZviaProcessor::setParameters (const ZviaParameters& p) noexcept
 {
     params = p;
@@ -280,9 +316,7 @@ void ZviaProcessor::setParameters (const ZviaParameters& p) noexcept
     params.mix = clamp01 (p.mix);
     gInTarget = dbToAmplitude (std::clamp (p.inputGainDb, -48.0, 48.0));
     gOutTarget = dbToAmplitude (std::clamp (p.outputGainDb, -48.0, 48.0));
-    planner.setSettings (params.correction);
-    gridOffset = 1200.0 * std::log2 (std::clamp (params.correction.referenceHz, 380.0, 500.0) / 440.0);
-    warp.set (config.legacy041 ? TuningTable {} : params.tuning, params.correction.keyRoot, gridOffset);
+    applyGrid();
     {
         auto h = config.legacy041 ? HarmonyVoices::Settings {} : params.harmony;
         h.formantPreserve = params.correction.formantPreserve;
@@ -323,6 +357,22 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
     if (! guided)
         guideFrame = PitchFrame {};
     guideRunning = guided;
+    const bool hearing = guide != nullptr && guideChannels > 0 && ! guided && params.correction.listenTrack;
+    if (hearing != listening)
+    {
+        listening = hearing;
+        planner.setBacking (listening ? &backing : nullptr, fs);
+        if (listening)
+        {
+            listener.reset (sampleIndex);
+            backing.restart();
+        }
+        else if (trackCents != 0.0)
+        {
+            trackCents = trackGoal = 0.0;
+            applyGrid();
+        }
+    }
     if (const double req = calibrationRequest.exchange (0.0); req != 0.0)
     {
         if (req > 0.0)
@@ -401,6 +451,16 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             guideAnalyzer->pushSample (guideHp.process (g / guideChannels).hp);
             for (PitchFrame gf; guideAnalyzer->popFrame (gf);)
                 guideFrame = gf;
+        }
+        if (listening) // read before the output overwrites a shared buffer
+        {
+            listener.push ((double) guide[0][n], (double) guide[guideChannels > 1 ? 1 : 0][n]);
+            if (BackingFrame heard; listener.pop (heard))
+            {
+                backing.push (heard);
+                planner.followTrack();
+                followTuning (heard);
+            }
         }
         analyzer.pushSample (analysisHp.process (mono).hp);
         while (analyzer.popFrame (frame))
@@ -707,6 +767,10 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             ZviaStatus s;
             s.key = planner.getKeyEstimate();
             s.latencySamples = latency + outputDelay;
+            s.trackHeard = listening && backing.heard();
+            s.trackKey = backing.best();
+            s.trackKeySure = backing.sure();
+            s.trackCents = trackCents;
             s.inputLevelDb = powerToDb (sumIn / std::max (1, levelCount * C));
             s.outputLevelDb = powerToDb (sumOut / std::max (1, levelCount * C));
             s.limiterDb = 20.0 * std::log10 (std::max (limiterMinGain, 1.0e-6));

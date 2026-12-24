@@ -16,6 +16,12 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 - Sessions saved with 0.5.0 - 0.7.0 keep the sound of 0.7.0, byte for byte.
 
 ### Added
+- **Listening to the backing track** (engine; its switch in the plug-in follows). With the track in the side-chain ZYGOTE TUNE hears which
+  notes and chords it plays, in which key, and how it is tuned. With no key set, the notes of the song are named by that key, never taken for
+  certain; the chord under every note says which notes are likelier; and the note grid follows a track that is not at A = 440 Hz. No
+  network: exact probabilities, with a few hundred numbers learned from public-domain accompaniments. Share of the sung time on the right note
+  with nobody setting a key, simulated singers over accompaniments played by synthetic instruments: 55 % without the track, 80 % with it (52 and
+  77 % in modern songs); setting the right key by hand gives 77 - 78 %.
 - **Research: which note was meant, read from the whole song.** An exact engine finds the singer's habits, the key of the song
   and the way the melody moves together, also when the scale is left on Chromatic; it expects a phrase that comes back, keeps
   one name for every note when no key is set, takes Rescue Amount as what is known of the singer, and in the normal mode

@@ -8,7 +8,7 @@ dopo avergli detto i minuti esatti. Per ogni punto: prima si misura quanto c'è 
 | 1 | Timbro dopo la correzione, Standard/High/Ultra | **fatto** (24 dic.): 2.0 → 1.4 dB, limite teorico 1.2; altezza invariata ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 7.3) |
 | 2 | Timbro nel Live | misurato: oltre mezza ottava il limite è il metodo. Per le correzioni di 20–100 cent si può scendere da 1.85 a 1.15 dB, al prezzo di 0.08 cent di precisione: **decisione del proprietario** |
 | 3 | Naturalezza (regolarità della voce) | bordi delle note migliorati (con il punto 1); da rivedere dopo i legati |
-| 4 | Ascolto della base: tonalità, accordi, accordatura | da fare; prima la matematica |
+| 4 | Ascolto della base: tonalità, accordi, accordatura | motore **fatto** (25 dic.), senza rete: con la base e senza tonalità impostata 80.0 e 76.7 % contro 55.0 e 51.5 ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 4.3–4.4); manca il selettore nel plug-in |
 | 5 | Dati: cantanti stonati veri | scaricati Belyk 2018 (CC0, 3.45 GB) e Dai 2015 (289 MB, licenza non dichiarata: solo misure); da leggere |
 | 6 | Dati: melodie pop | prima PDMX (già qui) per genere; altre raccolte solo con il sì del proprietario |
 | 7 | Espressione o errore: bend, scoop | da fare: modello esatto per nota (gesto e centro separati), poi si vede se serve una rete |

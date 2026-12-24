@@ -61,11 +61,43 @@ void IntentDecoder::setContext (const Context& c) noexcept
     context = c;
 }
 
+void IntentDecoder::setBacking (const BackingHarmony* harmony, double rate) noexcept
+{
+    backing = harmony;
+    inputRate = rate;
+    if (backing == nullptr && prepared)
+        filter.hear (nullptr);
+}
+
+void IntentDecoder::listen() noexcept
+{
+    if (backing != nullptr)
+        filter.hear (backing->heard() ? &backing->keys() : nullptr);
+}
+
+bool IntentDecoder::chordOf (const Stretch& s, SongFilter::Chroma& ln) const noexcept
+{
+    if (backing == nullptr || ! backing->heard())
+        return false;
+    const bool none = (context.mask & 0x0FFF) == 0x0FFF;
+    BackingHarmony::Chroma usual {}, from {};
+    if (! none)
+        for (int d = 0; d < 12; ++d)
+            usual[(std::size_t) ((context.root + d) % 12)] = kKindDegrees[0][context.minor ? 1 : 0][d];
+    if (! backing->agree ((double) s.begin - 0.03 * inputRate, (double) s.end, s.seconds, none ? nullptr : &usual, from))
+        return false;
+    for (int d = 0; d < 12; ++d) // the filter counts from the tonic when a key is set
+        ln[(std::size_t) d] = from[(std::size_t) ((d + (none ? 0 : context.root)) % 12)];
+    return true;
+}
+
 void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp) noexcept
 {
     const float pitch = above (now.cents);
     std::array<float, kAround> likelihood {};
-    filter.look (pitch, (float) now.seconds, false, likelihood, logp);
+    SongFilter::Chroma chord {};
+    listen();
+    filter.look (pitch, (float) now.seconds, false, likelihood, logp, chordOf (now, chord) ? &chord : nullptr);
     if (thinks())
     {
         arrive (now.gap);
@@ -176,6 +208,8 @@ void IntentDecoder::learn (const Stretch& s) noexcept
     last = s;
     last.count = told;
     const float pitch = above (s.cents);
+    SongFilter::Chroma chord {};
+    listen();
     if (thinks())
     {
         arrive (s.gap);
@@ -184,6 +218,6 @@ void IntentDecoder::learn (const Stretch& s) noexcept
         net.depart (pitch, (float) s.seconds, (float) s.steady, likelihood, belief);
         arrived = false;
     }
-    filter.learn (pitch, (float) s.seconds, (float) s.steady);
+    filter.learn (pitch, (float) s.seconds, (float) s.steady, chordOf (s, chord) ? &chord : nullptr);
 }
 } // namespace zygote::tune

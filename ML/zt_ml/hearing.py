@@ -90,7 +90,8 @@ def breathe(note, dur, gap, gen):
 def hear(note, y, dur, gap, mask, singer, gen: torch.Generator, length, tries=4, studio=False, live=None, aim=None, place=None):
     """note, y, dur, gap: B, S notes that were sung. Returns a dictionary:
     y, dur, steady, gap (B, length): the stretches told to the network (pitch, length, how much of it rested, pause before);
-        count (B): how many; whole (B, length): the note meant with each, -1 for none and past the end;
+        count (B): how many; whole (B, length): the note meant with each, -1 for none and past the end; at (B, length): when it began,
+        in the seconds of the notes that were sung;
     label, heard, seconds, rested, weight (B, length, tries): moments at which the network is asked, while the stretch of that
         place goes on: the note being sung, pitch, seconds and rest heard so far, and the sung time the moment stands for;
     with aim and place (singer.sing), what only a simulator knows (B, length): aimed: where the singer was aiming with that note, no
@@ -159,7 +160,8 @@ def hear(note, y, dur, gap, mask, singer, gen: torch.Generator, length, tries=4,
     row = lambda a, b: torch.cat([a[..., None], b], 2).reshape(B, 4 * S)
     lasts = span * m[..., 2].clamp(0.2, 1.6)
     pieces = dict(y=row(pitch + m[..., 4] * shake, way), dur=row(lasts, scraps[..., 1]), steady=row(lasts * m[..., 3], scraps[..., 2]),
-                  gap=row(torch.cat([torch.ones(B, 1, device=device), silent[:, :-1, 0]], 1), silent[..., 1:]))
+                  gap=row(torch.cat([torch.ones(B, 1, device=device), silent[:, :-1, 0]], 1), silent[..., 1:]),
+                  at=row(begin, finish[..., None].expand(B, S, SCRAPS)))
     seat = torch.where(flag, torch.cumsum(flag, 1) - 1, J).clamp(max=J)
     write = lambda v: torch.zeros(B, J + 1, dtype=v.dtype, device=device).scatter(1, seat, v)[:, :J]
     out = {k: write(v) for k, v in pieces.items()}

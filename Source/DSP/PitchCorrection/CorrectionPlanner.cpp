@@ -156,8 +156,28 @@ std::uint16_t CorrectionPlanner::allowedMask() const noexcept
                 m = (std::uint16_t) (m | (1u << (n % 12)));
         return m;
     }
+    // No scale chosen, and a backing track that says which one: only where the note is the nearest one. The engine that reads the song weighs it itself.
+    if (trackKey >= 0 && (settings.scaleMask & 0xFFF) == 0xFFF && ! readsSong())
+        return BackingHarmony::scaleOf (trackKey);
     const std::uint16_t m = absoluteMask (settings.scaleMask, settings.keyRoot);
     return m != 0 ? m : (std::uint16_t) 0xFFF;
+}
+
+bool CorrectionPlanner::readsSong() const noexcept
+{
+    return intent.ready() && (settings.rescue ? settings.rescueMemory && ! settings.rescueGuide : settings.smartNotes);
+}
+
+void CorrectionPlanner::followTrack() noexcept
+{
+    if (backing == nullptr || ! backing->heard())
+        return;
+    const auto of = [this] (int key) { // P (one of the two keys with these notes)
+        const int relative = key < 12 ? 12 + (key + 9) % 12 : (key + 3) % 12;
+        return std::exp ((double) backing->keys()[(std::size_t) key]) + std::exp ((double) backing->keys()[(std::size_t) relative]);
+    };
+    if (const double sure = backing->sure(); sure > 0.85 && (trackKey < 0 || of (trackKey) < 0.25))
+        trackKey = backing->best();
 }
 
 std::uint16_t CorrectionPlanner::chordMask() const noexcept
@@ -517,9 +537,10 @@ int CorrectionPlanner::meantNote (long long i) noexcept
     }
 
     const bool played = (settings.midiMode == MidiMode::Target || settings.midiMode == MidiMode::TargetOctave) && held.any(); // the notes are given
-    const bool reading = intent.ready() && ! played && (settings.rescue ? settings.rescueMemory && ! settings.rescueGuide : settings.smartNotes);
-    const long long previous = lastSung;
+    const bool reading = ! played && readsSong();
+    const long long previous = lastSung, previousAt = sungAt;
     lastSung = i;
+    sungAt = s.in.centreSample;
     if (i == runStart || s.noteNumber != stretchNote || syllable)
     {
         const double seconds = stretchFrames * hop;
@@ -528,11 +549,12 @@ int CorrectionPlanner::meantNote (long long i) noexcept
         if (const double lasted = (double) (previous - stretchStart + 1) * hop; reading && stretchFrames > 0.0 && lasted > 0.03)
         {
             // Here passing notes count too: they are links of the melody. It is told how long each one rested.
-            intent.learn ({ stretchSum / stretchFrames, lasted, sinceTaught (stretchStart), seconds });
+            intent.learn ({ stretchSum / stretchFrames, lasted, sinceTaught (stretchStart), seconds, stretchBegin, previousAt });
             taughtEnd = previous;
         }
         stretchNote = s.noteNumber;
         stretchStart = i;
+        stretchBegin = s.in.centreSample;
         stretchSum = stretchFrames = 0.0;
         // The same note may go on: it only has to give way more easily now.
         if (i == runStart)
@@ -596,7 +618,7 @@ int CorrectionPlanner::meantNote (long long i) noexcept
     const int root = ((settings.keyRoot % 12) + 12) % 12;
     const bool minorKey = ((settings.scaleMask >> 3) & 1u) != 0 && ((settings.scaleMask >> 4) & 1u) == 0;
     const double pitch = sum / std::max (n, 1.0e-9);
-    const IntentDecoder::Stretch now { pitch, (double) (ahead - stretchStart + 1) * hop, sinceTaught (stretchStart), n * hop };
+    const IntentDecoder::Stretch now { pitch, (double) (ahead - stretchStart + 1) * hop, sinceTaught (stretchStart), n * hop, stretchBegin, slot (ahead).in.centreSample };
     if (reading)
         intent.setContext ({ root, (std::uint16_t) (((allowedMask() >> root) | (allowedMask() << (12 - root))) & 0xFFF), minorKey, chordMask(), settings.rescue, clamp01 (settings.rescueAmount),
                              clamp01 (settings.rescueLearn) });

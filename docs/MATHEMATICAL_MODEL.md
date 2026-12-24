@@ -146,6 +146,41 @@ Aarden–Essen, valori come in music21); punteggio = media; posteriore = softmax
 tonalità **non imparentata** (quinta, relativa, parallela escluse) e almeno 16 note; altrimenti la
 GUI mostra le tre alternative come ambigue.
 
+### 4.3 La base nel side-chain (v0.8.0) — `HarmonicContext/BackingListener`
+
+Che cosa suona, ogni 50 ms. I due canali si analizzano separati e si sommano le potenze (i sintetizzatori larghi non si annullano). A circa 12 kHz, FFT di 4096 punti con una
+finestra che sale in tre quarti e scende nell'ultimo: la risoluzione di 0.34 s, ma il suono più pesante ha 0.1 s. Il modulo si legge su tre punti per semitono, da 55 Hz a 2.1 kHz; da
+ogni punto si toglie la media dell'ottava attorno (Hamming) e si divide per la sua deviazione, tenendo solo ciò che sporge: colore degli strumenti e batteria non contano. Le note si
+piegano sulle dodici classi, con il La trovato.
+
+**Accordatura.** Le cinque cime più forti del quadro danno ciascuna la distanza dal semitono più vicino; venti ipotesi da −50 a +45 cent, verosimiglianza 0.6 N(0, 10 cent) + 0.4 uniforme, peso 0.2 per
+quadro (quadri vicini sentono le stesse note), memoria 60 s, a priori quasi tutto attorno a 440 Hz. Il valore è la media circolare della distribuzione, la sicurezza la sua lunghezza. La
+griglia delle note ci va a 20 cent al secondo, solo se la sicurezza supera 0.9. Su 40 basi rese in audio: errore mediano 1.3 cent, 3.4 nel 90 %.
+
+### 4.4 Che cosa dice la base delle note cantate (v0.8.0) — `HarmonicContext/BackingHarmony`
+
+**Tonalità.** log P(k | base) = g(T) · w<sub>modo</sub>·x<sub>k</sub> + cost.: x<sub>k</sub> sono 48 numeri girati sulla tonica k (quanto suona ogni grado, quanto nel basso, quanto porta una triade maggiore o minore), media
+di tutto il sentito con memoria 90 s; g cresce con i secondi sentiti. Pesi e g sono di massima verosimiglianza (regressione logistica a 24 classi con pesi condivisi per rotazione).
+
+**Note.** log P(n | tonalità, che cosa suona) = log P(n | tonalità) + u(t) · Σ<sub>i</sub> [ a<sub>i</sub> c(n+i) + b<sub>i</sub> M(n−i) + d<sub>i</sub> m(n−i) ] − norma: c le classi che suonano sotto la nota, M e m le triadi; u(t) = 1.8 (1 − e<sup>−t/0.29</sup>)
+perché più la nota dura più va d'accordo con l'accordo, per 0.7 perché la stessa nota viene chiesta più volte sullo stesso accordo.
+
+**Nel filtro esatto** (NEURAL_DESIGN, sezione 3). Senza tonalità scelta il filtro sa la canzone a meno di una trasposizione: cantata un semitono sotto è la stessa canzone in un'altra tonalità. La base
+toglie il dubbio. Per ogni spostamento u da −2 a +2 semitoni: P(u, stato) ∝ P(stato | voce) · P(scarto + u | cantanti) · P(tonalità − u | base) · Π<sub>j</sub> A<sub>j</sub>(u)<sup>0.25</sup>, con A<sub>j</sub>(u) quanto la nota j, chiamata
+così, va d'accordo con ciò che suonava. Nessuna tonalità è data per certa e nessuna nota è vietata. Con la tonalità scelta dall'utente contano solo gli accordi e l'accordatura.
+
+**Quanto vale** (`ML/zt_ml/backing_exam.py`; canzoni d'esame, sei tipi di cantante simulati, punteggio assoluto: quota del tempo sulla nota giusta). 90 canzoni comuni (45 usate) e 54 moderne (45):
+
+| | comuni | moderne |
+|---|---|---|
+| nessuna tonalità | 55.0 | 51.5 |
+| tonalità giusta impostata | 77.2 | 77.6 |
+| base ascoltata, nessuna tonalità | **80.0** | **76.7** |
+| base ascoltata e tonalità giusta | **80.7** | **79.1** |
+
+Chi canta intonato non perde nelle canzoni comuni (91.4 → 91.5) e perde 2 punti in quelle moderne senza tonalità (91.2 → 89.2): la tonalità sentita è giusta nel 78 % dei brani dopo 40 secondi, le note della
+scala nell'83 %; dopo 4 secondi 59–69 % e 67–73 %. Limiti: basi suonate da strumenti sintetici, cantanti simulati; nessuna prova d'ascolto.
+
 ## 5. ZAPTE — ZYGOTE Adaptive Pitch Trajectory Engine
 
 Dalla 0.5.0 ogni grandezza è misurata **dalla nota che si sta cantando** (5.10), non dalla media mobile

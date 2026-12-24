@@ -1,5 +1,6 @@
 #pragma once
 
+#include "DSP/HarmonicContext/BackingHarmony.h"
 #include "DSP/Neural/IntentNet.h"
 #include "DSP/PitchCorrection/SongFilter.h"
 
@@ -24,6 +25,7 @@ public:
         double seconds = 0.0;   // first to last frame; for the one going on: heard so far, lookahead included
         double gap = 1.0;       // from the end of the stretch learned before it: silence, consonants
         double steady = 0.0;    // how much of `seconds` counted for `cents`
+        long long begin = 0, end = 0; // first and last input sample it speaks of: for what a backing track played there
         long long count = 0;    // filled by IntentDecoder: how many there were
     };
     struct Context
@@ -43,6 +45,8 @@ public:
     void reset() noexcept;
     [[nodiscard]] bool ready() const noexcept { return prepared; }
     void setContext (const Context& c) noexcept;
+    /** What is heard in a backing track, nullptr when there is none; it must live as long as it is set. rate: input samples a second. */
+    void setBacking (const BackingHarmony* harmony, double rate) noexcept;
 
     /** The note to play for the stretch going on: when it is unsure, one where a mistake would be small. gain: how much less it is
         expected to cost than `current`, from 0 (the same note) to 1 (surely right, and `current` far off). */
@@ -80,11 +84,17 @@ private:
         float odds = 0.0f; // log of how much more likely it is
     };
     [[nodiscard]] Reading read (const Stretch& now, int other) noexcept;
-    /** The network answers: in Rescue, on songs like those it was made for, with a key set or with none. */
-    [[nodiscard]] bool thinks() const noexcept { return context.rescue && deep[(context.mask & 0x0FFF) == 0x0FFF ? 1 : 0]; }
+    /** The network answers: in Rescue, on songs like those it was made for, with a key set or with none and no backing track. */
+    [[nodiscard]] bool thinks() const noexcept { return context.rescue && ! filter.hearing() && deep[(context.mask & 0x0FFF) == 0x0FFF ? 1 : 0]; }
+
+    /** What sounded under `s`, for the filter: false when nothing did. */
+    [[nodiscard]] bool chordOf (const Stretch& s, SongFilter::Chroma& ln) const noexcept;
+    void listen() noexcept; // the key heard in the track -> filter
 
     SongFilter filter;
     IntentNet net;
+    const BackingHarmony* backing = nullptr;
+    double inputRate = 48000.0;
     std::array<bool, 2> deep { false, false };
     std::array<float, 2> guard = kGuard;
     bool arrived = false;     // the network knows of the stretch going on, which began this long after the one before:

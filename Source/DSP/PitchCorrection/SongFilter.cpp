@@ -29,6 +29,8 @@ namespace
     // how much the lengths of two notes that agree may differ (one sigma of the logarithm).
     constexpr float kTolerant = 0.2f, kNovel = 0.2f, kTrust = 0.9f, kRhythm = 0.35f;
     constexpr float kRest = 0.01f, kFull = 0.15f, kStrange = 0.06f, kFloor = 0.06f, kPeak = 0.3796f;
+    constexpr double kAgrees = 0.25;   // how much it counts, for the names of the notes, that they agree with a backing track: stretch after stretch says the same
+    constexpr float kNewKey = 0.15f;   // the key heard in it counts at once when it has changed by so much
 
     float longer (float seconds) noexcept { return std::pow (std::clamp (seconds, 0.06f, 4.0f) / 0.45f, -0.3f); }
     int pitchClass (int n) noexcept { return ((n % 12) + 12) % 12; }
@@ -41,6 +43,8 @@ void SongFilter::prepare()
         for (auto* v : { &offset[none], &factor[none], &error[none], &root[none] })
             v->clear();
         for (auto& v : crowd[none])
+            v.clear();
+        for (auto& v : offKey[none])
             v.clear();
         const int count = none ? kFine : 4 * kFine + 1;
         for (int k = 0; k < count; ++k)
@@ -64,6 +68,17 @@ void SongFilter::prepare()
                                 reach += w[0] * std::exp (-0.5 * z * z) / sd;
                             }
                         crowd[none][who].push_back (kCrowds[who].factor[s] * kCrowds[who].error[e] * reach + 1.0e-9);
+                        if (none)
+                            for (int u = 0; u < kTurns; ++u)
+                            {
+                                double here = 0.0;
+                                for (const auto& w : kCrowds[who].offset)
+                                {
+                                    const double sd = std::sqrt (w[2] * w[2] + 12.25 * (1.0 - kFactor[s]) * (1.0 - kFactor[s]) + 0.0025), z = (o + u - kTurns / 2 - w[1]) / sd;
+                                    here += w[0] * std::exp (-0.5 * z * z) / sd;
+                                }
+                                offKey[who][(std::size_t) u].push_back (kCrowds[who].factor[s] * kCrowds[who].error[e] * here);
+                            }
                     }
                 }
         }
@@ -78,8 +93,19 @@ void SongFilter::prepare()
     share = fit;
     pair.assign (wide, 0.0f);
     one = pair;
-    table.assign ((std::size_t) (kAhead * kSome), 0.0f);
+    table.assign ((std::size_t) (kAhead * padded (kFree)), 0.0f);
     last = { false, 0, 0.0f, near, fit };
+    for (auto* v : { &common, &mass })
+        for (auto& t : *v)
+            t.assign ((std::size_t) padded (kFree), 0.0f);
+    said.assign ((std::size_t) (12 * padded (kFree)), 0.0f);
+    for (auto* some : { &drawn, &fresh })
+    {
+        for (auto* v : { &some->offset, &some->factor, &some->error })
+            v->assign ((std::size_t) kSome, 1.0f);
+        some->usual.prepare();
+        some->ahead.prepare();
+    }
     past.assign (kPast, {});
     compare.assign ((std::size_t) (kContext * kPast), 0.0f);
     forget();
@@ -94,6 +120,7 @@ void SongFilter::forget() noexcept
     circle = known = side = turned = 0.0;
     sungNotes = 0;
     turn.fill (0);
+    agreed.fill (0.0);
 }
 
 void SongFilter::reset() noexcept
@@ -178,6 +205,22 @@ void SongFilter::setBoldness (float amount) noexcept
     }
 }
 
+void SongFilter::hear (const std::array<float, kKeys>* t) noexcept
+{
+    const bool was = listening;
+    float moved = 0.0f;
+    if (t != nullptr)
+        for (std::size_t k = 0; k < track.size(); ++k)
+            moved += std::abs (std::exp ((*t)[k]) - (was ? std::exp (track[k]) : 0.0f));
+    listening = t != nullptr;
+    if (listening && (! was || moved > kNewKey))
+        track = *t;
+    if (sum.empty() || ! free || (listening == was && moved <= kNewKey))
+        return;
+    expectSinger();
+    draw();
+}
+
 void SongFilter::expectSinger() noexcept
 {
     for (std::size_t k = 0; k < (std::size_t) singers(); ++k)
@@ -185,7 +228,16 @@ void SongFilter::expectSinger() noexcept
     const auto now = turn;
     turn.fill (0);
     believe (nullptr);
-    choose (fresh, false);
+    if (byTrack())
+    {
+        for (std::size_t k = 0; k < (std::size_t) kFree; ++k)
+            for (std::size_t u = 0; u < (std::size_t) kTurns; ++u)
+                common[u][k] = (float) (((1.0 - (double) bold) * offKey[0][u][k] + (double) bold * offKey[1][u][k]) / std::exp (prior[k]));
+        turnAll ({});
+        chooseTurned (fresh, false);
+    }
+    else
+        choose (fresh, false);
     turn = now;
 }
 
@@ -243,9 +295,24 @@ void SongFilter::keep (float pitch) noexcept
     last.pitch = pitch;
 }
 
+void SongFilter::blend (const Heard& h) noexcept
+{
+    if (free || ! h.chorded)
+        return;
+    const int W = padded (singers()), middle = (int) std::nearbyint (h.pitch);
+    for (int a = 0; a < kWindow; ++a)
+    {
+        const float by = std::exp (h.chord[(std::size_t) pitchClass (middle + a - kReach)]);
+        for (float *v = near.data() + a * W, *end = v + W; v < end; ++v)
+            *v *= by;
+    }
+    gather (near, middle, fit);
+}
+
 void SongFilter::explain (const Heard& h, bool linked, double scale) noexcept
 {
     put (h.pitch, h.seconds);
+    blend (h);
     // Twenty times the same note are not twenty witnesses that it is a usual one. With no key set the note that is repeated tells the key.
     const bool again = ! free && last.known && std::abs (h.pitch - last.pitch) < 0.5f;
     const double weight = scale * std::clamp ((h.steady - kRest) / kFull, 0.0f, 1.0f) * (again ? kRepeated : 1.0);
@@ -287,8 +354,14 @@ void SongFilter::explain (const Heard& h, bool linked, double scale) noexcept
     }
 }
 
-void SongFilter::learn (float pitch, float seconds, float steady) noexcept
+void SongFilter::learn (float pitch, float seconds, float steady, const Chroma* chord) noexcept
 {
+    Heard h { pitch, seconds, steady };
+    if (chord != nullptr)
+    {
+        h.chorded = true;
+        h.chord = *chord;
+    }
     const bool rested = steady > kRested;
     if (! started && rested)
     {
@@ -302,17 +375,29 @@ void SongFilter::learn (float pitch, float seconds, float steady) noexcept
             // What it is believed to be, before it teaches anything; and how alike it is to every note before it.
             Window likelihood {}, belief {};
             judge (drawn, sungNotes > 0 ? pivot : pitch, pitch, longer (std::max (seconds, 0.03f)), kFloor, likelihood, belief);
-            const Sung now = sung ({ pitch, seconds, steady }, belief);
+            if (h.chorded)
+                for (int k = 0; k < kWindow; ++k)
+                    belief[(std::size_t) k] += h.chord[(std::size_t) pitchClass ((int) std::nearbyint (pitch) - kReach + k)];
+            const Sung now = sung (h, belief);
             float* to = compare.data() + (std::size_t) (sungNotes % kContext) * kPast;
             for (long long i = std::max<long long> (0, sungNotes - kPast + 1); i < sungNotes; ++i)
                 to[(std::size_t) (i % kPast)] = alike (now, past[(std::size_t) (i % kPast)]);
             past[(std::size_t) (sungNotes % kPast)] = now;
             ++sungNotes;
         }
-        explain ({ pitch, seconds, steady }, true, 1.0);
+        if (byTrack() && h.chorded)
+        {
+            std::array<double, kTurns> says {};
+            witness (h, says);
+            for (std::size_t u = 0; u < agreed.size(); ++u)
+                agreed[u] += says[u];
+        }
+        explain (h, true, 1.0);
         if (rested)
             keep (pitch);
     }
+    for (auto& a : agreed)
+        a *= kMemory;
     for (int k = 0; k < melodies() * singers(); ++k)
         sum[(std::size_t) k] *= kMemory;
     draw();
@@ -408,8 +493,7 @@ void SongFilter::choose (Some& some, bool linked) noexcept
     some.linked = linked = linked && last.known;
     some.lowest = last.middle - kReach - kFar / 2;
     const float plain = linked ? 1.0f - kLinked : 1.0f;
-    for (auto& v : some.ahead)
-        v.fill (0.0f);
+    some.ahead.clear();
     if (free)
     {
         some.count = S;
@@ -486,14 +570,212 @@ void SongFilter::choose (Some& some, bool linked) noexcept
         }
     }
     for (std::size_t n = 0; n < 12; ++n)
-        some.usualAll[n] = std::accumulate (some.usual[n].begin(), some.usual[n].begin() + some.count, 0.0f);
-    for (std::size_t n = 0; n < some.ahead.size(); ++n)
-        some.aheadAll[n] = std::accumulate (some.ahead[n].begin(), some.ahead[n].begin() + some.count, 0.0f);
+        some.usualAll[n] = std::accumulate (some.usual[n], some.usual[n] + some.count, 0.0f);
+    for (std::size_t n = 0; n < some.aheadAll.size(); ++n)
+        some.aheadAll[n] = std::accumulate (some.ahead[n], some.ahead[n] + some.count, 0.0f);
+}
+
+void SongFilter::sayRaw() noexcept
+{
+    const int S = singers(), P = melodies(), W = padded (S);
+    for (int m = 0; m < P; ++m)
+    {
+        float* to = share.data() + m * W;
+        for (int k = 0; k < S; ++k)
+            to[k] = (float) post[(std::size_t) (m * S + k)];
+        std::fill (to + S, to + W, 0.0f);
+    }
+    std::array<float, kMelodies> c {};
+    for (int n = 0; n < 12; ++n)
+    {
+        for (std::size_t m = 0; m < c.size(); ++m)
+            c[m] = profile[m][(std::size_t) n];
+        simd::combine (said.data() + n * W, c.data(), share.data(), W, P, W);
+    }
+}
+
+void SongFilter::witness (const Heard& h, std::array<double, kTurns>& says) noexcept
+{
+    says.fill (0.0);
+    const double weight = kAgrees * std::clamp ((h.steady - kRest) / kFull, 0.0f, 1.0f);
+    if (! h.chorded || weight == 0.0)
+        return;
+    put (h.pitch, h.seconds);
+    const int W = padded (kFree), middle = (int) std::nearbyint (h.pitch);
+    std::array<double, kTurns> with {};
+    double all = 0.0;
+    for (int a = 0; a < kWindow; ++a)
+    {
+        const int note = middle + a - kReach;
+        const float *way = near.data() + a * W, *usualHere = said.data() + pitchClass (note) * W;
+        double here = 0.0;
+        for (int k = 0; k < kFree; ++k)
+            here += (double) (way[k] * usualHere[k]);
+        all += here;
+        for (int u = 0; u < kTurns; ++u)
+            with[(std::size_t) u] += here * std::exp ((double) h.chord[(std::size_t) pitchClass (note - (u - kTurns / 2))]);
+    }
+    for (std::size_t u = 0; u < says.size(); ++u)
+        says[u] = weight * std::log (std::max (with[u] / std::max (all, 1.0e-30), 1.0e-3));
+}
+
+void SongFilter::turnAll (const std::array<double, kTurns>& evidence) noexcept
+{
+    // P (melody, singer, turn): what the voice says, how usual so large an offset is, P (the key the song is in then | track), and how well what
+    // was sung agreed with it.
+    sayRaw();
+    const int W = padded (kFree);
+    float top = -1.0e30f;
+    for (int u = 0; u < kTurns; ++u)
+        for (int m = 0; m < kMelodies; ++m)
+        {
+            const int sungIn = m % kKeys, named = sungIn - sungIn % 12 + pitchClass (sungIn - (u - kTurns / 2));
+            top = std::max (top, how[(std::size_t) u][(std::size_t) m] = track[(std::size_t) named] - std::log ((sungIn < 12 ? 0.65f : 0.35f) / 12.0f) + (float) evidence[(std::size_t) u]);
+        }
+    float total = 0.0f;
+    for (std::size_t u = 0; u < how.size(); ++u)
+    {
+        for (auto& h : how[u])
+            h = std::exp (h - top);
+        simd::combine (mass[u].data(), how[u].data(), share.data(), W, kMelodies, W);
+        for (std::size_t k = 0; k < (std::size_t) kFree; ++k)
+            total += mass[u][k] *= common[u][k];
+    }
+    for (std::size_t u = 0; u < how.size(); ++u)
+    {
+        for (auto& h : how[u])
+            h /= std::max (total, 1.0e-30f);
+        for (auto& v : mass[u])
+            v /= std::max (total, 1.0e-30f);
+    }
+}
+
+void SongFilter::describeTurned() noexcept
+{
+    const int W = padded (kFree);
+    key.fill (0.0f);
+    kind.fill (0.0f);
+    double mean[3] {}, square[3] {}, calmly = 0.0;
+    const double size[kErrors] { std::log ((double) kError[0]), std::log ((double) kError[1]), std::log ((double) kError[2]) };
+    for (int m = 0; m < kMelodies; ++m)
+        kind[(std::size_t) (m / kKeys)] += std::accumulate (share.begin() + m * W, share.begin() + m * W + kFree, 0.0f);
+    for (int u = 0; u < kTurns; ++u)
+    {
+        const auto& m_ = mass[(std::size_t) u];
+        for (int m = 0; m < kMelodies; ++m)
+        {
+            float part = 0.0f;
+            for (std::size_t k = 0; k < (std::size_t) kFree; ++k)
+                part += share[(std::size_t) (m * W) + k] * common[(std::size_t) u][k];
+            key[(std::size_t) (m % kKeys - m % 12 + pitchClass (m - (u - kTurns / 2)))] += part * how[(std::size_t) u][(std::size_t) m];
+        }
+        for (std::size_t k = 0; k < (std::size_t) kFree; ++k)
+        {
+            const double v[] { (double) offset[1][k] + u - kTurns / 2, factor[1][k] - 1.0, size[k % kErrors] };
+            for (int n = 0; n < 3; ++n)
+            {
+                mean[n] += v[n] * m_[k];
+                square[n] += v[n] * v[n] * m_[k];
+            }
+            if (error[1][k] < 0.2f && std::abs (v[0]) < 0.3 && factor[1][k] > 0.93f)
+                calmly += m_[k];
+        }
+    }
+    inTune = (float) calmly;
+    for (int n = 0; n < 3; ++n)
+    {
+        facts[(std::size_t) n] = (float) mean[n];
+        facts[(std::size_t) (3 + n)] = (float) std::sqrt (std::max (square[n] - mean[n] * mean[n], 0.0));
+    }
+}
+
+void SongFilter::chooseTurned (Some& some, bool linked) noexcept
+{
+    const int W = padded (kFree);
+    some.linked = linked = linked && last.known;
+    some.lowest = last.middle - kReach - kFar / 2;
+    some.count = kSome;
+    const float plain = linked ? 1.0f - kLinked : 1.0f;
+    some.usual.clear();
+    some.ahead.clear();
+    std::array<bool, kTurns> counts {}; // turns nobody believes in are left out
+    std::array<float, kMelodies> c {};
+    for (std::size_t u = 0; u < (std::size_t) kTurns; ++u)
+    {
+        const int up = (int) u - kTurns / 2;
+        const auto at = u * (std::size_t) W;
+        for (std::size_t k = 0; k < (std::size_t) W; ++k)
+        {
+            const auto of = std::min (k, (std::size_t) kFree - 1);
+            some.offset[at + k] = offset[1][of] + (float) up;
+            some.factor[at + k] = factor[1][of];
+            some.error[at + k] = error[1][of];
+        }
+        counts[u] = std::accumulate (mass[u].begin(), mass[u].end(), 0.0f) > 1.0e-7f;
+        for (int n = 0; n < 12 && counts[u]; ++n)
+        {
+            for (std::size_t m = 0; m < c.size(); ++m)
+                c[m] = profile[m][(std::size_t) n] * how[u][m];
+            simd::combine (one.data(), c.data(), share.data(), W, kMelodies, W);
+            float* to = some.usual[(std::size_t) pitchClass (n - up)] + at;
+            for (std::size_t k = 0; k < (std::size_t) kFree; ++k)
+                to[k] = plain * factor[1][k] * common[u][k] * one[k];
+        }
+    }
+    if (linked)
+        for (int i = 0; i < kMelodies * W; ++i)
+            share[(std::size_t) i] /= last.whole[(std::size_t) i];
+    for (std::size_t u = 0; u < (std::size_t) kTurns && linked; ++u)
+    {
+        if (! counts[u])
+            continue;
+        std::fill (table.begin(), table.end(), 0.0f);
+        for (int b = kReach - reach(); b <= kReach + reach(); ++b)
+        {
+            const auto chroma = (std::size_t) pitchClass (last.middle + b - kReach);
+            const float* was = last.near.data() + b * W;
+            for (int f = 0; f < kFar; ++f)
+            {
+                for (std::size_t m = 0; m < c.size(); ++m)
+                    c[m] = joint[m][chroma][(std::size_t) f] * how[u][m];
+                simd::combine (one.data(), c.data(), share.data(), W, kMelodies, W);
+                float* t = table.data() + (b + f) * W;
+                for (int k = 0; k < W; ++k)
+                    t[k] += was[k] * one[(std::size_t) k];
+            }
+        }
+        for (int n = 0; n < kAhead; ++n)
+            if (const int before = n + (int) u - kTurns / 2; before >= 0 && before < kAhead)
+            {
+                float* to = some.ahead[(std::size_t) n] + u * (std::size_t) W;
+                const float* t = table.data() + before * W;
+                for (std::size_t k = 0; k < (std::size_t) kFree; ++k)
+                    to[k] = kLinked * root[1][k] * common[u][k] * t[k];
+            }
+    }
+    for (std::size_t n = 0; n < 12; ++n)
+        some.usualAll[n] = std::accumulate (some.usual[n], some.usual[n] + some.count, 0.0f);
+    for (std::size_t n = 0; n < some.aheadAll.size(); ++n)
+        some.aheadAll[n] = std::accumulate (some.ahead[n], some.ahead[n] + some.count, 0.0f);
 }
 
 void SongFilter::draw() noexcept
 {
     believe (sum.data());
+    if (byTrack())
+    {
+        if (started)
+        {
+            follow();   // should the track fall silent for good, the names go on from here
+            keepSide();
+        }
+        turnAll (agreed);
+        describeTurned();
+        chooseTurned (drawn, true);
+        expectNext();
+        recall();
+        return;
+    }
     if (free && started)
     {
         follow();
@@ -587,9 +869,9 @@ void SongFilter::judge (const Some& some, float centre, float pitch, float lengt
         const int note = middle + a - kReach, at = note - some.lowest;
         const float n = (float) note, apart = pitch - n, far = n - centre;
         const auto chroma = (std::size_t) pitchClass (note);
-        const auto& usually = some.usual[chroma];
+        const float* usually = some.usual[chroma];
         const bool within = some.linked && at >= 0 && at < kAhead;
-        const auto& next = some.ahead[(std::size_t) (within ? at : 0)];
+        const float* next = some.ahead[(std::size_t) (within ? at : 0)];
         const float step = within ? 1.0f : 0.0f;
         for (std::size_t k = 0; k < count; ++k)
         {
@@ -602,13 +884,13 @@ void SongFilter::judge (const Some& some, float centre, float pitch, float lengt
     }
 }
 
-void SongFilter::look (float pitch, float seconds, bool over, Window& likelihood, Window& belief) const noexcept
+void SongFilter::look (float pitch, float seconds, bool over, Window& likelihood, Window& belief, const Chroma* chord) const noexcept
 {
     judge (drawn, started ? pivot : pitch, pitch, longer (over ? std::max (seconds, 0.03f) : seconds + 0.12f), over ? kFloor : 0.08f + 0.50f * std::exp (-seconds / 0.11f), likelihood, belief);
     for (int k = 0; k < kWindow; ++k)
     {
         const int n = (int) std::nearbyint (pitch) - kReach + k;
-        belief[(std::size_t) k] = likelihood[(std::size_t) k] + std::log ((n >= 0 && n < kRows ? coming[(std::size_t) n] : 0.0f) + 1.0e-9f);
+        belief[(std::size_t) k] = likelihood[(std::size_t) k] + std::log ((n >= 0 && n < kRows ? coming[(std::size_t) n] : 0.0f) + 1.0e-9f) + (chord != nullptr ? (*chord)[(std::size_t) pitchClass (n)] : 0.0f);
     }
 }
 
@@ -657,12 +939,14 @@ std::vector<SongFilter::Reading> SongFilter::readTake (const std::vector<Heard>&
         if (last.known)
         {
             put (take[(std::size_t) j].pitch, take[(std::size_t) j].seconds);
+            blend (take[(std::size_t) j]);
             keep (take[(std::size_t) j].pitch);
         }
     };
     // Then the same from the end. What comes after a stretch counts without the link to it, or its own pitch would come back that way. With no key
     // twice: where every stretch finds the offset on its circle, and then, with the side kept from the first on, the reading.
     std::vector<double> after (states), places (take.size()), certain (take.size());
+    std::vector<std::array<double, kTurns>> says (byTrack() ? take.size() : 0), agrees = says; // what sounded under every stretch, and under all the others
     std::vector<Sung> notes (take.size());
     for (int pass = free ? 0 : 1; pass < 2; ++pass)
     {
@@ -691,15 +975,33 @@ std::vector<SongFilter::Reading> SongFilter::readTake (const std::vector<Heard>&
                 follow();
                 places[(std::size_t) j] = circle;
                 certain[(std::size_t) j] = known;
+                if (byTrack())
+                {
+                    sayRaw();
+                    if (j >= first)
+                        witness (h, says[(std::size_t) j]);
+                }
             }
             else
             {
                 turned = places[(std::size_t) j];
-                describe();
-                choose (drawn, true);
+                if (byTrack())
+                {
+                    turnAll (agrees[(std::size_t) j]);
+                    describeTurned();
+                    chooseTurned (drawn, true);
+                }
+                else
+                {
+                    describe();
+                    choose (drawn, true);
+                }
                 expectNext();
                 auto& r = out[(std::size_t) j];
                 judge (drawn, pivot, h.pitch, longer (std::max (h.seconds, 0.03f)), kFloor, r.likelihood, r.belief);
+                if (h.chorded)
+                    for (int k = 0; k < kWindow; ++k)
+                        r.belief[(std::size_t) k] += h.chord[(std::size_t) pitchClass ((int) std::nearbyint (h.pitch) - kReach + k)];
                 notes[(std::size_t) j] = sung (h, r.belief);
                 r.expected = coming;
                 r.keys = key;
@@ -721,6 +1023,18 @@ std::vector<SongFilter::Reading> SongFilter::readTake (const std::vector<Heard>&
                 keepSide();
                 places[j] = turned;
             }
+        if (pass == 0)
+            for (std::size_t u = 0; u < (std::size_t) kTurns; ++u)
+                for (const bool back : { false, true })
+                {
+                    double so = 0.0;
+                    for (std::size_t i = 0; i < says.size(); ++i)
+                    {
+                        const std::size_t j = back ? says.size() - 1 - i : i;
+                        agrees[j][u] += so;
+                        so = kMemory * (so + says[j][u]);
+                    }
+                }
     }
     // Where the song went the same way: three notes before and three after, against every other place.
     std::vector<int> rested;
@@ -760,7 +1074,7 @@ std::vector<SongFilter::Reading> SongFilter::readTake (const std::vector<Heard>&
         for (int k = 0; k < kWindow; ++k)
         {
             const int n = (int) std::nearbyint (take[(std::size_t) j].pitch) - kReach + k;
-            r.belief[(std::size_t) k] = r.likelihood[(std::size_t) k] + std::log ((n >= 0 && n < kRows ? coming[(std::size_t) n] : 0.0f) + 1.0e-9f);
+            r.belief[(std::size_t) k] = r.likelihood[(std::size_t) k] + std::log ((n >= 0 && n < kRows ? coming[(std::size_t) n] : 0.0f) + 1.0e-9f) + (take[(std::size_t) j].chorded ? take[(std::size_t) j].chord[(std::size_t) pitchClass (n)] : 0.0f);
         }
         already = following;
     }

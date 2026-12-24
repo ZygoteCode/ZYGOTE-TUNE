@@ -90,6 +90,7 @@ struct ZviaConfiguration
     bool lowestLatency = false;  // Live: 0.5 ms splices and an output stage without lookahead (instantaneous soft clip)
     GrainConstants grains;       // Standard, High, Ultra: what the voice engine gives back to its grains (its constants: research)
     bool sound070 = false;       // a session saved by 0.5.0 - 0.7.0: the sound of 0.7.0
+    std::shared_ptr<const IntentModel> intentModel; // for rescueMemory and smartNotes: the network that reads the song live, or none
 };
 
 /** Snapshot for the user interface, published by the audio thread through a triple buffer. */
@@ -99,6 +100,10 @@ struct ZviaStatus
     int latencySamples = 0;
     double inputLevelDb = -120.0, outputLevelDb = -120.0;
     double limiterDb = 0.0;        // largest gain reduction of the safety limiter in the last 100 ms
+    bool trackHeard = false;       // a backing track is listened to and has been heard:
+    int trackKey = 0;              // its likeliest key, major from C and then minor,
+    double trackKeySure = 0.0;     // how likely the notes of that key are the right ones,
+    double trackCents = 0.0;       // and how far the note grid was moved to be in tune with it
 };
 
 /** ZYGOTE Vocal Intelligence Architecture — top-level processor.
@@ -122,7 +127,8 @@ public:
     /** Rescue: forgets what it has learned about the singer (any thread). */
     void forgetSinger() noexcept { forgetSingerRequested.store (true, std::memory_order_relaxed); }
 
-    /** guide: the melody to follow in Rescue (a voice or an instrument, same length), or nullptr. It is only
+    /** guide: the side-chain (same length), or nullptr: the melody to follow in Rescue (a voice or an instrument), or with listenTrack a
+        backing track, whose key, chords and tuning are heard. It is only
         analysed while Rescue uses it, and never heard. */
     void process (float* const* channels, int numChannels, int numSamples, const float* const* guide = nullptr, int guideChannels = 0) noexcept;
 
@@ -177,6 +183,14 @@ private:
 
     PitchAnalyzer analyzer;
     CorrectionPlanner planner;
+    // A backing track in the side-chain: what it plays, its key and its tuning, which the note grid follows slowly.
+    BackingListener listener;
+    BackingHarmony backing;
+    bool listening = false;
+    double trackCents = 0.0, trackGoal = 0.0; // how far the grid is from Reference because of the track, and where it goes
+    void applyGrid() noexcept;                // params, trackCents -> planner, gridOffset
+    void followTuning (const BackingFrame& f) noexcept;
+
     std::unique_ptr<PitchAnalyzer> guideAnalyzer; // Rescue with a guide (made by prepare)
     Svf guideHp;
     PitchFrame guideFrame;

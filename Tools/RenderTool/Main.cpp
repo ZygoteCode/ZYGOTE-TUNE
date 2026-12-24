@@ -19,6 +19,7 @@
 #include "DSP/HarmonicContext/Tunings.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Neural/TakeReader.h"
+#include "DSP/HarmonicContext/BackingListener.h"
 #include "DSP/HarmonicContext/Scales.h"
 #include "DSP/ZviaProcessor.h"
 #include "RenderTool/WavFile.h"
@@ -63,6 +64,7 @@ bool applySetting (ZviaParameters& p, const std::string& key, double v)
     else if (key == "rescueGuide") c.rescueGuide = v != 0.0;
     else if (key == "rescueAuto") c.rescueAuto = v != 0.0;
     else if (key == "rescueMemory") c.rescueMemory = v != 0.0;
+    else if (key == "listenTrack") c.listenTrack = v != 0.0;
     else if (key == "smartNotes") c.smartNotes = v != 0.0;
     else if (key == "sustainThr") c.sustainThresholdMs = v;
     else if (key == "shortResp") c.shortNoteResponse = v;
@@ -183,7 +185,9 @@ int checkModel (const std::string& path)
 /** The exact filter alone, to compare with ML/zt_ml/filter.py. in: mask, minor, Rescue Amount, number of stretches, then pitch, seconds, steady of
     each and pitch and seconds of a look at it; out, for each: keys, facts, the kind of melody and the
     singer in tune, likelihood of the look, likelihood and belief of the stretch, what was expected of it. */
-int filterFile (const std::string& inPath, const std::string& outPath)
+/** how: "" as it is sung, "track" with a backing track (48 more numbers a stretch: log P (key), what sounded under the stretch and under the part of it
+    the question had heard), "take" the same read as a whole take. */
+int filterFile (const std::string& inPath, const std::string& outPath, const std::string& how)
 {
     std::ifstream in (inPath, std::ios::binary | std::ios::ate);
     std::vector<float> x ((std::size_t) in.tellg() / sizeof (float)), rows;
@@ -201,19 +205,56 @@ int filterFile (const std::string& inPath, const std::string& outPath)
         filter.reset();
         const auto n = (std::size_t) x[at + 3];
         at += 4;
-        for (std::size_t j = 0; j < n; ++j, at += 5)
+        const std::size_t wide = how.empty() ? 5 : 53;
+        const auto chroma = [&x] (std::size_t from) {
+            SongFilter::Chroma c {};
+            std::copy_n (x.begin() + (std::ptrdiff_t) from, 12, c.begin());
+            return c;
+        };
+        const auto keysAt = [&x] (std::size_t from) {
+            std::array<float, SongFilter::kKeys> k {};
+            std::copy_n (x.begin() + (std::ptrdiff_t) from, k.size(), k.begin());
+            return k;
+        };
+        if (how == "take")
+        {
+            std::vector<SongFilter::Heard> take;
+            const auto keys = keysAt (at + (n - 1) * wide + 5);
+            for (std::size_t j = 0; j < n; ++j, at += wide)
+                take.push_back ({ x[at], x[at + 1], x[at + 2], true, chroma (at + 29) });
+            filter.hear (&keys);
+            for (const auto& r : filter.readTake (take))
+            {
+                rows.insert (rows.end(), r.keys.begin(), r.keys.end());
+                rows.insert (rows.end(), r.singer.begin(), r.singer.end());
+                rows.insert (rows.end(), { r.kinds[1], r.calm });
+                for (const auto* v : { &r.likelihood, &r.likelihood, &r.belief })
+                    rows.insert (rows.end(), v->begin(), v->end());
+                rows.insert (rows.end(), r.expected.begin(), r.expected.end());
+            }
+            continue;
+        }
+        for (std::size_t j = 0; j < n; ++j, at += wide)
         {
             std::array<float, SongFilter::kWindow> look {}, whole {}, belief {};
+            SongFilter::Chroma under {};
+            if (! how.empty())
+            {
+                const auto keys = keysAt (at + 5);
+                filter.hear (&keys);
+                under = chroma (at + 29);
+            }
+            const SongFilter::Chroma* chord = how.empty() ? nullptr : &under;
             rows.insert (rows.end(), filter.keys().begin(), filter.keys().end());
             rows.insert (rows.end(), filter.singer().begin(), filter.singer().end());
             rows.insert (rows.end(), { filter.kinds()[1], filter.calm() });
             filter.look (x[at + 3], x[at + 4], false, look, belief);
-            filter.look (x[at], x[at + 1], true, whole, belief);
+            filter.look (x[at], x[at + 1], true, whole, belief, chord);
             for (const auto* v : { &look, &whole, &belief })
                 rows.insert (rows.end(), v->begin(), v->end());
             rows.insert (rows.end(), filter.expected().begin(), filter.expected().end());
             const auto a = Clock::now();
-            filter.learn (x[at], x[at + 1], x[at + 2]);
+            filter.learn (x[at], x[at + 1], x[at + 2], chord);
             cost += std::chrono::duration<double, std::micro> (Clock::now() - a).count();
             ++stretches;
         }
@@ -221,6 +262,37 @@ int filterFile (const std::string& inPath, const std::string& outPath)
     std::ofstream out (outPath, std::ios::binary);
     out.write (reinterpret_cast<const char*> (rows.data()), (std::streamsize) (rows.size() * sizeof (float)));
     std::printf ("%d stretches, %.0f microseconds each\n", stretches, cost / std::max (stretches, 1));
+    return 0;
+}
+
+/** What the listener hears in an accompaniment: rows of 28 floats (seconds, chroma, bass, tuning in cents, how sure, sounding). */
+int listen (const std::string& inPath, const std::string& outPath)
+{
+    zygote::tools::AudioData in;
+    std::string err;
+    if (! zygote::tools::readWav (inPath, in, err))
+    {
+        std::fprintf (stderr, "%s\n", err.c_str());
+        return 1;
+    }
+    BackingListener listener;
+    listener.prepare (in.sampleRate);
+    std::vector<float> rows;
+    BackingFrame f;
+    const auto& left = in.channels[0];
+    const auto& right = in.channels[in.channels.size() > 1 ? 1 : 0];
+    for (std::size_t n = 0; n < left.size(); ++n)
+    {
+        listener.push (left[n], right[n]);
+        if (! listener.pop (f))
+            continue;
+        rows.push_back ((float) (f.time / in.sampleRate));
+        rows.insert (rows.end(), f.chroma.begin(), f.chroma.end());
+        rows.insert (rows.end(), f.bass.begin(), f.bass.end());
+        rows.insert (rows.end(), { (float) f.tuningCents, (float) f.tuningSure, f.sounding ? 1.0f : 0.0f });
+    }
+    std::ofstream out (outPath, std::ios::binary);
+    out.write (reinterpret_cast<const char*> (rows.data()), (std::streamsize) (rows.size() * sizeof (float)));
     return 0;
 }
 
@@ -412,8 +484,10 @@ int main (int argc, char** argv)
     bool liveTrack = false;
     if (std::string (argv[1]) == "--check-model" && argc >= 3)
         return checkModel (argv[2]);
+    if (std::string (argv[1]) == "--listen" && argc >= 4)
+        return listen (argv[2], argv[3]);
     if (std::string (argv[1]) == "--song-filter" && argc >= 4)
-        return filterFile (argv[2], argv[3]);
+        return filterFile (argv[2], argv[3], argc > 4 ? argv[4] : "");
     if (std::string (argv[1]) == "--plan" && argc >= 4)
     {
         ZviaParameters p;
@@ -456,7 +530,7 @@ int main (int argc, char** argv)
 
     ZviaParameters params;
     ZviaConfiguration config;
-    std::string framesPath;
+    std::string framesPath, trackPath;
     std::bitset<128> held;
     for (int i = 3; i + 1 < argc; i += 2)
     {
@@ -527,6 +601,8 @@ int main (int argc, char** argv)
         else if (k == "--engine")
             config.engine = v == "voice" ? ResynthesisEngine::Voice : v == "spectral" ? ResynthesisEngine::Spectral
                           : v == "hnm" ? ResynthesisEngine::Hnm : ResynthesisEngine::Auto;
+        else if (k == "--track") // a backing track in the side-chain, listened to
+            trackPath = v;
         else if (k == "--midi")
         {
             std::stringstream ss (v);
@@ -554,6 +630,16 @@ int main (int argc, char** argv)
         std::fprintf (stderr, "%s\n", err.c_str());
         return 1;
     }
+    zygote::tools::AudioData track;
+    if (! trackPath.empty())
+    {
+        if (! zygote::tools::readWav (trackPath, track, err) || track.sampleRate != in.sampleRate)
+        {
+            std::fprintf (stderr, "the track cannot be read, or has another sample rate: %s\n", err.c_str());
+            return 1;
+        }
+        params.correction.listenTrack = true;
+    }
     const int channels = std::min (2, in.numChannels());
     const auto engine = std::make_unique<ZviaProcessor>(); // too large for the stack
     auto& zvia = *engine;
@@ -568,6 +654,8 @@ int main (int argc, char** argv)
     std::vector<std::vector<float>> io ((std::size_t) channels, std::vector<float> ((std::size_t) (n + latency), 0.0f));
     for (int c = 0; c < channels; ++c)
         std::copy (in.channels[(std::size_t) c].begin(), in.channels[(std::size_t) c].end(), io[(std::size_t) c].begin());
+    for (auto& c : track.channels)
+        c.resize ((std::size_t) (n + latency), 0.0f);
     std::ofstream frames;
     if (! framesPath.empty())
     {
@@ -579,7 +667,13 @@ int main (int argc, char** argv)
     {
         const int len = std::min (512, n + latency - pos);
         float* ch[2] { io[0].data() + pos, io[(std::size_t) (channels - 1)].data() + pos };
-        zvia.process (ch, channels, len);
+        if (track.channels.empty())
+            zvia.process (ch, channels, len);
+        else
+        {
+            const float* side[2] { track.channels.front().data() + pos, track.channels.back().data() + pos };
+            zvia.process (ch, channels, len, side, 2);
+        }
         while (zvia.popFrame (f))
             if (frames.is_open())
                 frames << (double) f.time / in.sampleRate << ',' << (f.voiced ? 1 : 0) << ',' << f.inputCents << ',' << f.centreCents << ','
@@ -598,5 +692,11 @@ int main (int argc, char** argv)
         return 1;
     }
     std::printf ("rendered %d samples, latency %d samples (%.2f ms, %s)\n", n, latency, 1000.0 * latency / in.sampleRate, qualityName (config.quality));
+    if (! track.channels.empty())
+    {
+        ZviaStatus s;
+        zvia.readStatus (s);
+        std::printf ("track: %s %s, sure %.2f, %+.1f cents\n", kNoteNames[(std::size_t) (s.trackKey % 12)], s.trackKey < 12 ? "major" : "minor", s.trackKeySure, s.trackCents);
+    }
     return 0;
 }

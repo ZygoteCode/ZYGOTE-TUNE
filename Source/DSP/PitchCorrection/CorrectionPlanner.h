@@ -119,6 +119,7 @@ struct CorrectionSettings
     bool rescueGuide = false;             // the melody is the one of the guide input (setGuide), in the singer's octave
     bool rescueAuto = false;              // Rescue steps back while the singer shows to be in tune (rescueNeed)
     bool rescueMemory = false;            // research: the note is read by IntentDecoder; needs prepareIntent
+    bool listenTrack = false;             // the side-chain is a backing track: its key counts when none is set, its chords and its tuning always
     bool smartNotes = false;              // research: the same in the normal mode, where it may only overrule the nearest note when it is sure
 
     // Speed, strength, tolerance
@@ -267,6 +268,17 @@ public:
     /** For rescueMemory. model may be null: the exact filter alone. Allocates: not for the audio thread. */
     void prepareIntent (std::shared_ptr<const IntentModel> model = nullptr) { intent.prepare (std::move (model)); }
     [[nodiscard]] const IntentDecoder& getIntent() const noexcept { return intent; }
+    /** What is heard in the backing track, nullptr when none is listened to. It must live as long as it is set. */
+    void setBacking (const BackingHarmony* harmony, double rate) noexcept
+    {
+        backing = harmony;
+        intent.setBacking (harmony, rate);
+        if (harmony == nullptr)
+            trackKey = -1;
+    }
+    /** The track plays on: the scale it is in counts as the one to sing in, once it is sure and as long as no other is surer. */
+    void followTrack() noexcept;
+    [[nodiscard]] int getTrackKey() const noexcept { return trackKey; }
     /** Rescue: forgets what it has learned about the singer. */
     void forgetSinger() noexcept
     {
@@ -281,6 +293,9 @@ public:
     [[nodiscard]] std::uint16_t chordMask() const noexcept;
 
 private:
+    const BackingHarmony* backing = nullptr;
+    int trackKey = -1; // the key taken from the track, -1 for none
+
     struct Slot
     {
         PitchFrame in {};
@@ -310,6 +325,7 @@ private:
     [[nodiscard]] double windowMean (long long i, int back, int fwd, double limit) const noexcept;
     [[nodiscard]] bool fitVibrato (long long i, int back, int fwd, double& centre, double& vib) const noexcept;
     [[nodiscard]] std::uint16_t allowedMask() const noexcept;
+    [[nodiscard]] bool readsSong() const noexcept; // notes are decided by IntentDecoder
     [[nodiscard]] double flex (double error, double tolerance) const noexcept;
     [[nodiscard]] double targetAt (long long i, double fallback) const noexcept;
     [[nodiscard]] double stableOnsetPitch (long long i) const noexcept;
@@ -359,6 +375,7 @@ private:
     double stretchSum = 0.0, stretchFrames = 0.0;
     IntentDecoder intent;                     // research: Rescue with the memory of the phrases
     long long lastSung = -1;                  // newest frame meantNote() has seen
+    long long stretchBegin = 0, sungAt = 0;   // input samples: where the stretch began, and that frame
     long long taughtEnd = -1;                 // last frame of the stretch intent learned last
     double loud = -200.0, quiet = -200.0;     // level before and inside a dip (syllables)
     bool inDip = false;
