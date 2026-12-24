@@ -171,10 +171,11 @@ def _some(y, dur, steady, there, mask, minor, bold, heard, seconds, free, causal
         chain = chain / chain.sum(3, keepdim=True).clamp(min=1e-9)
         usual = torch.log(torch.tensor(KIND_SHARE, device=device, dtype=dtype))
     P, S = profile.shape[1], len(singers)
-    # The first stretch that rested is where the offset is counted; before it nothing is known.
+    # The first stretch that rested is where the offset is counted; before it nothing is known. Where none ever does, live never begins (nobody
+    # can know that none will come), and a whole take is counted from its first stretch.
     rested = (steady > 0.06) & (there > 0)
-    first = torch.where(rested.any(1), rested.long().argmax(1), 0)[:, None]
-    pivot = y.gather(1, first)                                                   # B, 1
+    first = torch.where(rested.any(1), rested.long().argmax(1), J if causal else 0)[:, None]
+    pivot = y.gather(1, first % J)                                               # B, 1
     o, s, e = singers[:, 0], singers[:, 1], singers[:, 2]
     crowd = torch.log((1 - bold[:, None]) * singers[:, 3] + bold[:, None] * singers[:, 4])                                                   # B, S
     begun = torch.arange(J, device=device)[None] > first if causal else torch.ones(B, J, dtype=torch.bool, device=device)

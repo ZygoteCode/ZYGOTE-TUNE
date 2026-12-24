@@ -218,8 +218,9 @@ Ogni file di rete dice per quali canzoni è stata fatta (con la tonalità, senza
 
 Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura. Misurato nel motore C++ su un
 computer occupato: filtro 117 µs per tratto; rete da 36–85 mila pesi 180 µs per tratto e 6 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la
-stessa nota in 720 tratti su 720 (718 con una delle tre reti a caso), e il filtro da solo differisce di 0.00001. File `ZTN2`, con pesi, canzoni di
-prova con le risposte e firma; un file rovinato viene rifiutato.
+stessa nota in 56 743 tratti su 56 749 (480 canzoni simulate, una rete live e una studio; gli altri sei sono pareggi, come 0.31017 contro 0.31010, che decide
+l'arrotondamento), e il filtro da solo in 319 260 su 319 265. File `ZTN2`, con pesi, canzoni di prova con le risposte (una con un suono più alto di ogni
+voce) e firma; un file rovinato viene rifiutato.
 
 - **Rescue** (`rescueMemory`): Amount è il `b` della 3.1; **Learn** mescola la risposta con quella di un cantante mai sentito; accordi e guida come prima.
 - **Modalità normale** (`smartNotes`): la nota più vicina, tranne quando un'altra supera il margine; una nota messa al posto della più vicina si lascia
@@ -236,7 +237,7 @@ cantanti e ascolto sono poche centinaia di operazioni per un gruppo di qualunque
 mai la tabella J × J; il tasso di apprendimento segue l'orologio. Il filtro esatto, che non ha gradiente, tocca più della metà dei byte di un passo: è scritto
 come prodotti di matrici piccole e poche operazioni sul posto (a 16 bit, come sulla scheda, differisce di 0.0009 nat).
 
-**Quanto è veloce davvero** (RTX 2060, 6 GB, misurato il 24 dicembre 2026): **60–70 mila tratti al secondo**, 4–4.5 GB. Il filtro esatto è due quinti di un passo
+**Quanto è veloce davvero** (RTX 2060, 6 GB, misurato il 24 dicembre 2026): **60–80 mila tratti al secondo**, 4–4.5 GB. Il filtro esatto è due quinti di un passo
 e non ha gradiente: ogni gruppo di canzoni si calcola una volta e serve per due passi, a quattro passi di distanza. La prima prova sulla scheda andava a
 21 mila: il programma sceglieva un quarto della misura giusta del passo. (Le stime precedenti, 150–300 mila a occhio e 45–80 mila contando i byte,
 erano sbagliata la prima, appena ottimista la seconda: 43 mila senza riuso.)
@@ -264,7 +265,7 @@ passa per finita).
 
 | Controllo | Che cosa esclude |
 |---|---|
-| cambiare il futuro non cambia il passato, bit per bit | fughe di informazione nella rete live |
+| cambiare il futuro non cambia il passato, bit per bit, anche dove nessuna nota si ferma mai | fughe di informazione nella rete live |
 | cambiare ciò che sta oltre la fine non cambia nulla; una canzone non dipende dalle altre del gruppo | riempimento letto come musica |
 | sei canzoni imparate a memoria (0.99 di tempo giusto) | pezzi che non imparano |
 | gradiente scritto a mano contro differenze finite; catena delle note vere contro la definizione | errori di matematica |
@@ -374,6 +375,9 @@ I numeri dei primi piloti, in questo documento fino al 23 dicembre, venivano da 
 | promessa fatta su 600 canzoni | margine così largo da non correggere mai |
 | il programma di training sceglieva un quarto della misura giusta del passo | un terzo della velocità |
 | esami sulla scheda a 32 bit senza abbastanza memoria | un errore dopo il training invece che prima |
+| canzoni in cui nessuna nota si ferma: il laboratorio lo sapeva dal primo istante, il plug-in non può | 1.7 % delle canzoni simulate sentite in modo diverso |
+| frammenti simulati oltre la portata del rilevatore (2500 Hz); per quelli il C++ dava alla rete un numero senza senso | il resto della canzone rovinato, una volta su duemila; mai con una voce |
+| C++ e laboratorio confrontati su sei canzoni sempre uguali | i due errori qui sopra, invisibili fino al 24 dicembre |
 
 ## 8. Quando una rete entra nel plug-in
 

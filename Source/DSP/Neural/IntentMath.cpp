@@ -345,6 +345,11 @@ void firstBelief (const Scale& s, int lowest, const IntentModel::Window& filter,
         q[(std::size_t) k] = n >= 0 && n < M::kRows && s.allowed[(std::size_t) pitchClass (n)] ? filter[(std::size_t) k] : kNever;
         top = std::max (top, q[(std::size_t) k]);
     }
+    if (top <= 0.5f * kNever) // no note there at all (no voice is that high): what the filter says, as in training
+    {
+        q = filter;
+        top = *std::max_element (q.begin(), q.end());
+    }
     for (auto& p : q)
         sum += p = std::exp (std::max (p - top, -80.0f));
     for (auto& p : q)
@@ -355,12 +360,14 @@ void handOn (const IntentModel::Window& logq, int lowest, float pitch, float sur
              std::array<float, M::kWindow + 12 + M::kBelief>& told) noexcept
 {
     float mean = 0.0f, spread = 0.0f, entropy = 0.0f;
+    const bool none = *std::max_element (logq.begin(), logq.end()) <= 0.5f * kNever; // no note there at all: any of them, as in training
     for (int k = 0; k < M::kWindow; ++k)
     {
         const auto i = (std::size_t) k;
-        q[i] = logq[i] > 0.5f * kNever ? std::exp (logq[i]) : 0.0f;
+        const float l = none ? -std::log ((float) M::kWindow) : logq[i];
+        q[i] = l > 0.5f * kNever ? std::exp (l) : 0.0f;
         mean += q[i] * (float) (lowest + k);
-        entropy -= q[i] * std::max (logq[i], -20.0f);
+        entropy -= q[i] * std::max (l, -20.0f);
     }
     for (int k = 0; k < M::kWindow; ++k)
         spread += q[(std::size_t) k] * ((float) (lowest + k) - mean) * ((float) (lowest + k) - mean);

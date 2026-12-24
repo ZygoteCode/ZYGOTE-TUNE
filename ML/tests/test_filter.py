@@ -15,8 +15,9 @@ from zt_ml import filter as exact  # noqa: E402
 from zt_ml import songs  # noqa: E402
 
 torch.set_num_threads(1)
-x = songs.make(24, 120, torch.Generator().manual_seed(4), "cpu", tries=1)
+x = songs.make(48, 120, torch.Generator().manual_seed(4), "cpu", tries=1)
 x.pop("split")
+x["steady"][[0, -1]] = x["steady"][[0, -1]].clamp(max=0.05)                       # two in which nothing ever rests, one of them with a key set
 twice = lambda k: x[k].double()
 whole, belief, asked, after, key, kinds, facts, calm = exact.listen(twice("y"), twice("dur"), twice("steady"), x["count"], x["mask"], x["minor"], twice("bold"), twice("heard"), twice("seconds"))
 rows = []
@@ -37,6 +38,9 @@ for name, w, a, b in zip(("keys", "singer", "kind, calm", "looks", "stretches", 
     if name == "beliefs":
         g, w = np.where(allowed, g, 0), np.where(allowed, w, 0)
     d = np.abs(g - w)
+    if w.shape[1] == 17:
+        other = np.mean(w.argmax(1) != g.argmax(1))
+        assert other < 0.001, f"{name}: another best note in {100 * other:.2f} % of the stretches"
     if w.shape[1] == 17:                                                          # with a key, far from the best note one state of the 32 more or less shows
         d = np.where(w > w.max(1, keepdims=True) - 7, d, 0)
     print(f"  {name:10s} differ by {d.mean():.6f} on average, {np.percentile(d, 99.9):.5f} in 999 of 1000, {d.max():.4f} at most")

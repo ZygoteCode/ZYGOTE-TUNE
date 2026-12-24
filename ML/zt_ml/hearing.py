@@ -33,6 +33,7 @@ PAUSES = [[0.000, 0.000, 0.006, 0.012, 0.017, 0.023, 0.029, 0.046, 0.075, 0.099,
 LOOKS, SCRAPS, NONE = 8, 3, 9
 EDGE = 7                                                                         # numbers before the scraps of an edge
 CANDIDATES = 48
+LOWEST, HIGHEST = -7.4, 75.2                                                     # rows: the tracker hears from 40 to 2500 Hz at most (PitchAnalyzer.cpp), whatever the tonic
 
 
 def settling(seconds):
@@ -153,6 +154,7 @@ def hear(note, y, dur, gap, mask, singer, gen: torch.Generator, length, tries=4,
     silent = silent.scatter(2, most, (silent.gather(2, most) + (pause - e[..., 1])[..., None]).clamp(0, 10))
     how, value = scraps[..., 4], scraps[..., 5]
     way = torch.where(how == 0, goes[..., None] + value * step[..., None], torch.where(how == 1, goes[..., None], nxt(came)[..., None]) + value)
+    way = way + 12 * (torch.ceil((LOWEST - way).clamp(min=0) / 12) - torch.ceil((way - HIGHEST).clamp(min=0) / 12))    # beyond its reach the tracker takes another octave
     flag = torch.cat([there[..., None], (scraps[..., 0] > 0) & (order < groups[:, None] - 1)[..., None]], 2).reshape(B, 4 * S)
     row = lambda a, b: torch.cat([a[..., None], b], 2).reshape(B, 4 * S)
     lasts = span * m[..., 2].clamp(0.2, 1.6)

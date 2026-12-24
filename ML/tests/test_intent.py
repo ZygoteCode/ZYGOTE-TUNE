@@ -29,6 +29,7 @@ def twice(x):
 for studio in [k == "studio" for k in (sys.argv[1:] or ["live", "studio"])]:
     net = scrambled(IntentNet(32, 3, 4, causal=not studio))
     x = twice(songs.make(6, 40, gen, "cpu", studio=studio))
+    x["steady"][[0, -1]] = x["steady"][[0, -1]].clamp(max=0.05)                   # nothing rests here: live nobody can know that nothing will
     with torch.no_grad():
         _, a, _, _ = net(**x)
         if not studio:                                                           # the live network: nothing from place k on may matter before it

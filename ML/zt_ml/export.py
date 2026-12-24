@@ -17,7 +17,7 @@ import numpy as np
 import torch
 
 from . import songs
-from .intent import IntentNet, nearest
+from .intent import NEVER, ROWS, IntentNet, nearest
 
 ABOUT = {
     "what": "ZYGOTE TUNE: which note was meant, read from the melody sung so far",
@@ -45,13 +45,18 @@ def ordered(net):
 @torch.no_grad()
 def checks(net, guard, use, count=6, length=120, seed=9):
     """Songs, one question at every stretch, and what the plug-in must answer: log p with the guard (intent.choose). In 64 bits: of the 32 states
-    that stand for all a rounding could put another in place of one."""
+    that stand for all a rounding could put another in place of one. One scrap is higher than any voice: that must not upset what follows."""
     x = songs.make(count, length, torch.Generator().manual_seed(seed), "cpu", tries=1, live=True, studio=not net.causal, unset=0.0 if not use[1] else 1.0 if not use[0] else 0.35)
     x.pop("split")
+    high = int(x["count"][0]) // 2
+    x["y"][0, high] = 85.7
+    if not net.causal:
+        x["heard"][0, high] = 85.7                                               # in the studio the question is the stretch itself
     notes, logp, _, calm = copy.deepcopy(net).double()(**{k: v.double() if v.is_floating_point() else v for k, v in x.items()})
     if net.causal:
         bonus = torch.where(x["mask"].all(1), guard[1], guard[0])[:, None] * calm
         logp = torch.log_softmax(logp + bonus[..., None, None] * (notes == nearest(x["heard"], x["mask"])[..., None]), -1)
+    logp = torch.where(((notes >= 0) & (notes < ROWS)).any(-1, keepdim=True), logp, NEVER)     # no note there: no answer to compare
     out = []
     for b in range(count):
         n = int(x["count"][b])
