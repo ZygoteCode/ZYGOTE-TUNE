@@ -88,6 +88,8 @@ struct ZviaConfiguration
     LiveFormants liveFormants;   // Live: formant position, contrast and freeze (its constants: research)
     bool legacy041 = false;      // a session saved before 0.5.0: the engine of 0.4.1 (note logic, analysis, PSOLA, Live)
     bool lowestLatency = false;  // Live: 0.5 ms splices and an output stage without lookahead (instantaneous soft clip)
+    GrainConstants grains;       // Standard, High, Ultra: what the voice engine gives back to its grains (its constants: research)
+    bool sound070 = false;       // a session saved by 0.5.0 - 0.7.0: the sound of 0.7.0
 };
 
 /** Snapshot for the user interface, published by the audio thread through a triple buffer. */
@@ -185,6 +187,11 @@ private:
     F0Track f0Track;
     ShiftTrack shiftTrack;
     TimeTrack<1024, 1> engineTrack; // spectral-engine weight per frame (Auto)
+    // The voice engine since 0.8.0 fades into the dry signal kWetHold frames outside the voice, not at its edge, where the sound is
+    // still strong and two pitches would beat: the largest weight of the frames within that distance.
+    static constexpr int kWetHold = 4;
+    TimeTrack<1024, 1> wetTrack;
+    std::array<double, 2 * kWetHold + 1> wetNear {}, wetTimes {};
     SpectralShifter spectral;
     HnmShifter hnm;
     bool useSpectral = false, useHnm = false;

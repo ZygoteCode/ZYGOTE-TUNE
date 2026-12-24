@@ -47,6 +47,10 @@ void EnvelopeFilter::prepare (double sampleRate, int numChannels, int latencySam
     fadeStep = 1.0 / std::max (1.0, 0.001 * fs);                  // 1 ms
     taps = fs > 100000.0 ? kMaxTaps : kMaxTaps / 2; // the formants need the same resolution in Hz
     grid = 2 * taps;
+    centre = 0;
+    length = taps;
+    for (auto& d : delayed)
+        d.assign ((std::size_t) taps, 0.0);
     channels = std::clamp (numChannels, 1, kMaxChannels);
     latency = std::max (0, latencySamples);
     decimation = std::max (1, (int) std::floor (fs / 16000.0));
@@ -109,7 +113,17 @@ void EnvelopeFilter::prepare (double sampleRate, int numChannels, int latencySam
     for (auto& f : subsonic)
         f.setParameters (20.0, 0.7071, fs);
     fft.prepare (grid);
+    equaliser.prepare();
     reset();
+}
+
+int EnvelopeFilter::prepareVoice (const GrainConstants& constants) noexcept
+{
+    grainTuning = constants;
+    centre = std::clamp ((int) std::lround (constants.centre * fs / 48000.0), 0, taps / 2 - 4);
+    length = centre > 0 ? (2 * centre + 1 + 7) & ~7 : taps;
+    reset();
+    return centre;
 }
 
 void EnvelopeFilter::reset() noexcept
@@ -127,12 +141,19 @@ void EnvelopeFilter::reset() noexcept
     silentRun = 0;
     lowFade = 1.0;
     trimRatio = 1.0;
+    grainRunning = false;
+    grainGain.fill (0.0);
+    grainLevel = 0.0;
     frozenValid = false;
     voicedUpdates = 0;
     hTarget.fill (0.0);
-    hTarget[0] = 1.0;
+    hTarget[(std::size_t) centre] = 1.0;
     hNow.fill (0.0f);
-    hNow[0] = 1.0f;
+    hNow[(std::size_t) centre] = 1.0f;
+    for (auto& d : delayed)
+        std::fill (d.begin(), d.end(), 0.0);
+    for (auto& d : lowDelayed)
+        d.fill (0.0);
     hStart = hNow;
     hDiff.fill (0.0f);
     interpStep = hop;
@@ -249,13 +270,63 @@ void EnvelopeFilter::design (double beta, double engineBeta, bool voiced, bool w
         envHarmonic = false;
         return;
     }
-    if (! (f0Hz > 0.0 ? harmonicEnvelope (f0Hz) : lpcEnvelope()))
+    if (! shape (beta, engineBeta, voiced, f0Hz))
     {
         for (int i = 0; i < taps; ++i) // not enough input yet, or silence: keep the current filter
             hTarget[(std::size_t) i] = hNow[(std::size_t) i];
         trimRatio = 1.0;
         return;
     }
+    build (f0Hz, engineBeta);
+}
+
+void EnvelopeFilter::designVoice (double beta, bool voiced, bool wanted) noexcept
+{
+    if (! wanted)
+    {
+        hTarget.fill (0.0);
+        hTarget[(std::size_t) centre] = 1.0;
+        grainRunning = false;
+        return;
+    }
+    const bool shaped = (envContrast != 0.0 || envFreeze) && shape (beta, beta, voiced, 0.0);
+    if (! shaped)
+        logGain.fill (0.0);
+    const double keep = grainRunning ? std::exp (-hop / (std::max (grainTuning.smoothSeconds, 1.0e-4) * fs)) : 0.0;
+    PsolaShifter::Mark m;
+    int lines = 0;
+    if (grainWeight > 0.0 && grains->grainNear ((double) hop, m) && equaliser.measure (grains->analysisRing(), grains->newestInput(), m.pos, m.period))
+        lines = equaliser.gains (grainRatio, beta, 8000.0 * m.period / fs, grainLines);
+    if (lines > 0)
+    {
+        const double binHz = fs / grid, perHarmonic = m.period / (fs * grainRatio);
+        grainLevel = grainWeight * equaliser.power() + keep * (grainLevel - grainWeight * equaliser.power());
+        for (int k = 0; k <= grid / 2; ++k)
+        {
+            const double p = std::clamp (k * binHz * perHarmonic, 1.0, (double) lines);
+            const int h = std::min ((int) p, lines - 1);
+            const double v = grainWeight * gainBand[(std::size_t) k]
+                             * (lines > 1 ? grainLines[(std::size_t) h] + (p - h) * (grainLines[(std::size_t) h + 1] - grainLines[(std::size_t) h]) : grainLines[1]);
+            grainGain[(std::size_t) k] = v + keep * (grainGain[(std::size_t) k] - v);
+        }
+        grainRunning = true;
+    }
+    else if (! shaped && ! grainRunning)
+    {
+        for (int i = 0; i < taps; ++i)
+            hTarget[(std::size_t) i] = hNow[(std::size_t) i];
+        return;
+    }
+    if (grainRunning)
+        for (int k = 0; k <= grid / 2; ++k)
+            logGain[(std::size_t) k] += grainGain[(std::size_t) k] + grainLevel;
+    build (0.0, beta);
+}
+
+bool EnvelopeFilter::shape (double beta, double engineBeta, bool voiced, double f0Hz) noexcept
+{
+    if (! (f0Hz > 0.0 ? harmonicEnvelope (f0Hz) : lpcEnvelope()))
+        return false;
     const double binHz = fs / grid;
     if (envFreeze)
     {
@@ -336,7 +407,28 @@ void EnvelopeFilter::design (double beta, double engineBeta, bool voiced, bool w
         for (int k = 0; k <= grid / 2; ++k) // the same at every frequency: a level, which turns no phase
             logGain[(std::size_t) k] += match;
     }
+    return true;
+}
 
+void EnvelopeFilter::build (double f0Hz, double engineBeta) noexcept
+{
+    if (centre > 0) // zero phase: the gains themselves, transformed, cut to `length` with soft ends
+    {
+        std::array<double, kMaxGrid / 2 + 1> gain {};
+        simd::exp (logGain.data(), gain.data(), grid / 2 + 1);
+        for (int k = 0; k <= grid / 2; ++k)
+            spectrum[(std::size_t) k] = { gain[(std::size_t) k], 0.0 };
+        fft.inverse (spectrum.data(), cepstrum.data());
+        hTarget.fill (0.0);
+        const int soft = std::clamp ((int) std::lround (grainTuning.soft * centre), 0, centre);
+        for (int i = -centre; i <= centre; ++i)
+        {
+            const int edge = std::abs (i) - (centre - soft);
+            hTarget[(std::size_t) (centre + i)] = cepstrum[(std::size_t) ((i + grid) & (grid - 1))] * (edge <= 0 ? 1.0 : 0.5 + 0.5 * std::cos (kPi * edge / (soft + 1.0)));
+        }
+        identity = false;
+        return;
+    }
     // 4. Minimum-phase FIR: folded real cepstrum of ln G, exp, inverse transform, 256 taps. Every sequence is real, so
     // each transform is a real one (half the work of a complex transform of the same length).
     for (int k = 0; k <= grid / 2; ++k)
@@ -356,6 +448,15 @@ void EnvelopeFilter::design (double beta, double engineBeta, bool voiced, bool w
         hTarget[(std::size_t) i] = cepstrum[(std::size_t) i] * (i < taps - 32 ? 1.0 : tailTaper[(std::size_t) (i - (taps - 32))]);
     }
     identity = false;
+}
+
+void EnvelopeFilter::processVoice (double* io, int numChannels, const PsolaShifter& engine, double beta, double pitchRatio, bool voiced) noexcept
+{
+    grains = &engine;
+    grainRatio = pitchRatio;
+    grainWeight = voiced ? smoothstep (std::abs (std::log2 (pitchRatio)) * 1200.0, grainTuning.fromCents, grainTuning.fullCents) : 0.0;
+    run (io, numChannels, beta, beta, voiced, 0.0, envContrast != 0.0 || envFreeze || grainWeight > 0.0);
+    grains = nullptr;
 }
 
 void EnvelopeFilter::updateTrim (double outputHz, bool wanted) noexcept
@@ -398,9 +499,9 @@ bool EnvelopeFilter::lpcEnvelope() noexcept
     envWeight = 1.0;
     // 1. LPC of the input around the sample leaving the latency (never beyond the newest input).
     const long long newest = decimatedCount - 1;
-    long long centre = (inputCount - latency) / decimation;
-    centre = std::min (centre, newest - kWindow / 2);
-    const long long start = centre - kWindow / 2;
+    long long middle = (inputCount - latency) / decimation;
+    middle = std::min (middle, newest - kWindow / 2);
+    const long long start = middle - kWindow / 2;
     if (start < 0 || newest - start >= (long long) ring.size())
         return false;
     std::array<double, kWindow> x {};
@@ -497,7 +598,10 @@ void EnvelopeFilter::run (double* io, int numChannels, double beta, double engin
         if (wanted || ! identity)
         {
             toIdentity = ! wanted;
-            design (beta, engineBeta, voiced, wanted, f0Hz);
+            if (grains != nullptr)
+                designVoice (beta, voiced, wanted);
+            else
+                design (beta, engineBeta, voiced, wanted, f0Hz);
             interpStep = 0;
             hStart = hNow;
             for (int i = 0; i < taps; ++i)
@@ -509,7 +613,7 @@ void EnvelopeFilter::run (double* io, int numChannels, double beta, double engin
         // The taps move a little at every sample (no steps in the output), each straight from where the move began.
         if (++interpStep < hop)
         {
-            simd::lerp (hNow.data(), hStart.data(), hDiff.data(), (float) interpStep / (float) hop, taps);
+            simd::lerp (hNow.data(), hStart.data(), hDiff.data(), (float) interpStep / (float) hop, length);
         }
         else
         {
@@ -521,6 +625,20 @@ void EnvelopeFilter::run (double* io, int numChannels, double beta, double engin
                 trimRatio = 1.0;
             }
         }
+    }
+    if (centre > 0)
+    {
+        // Everything leaves `centre` samples late, also what passes by the filter.
+        const auto w = (std::size_t) historyPos, r = (std::size_t) ((historyPos + centre) & (taps - 1));
+        for (int c = 0; c < C; ++c)
+        {
+            auto& d = delayed[(std::size_t) c];
+            d[w] = io[c];
+            const double lowThen = lowDelayed[(std::size_t) c][r];
+            lowDelayed[(std::size_t) c][w] = low[(std::size_t) c];
+            io[c] = identity ? d[r] : lowThen + (double) simd::dot (hNow.data(), history[(std::size_t) c].data() + historyPos, length);
+        }
+        return;
     }
     if (! identity)
     {

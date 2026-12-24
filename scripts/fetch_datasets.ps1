@@ -35,6 +35,13 @@
               Public Domain MusicXML Dataset for Symbolic Music Processing", ICASSP 2025 (arXiv 2409.10831). Scores that
               their authors put in the public domain; the bank of melodies for the networks (ML/zt_ml/corpus.py) takes only
               those without a licence conflict. Never extracted: the archive is read in place.
+    Belyk2018 https://zenodo.org/records/5001716 : xaa, xab, xac, xad, Experiment.zip         3,450,336,291 bytes      CC0 1.0
+              M. Belyk, J. F. Johnson, S. A. Kotz, "Poor neuro-motor tuning of the human larynx: a comparison of sung and
+              whistled pitch imitation", Royal Society Open Science 5, 2018. People imitating simple melodies that are known:
+              how real, untrained singers miss notes.
+    Dai2015   https://figshare.com/articles/_/1482221 (version 7), 118 files                  288.8 MB                 none stated on the page
+              J. Dai, M. Mauch, S. Dixon, "Analysis of Intonation Trajectories in Solo Singing", ISMIR 2015. 39 singers,
+              one song three times. Used for measurements only.
 
     Licences were checked on the official pages on 2026-12-20 (Zenodo record metadata: cc-by-4.0;
     SPSC page: "made available under the Open Database License" with individual contents under the
@@ -44,8 +51,8 @@
     them only with Python in isolated mode (python -I), from scripts kept outside these folders.
 
 .PARAMETER Only
-    Datasets to fetch: vocadito, ptdb-tug, vocalset (default: these three, the recordings of the benchmarks) and pdmx (melodies for
-    the networks, only when asked for).
+    Datasets to fetch: vocadito, ptdb-tug, vocalset (default: these three, the recordings of the benchmarks); only when asked for: pdmx
+    (melodies for the networks), belyk and dai (untrained singers, known melodies).
 
 .PARAMETER SkipExtract
     Download and verify only.
@@ -97,6 +104,26 @@ $catalogue = @(
             @{ Url = 'https://zenodo.org/records/15571083/files/mid.tar.gz?download=1'; Name = 'mid.tar.gz'; Size = 214395208
                Md5 = 'd920a21b2fcd99a56d9c381b39debbb2'; Extract = $false }
         )
+    },
+    @{
+        Key = 'belyk'; Folder = 'Belyk2018'; Licence = 'CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/)'
+        Files = @(
+            @{ Url = 'https://zenodo.org/records/5001716/files/xaa?download=1'; Name = 'xaa'; Size = 1047527424
+               Md5 = '17cfee0c1eebfd93d5c14a10a4cdb1de'; Extract = $false },
+            @{ Url = 'https://zenodo.org/records/5001716/files/xab?download=1'; Name = 'xab'; Size = 1047527424
+               Md5 = '7c2a2dc1c0b5e04311cf74590206071a'; Extract = $false },
+            @{ Url = 'https://zenodo.org/records/5001716/files/xac?download=1'; Name = 'xac'; Size = 1047527424
+               Md5 = '14b3ed50aeefe1ad22b3add8ec6eb07c'; Extract = $false },
+            @{ Url = 'https://zenodo.org/records/5001716/files/xad?download=1'; Name = 'xad'; Size = 130147191
+               Md5 = 'f2498b6cdb9b88c9beca416d73ab403b'; Extract = $false },
+            @{ Url = 'https://zenodo.org/records/5001716/files/Experiment.zip?download=1'; Name = 'Experiment.zip'; Size = 177606828
+               Md5 = 'fb523612b7ab3d7e8ca14cb516de0b12'; Extract = $false }
+        )
+    },
+    @{
+        Key = 'dai'; Folder = 'Dai2015'; Licence = 'none stated on the page (field empty on 2026-12-24): measured here, never redistributed'
+        Figshare = '1482221/versions/7'
+        Files = @()
     }
 )
 
@@ -151,6 +178,13 @@ foreach ($d in $catalogue) {
     $folder = Join-Path $datasets $d.Folder
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
     Write-Host "== $($d.Folder)  [$($d.Licence)]"
+    if ($d.Figshare) { # one file for every take: names, sizes and MD5 from the record of that version
+        $record = Invoke-RestMethod -Uri "https://api.figshare.com/v2/articles/$($d.Figshare)"
+        $d.Files = @($record.files | ForEach-Object {
+            if ($_.name -notmatch '^[\w.\- ]+$') { throw "unexpected file name: $($_.name)" }
+            @{ Url = $_.download_url; Name = $_.name; Size = $_.size; Md5 = $_.computed_md5; Extract = $false }
+        })
+    }
     $sums = @()
     $source = @("dataset: $($d.Folder)", "licence: $($d.Licence)", "fetched: $((Get-Date).ToString('s'))")
     foreach ($f in $d.Files) {

@@ -6,7 +6,14 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 
 ## [Unreleased]
 
-Nothing that can be heard has changed: with every published setting the output is that of 0.7.0, byte for byte.
+### Changed
+- **Standard, High and Ultra keep the colour of the voice.** Moving a voice by whole periods weakens some of its harmonics, by an
+  amount that can be calculated exactly from the voice itself; it is now given back, by a filter that turns no phase and so costs
+  nothing in pitch accuracy. Distance between the harmonic envelopes of input and output, median over real singing: 1.6 - 2.0 dB
+  before, 1.3 - 1.5 dB now for corrections up to a tone, where an ideal shift measures 1.1 - 1.3. No added latency.
+- **Cleaner note edges** in the same modes: the tuned voice fades into the dry signal outside the note, not on its edge, where two
+  pitches used to beat.
+- Sessions saved with 0.5.0 - 0.7.0 keep the sound of 0.7.0, byte for byte.
 
 ### Added
 - **Research: which note was meant, read from the whole song.** An exact engine finds the singer's habits, the key of the song

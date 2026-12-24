@@ -159,6 +159,8 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
         envFilter.prepareLive (fs, channels, config.liveFormants);
     else
         envFilter.prepare (fs, channels, latency);
+    if (! useLive && ! useHnm && ! config.legacy041 && ! config.sound070)
+        psola.setAhead (envFilter.prepareVoice (config.grains));
     legacyEnvFilter.prepare (fs, channels, latency);
     harmony.prepare (fs, channels, config.minHz, config.maxHz, latency, useLive, lowest, config.liveFormants);
     analysisHp.setParameters (30.0, 0.7071, fs);
@@ -245,6 +247,9 @@ void ZviaProcessor::reset() noexcept
     gainHeld.fill (1.0);
     outPos = 0;
     engineTrack.reset ({ config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
+    wetTrack.reset ({ 0.0 });
+    wetNear.fill (0.0);
+    wetTimes.fill (-1.0);
     if (useSpectral)
         spectral.reset();
     if (useHnm)
@@ -477,6 +482,12 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 harmony.plan (planned.time, planned.voiced, planned.shiftCents, gridTarget, gridOffset, planned.formantRatio, planned.wet,
                               params.correction.keyRoot, (std::uint16_t) params.correction.scaleMask, warp);
                 shiftTrack.push ((double) planned.time, { planned.shiftCents, planned.formantRatio, planned.wet });
+                std::rotate (wetNear.begin(), wetNear.begin() + 1, wetNear.end());
+                std::rotate (wetTimes.begin(), wetTimes.begin() + 1, wetTimes.end());
+                wetNear.back() = planned.wet;
+                wetTimes.back() = (double) planned.time;
+                if (wetTimes[kWetHold] >= 0.0)
+                    wetTrack.push (wetTimes[kWetHold], { *std::max_element (wetNear.begin(), wetNear.end()) });
                 engineTrack.push ((double) planned.time, { config.engine == ResynthesisEngine::Auto ? planned.engineWeight
                                                            : config.engine == ResynthesisEngine::Spectral ? 1.0 : 0.0 });
                 frames->push (planned);
@@ -484,8 +495,10 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             }
         }
 
-        // Resynthesis and consonant-preservation crossfade.
+        // Resynthesis and consonant-preservation crossfade. voiceNow: the voice engine since 0.8.0, whose grains are back on their
+        // marks, and so equal to the input, a few milliseconds after the voice: it fades later (wetTrack).
         double wet = 1.0;
+        bool voiceNow = false;
         if (useLive)
         {
             // Low-latency engine: the newest plan and analysis are applied at once (no lookahead).
@@ -518,8 +531,14 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 const auto& f0v = f0Track.at (tOut);
                 if (config.legacy041)
                     legacyEnvFilter.process (wetOut, C, shiftTrack.at (tOut)[1], f0v[0] > 0.0 && f0v[1] >= 0.5);
-                else
+                else if (config.sound070 || useHnm)
                     envFilter.process (wetOut, C, shiftTrack.at (tOut)[1], f0v[0] > 0.0 && f0v[1] >= 0.5);
+                else
+                {
+                    const auto sh = shiftTrack.at (tOut + envFilter.designAhead());
+                    envFilter.processVoice (wetOut, C, psola, sh[1], centsToRatio (std::clamp (sh[0], -2400.0, 2400.0)), f0v[0] > 0.0 && f0v[1] >= 0.5);
+                    voiceNow = true;
+                }
             }
             if (useSpectral)
             {
@@ -528,8 +547,15 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 const double w = config.engine == ResynthesisEngine::Spectral ? 1.0 : clamp01 (engineTrack.at (tOut)[0]);
                 for (int c = 0; c < C; ++c)
                     wetOut[c] += w * (specOut[c] - wetOut[c]);
+                if (voiceNow)
+                    wet = w * clamp01 (shiftTrack.at (tOut)[2]) + (1.0 - w) * clamp01 (wetTrack.at (tOut)[0]);
             }
-            wet = clamp01 (shiftTrack.at (tOut)[2]);
+            else if (voiceNow)
+            {
+                wet = clamp01 (wetTrack.at (tOut)[0]);
+            }
+            if (! voiceNow)
+                wet = clamp01 (shiftTrack.at (tOut)[2]);
         }
         // Harmony voices: the same input through their own engines, added after the level match of the lead.
         double harmonyOut[PsolaShifter::kMaxChannels] {};
@@ -548,7 +574,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             eDry += dryAc[c] * dryAc[c];
             eWet += wetOut[c] * wetOut[c];
         }
-        if (wet > 0.5)
+        if (voiceNow ? shiftTrack.at ((double) (sampleIndex - latency))[2] > 0.5 : wet > 0.5) // voiced
         {
             levelDry = eDry + aLevel * (levelDry - eDry);
             levelWet = eWet + aLevel * (levelWet - eWet);

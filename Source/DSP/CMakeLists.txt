@@ -27,6 +27,7 @@ add_library(zygote_tune_dsp STATIC
     PitchCorrection/VibratoObserver.cpp
     Formants/FormantAnalyzer.cpp
     Formants/EnvelopeFilter.cpp
+    Formants/GrainEqualiser.cpp
     Formants/LegacyEnvelopeFilter.cpp
     Studio/StudioModel.cpp
     ZviaProcessor.cpp

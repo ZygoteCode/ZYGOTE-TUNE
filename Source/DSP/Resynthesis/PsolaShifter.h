@@ -39,18 +39,30 @@ public:
         voice): sessions saved before 0.5.0 sound as they did. */
     void setLegacy (bool on) noexcept { legacy = on; }
 
+    /** Writes output sample n - latency + samples instead: for a filter that comes after it and has that delay. The latency must exceed
+        the minimum by as much. */
+    void setAhead (int samples) noexcept { ahead = std::clamp (samples, 0, std::max (0, latency - minimumLatency (fs, fs / t0Max))); }
+    [[nodiscard]] int getAhead() const noexcept { return ahead; }
+
     /** Input delayed by the latency (the dry path of the consonant-preservation crossfade). */
     [[nodiscard]] double delayedInput (int channel) const noexcept;
 
     [[nodiscard]] int getLatencySamples() const noexcept { return latency; }
     [[nodiscard]] static int minimumLatency (double sampleRate, double minHz) noexcept;
 
-private:
     struct Mark
     {
-        double pos = 0.0, period = 0.0;
+        double pos = 0.0, period = 0.0; // in input samples
         bool voiced = false;
     };
+
+    /** The mark a grain heard `later` samples after input sample n - latency is cut around, and the analysis signal it was cut
+        from (GrainEqualiser). False without voice there or before the first marks. */
+    bool grainNear (double later, Mark& around) const noexcept;
+    [[nodiscard]] const std::vector<double>& analysisRing() const noexcept { return mono; } // a power of two long, indexed by input time
+    [[nodiscard]] long long newestInput() const noexcept { return now; }
+
+private:
 
     void placeMarks (const F0Track& f0) noexcept;
     bool synthesise (const ShiftTrack& shift, long long outputTime) noexcept;
@@ -60,7 +72,7 @@ private:
     [[nodiscard]] long long nearestAvailableMark (double s) noexcept;
 
     double fs = 48000.0, t0Max = 600.0, t0Min = 40.0, t0Unvoiced = 240.0;
-    int channels = 1, latency = 0, stride = 1;
+    int channels = 1, latency = 0, stride = 1, ahead = 0;
     std::array<std::vector<double>, kMaxChannels> in, ola, windowSums;
     std::vector<double> mono;
 

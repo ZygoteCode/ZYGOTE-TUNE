@@ -482,6 +482,18 @@ int main (int argc, char** argv)
             config.lowestLatency = v != "0";
         else if (k == "--legacy") // 1: the engine of 0.4.1, as for a session saved before 0.5.0
             config.legacy041 = v != "0";
+        else if (k == "--core") // 070: the sound of 0.7.0, as for a session saved by it
+            config.sound070 = v == "070";
+        else if (k == "--grains") // research: smoothMs,centre,soft,fromCents,fullCents
+        {
+            std::stringstream ss (v);
+            std::string tok;
+            const auto& g = config.grains;
+            double p[5] { g.smoothSeconds * 1000.0, (double) g.centre, g.soft, g.fromCents, g.fullCents };
+            for (int j = 0; j < 5 && std::getline (ss, tok, ','); ++j)
+                p[j] = std::atof (tok.c_str());
+            config.grains = { p[0] * 0.001, (int) p[1], p[2], p[3], p[4] };
+        }
         else if (k == "--live-formants") // research: off, or hop,smoothMs,dipDb,fromCents,fullCents,trim
         {
             config.liveFormants.enabled = v != "off";

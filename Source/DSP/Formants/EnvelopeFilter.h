@@ -4,6 +4,8 @@
 #include "DSP/Core/RealFft.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Core/Svf.h"
+#include "DSP/Formants/GrainEqualiser.h"
+#include "DSP/Resynthesis/PsolaShifter.h"
 
 #include <array>
 #include <complex>
@@ -21,6 +23,15 @@ struct LiveFormants
     double fromCents = 40.0;       // pitch shift below which the formants are left where the engine puts them ...
     double fullCents = 100.0;      // ... and above which they are fully put back
     double trim = 1.0;             // share of the pitch drift of the moving filter that the engine takes back
+};
+
+/** Constants of what the voice engine gives back to its grains (GrainEqualiser). */
+struct GrainConstants
+{
+    double smoothSeconds = 0.003;             // time constant of the gains
+    int centre = 124;                         // samples at 48 kHz: half the length of the zero-phase filter
+    double soft = 0.25;                       // share of that half that fades out
+    double fromCents = 5.0, fullCents = 15.0; // no correction this small loses anything ... and from here on all of it is given back
 };
 
 /** Engine-independent spectral-envelope processing for the period-based engines (PSOLA, HNM) and the
@@ -53,6 +64,9 @@ public:
 
     void prepare (double sampleRate, int numChannels, int latencySamples);
     void prepareLive (double sampleRate, int numChannels, const LiveFormants& constants);
+    /** The voice engine since 0.8.0: a filter that turns no phase (symmetric, so a gain that moves cannot bend the pitch). It delays by
+        the value returned, by which the engine must run ahead (PsolaShifter::setAhead). Off the audio thread, after prepare(). */
+    int prepareVoice (const GrainConstants& constants) noexcept;
     void reset() noexcept;
     void setProcessing (double contrast, bool freeze) noexcept
     {
@@ -66,6 +80,7 @@ public:
     }
 
     /** True while filtering (including the fade back to identity after switching off). */
+    [[nodiscard]] int designAhead() const noexcept { return hop; }
     [[nodiscard]] bool isActive() const noexcept { return envContrast != 0.0 || envFreeze || ! identity; }
     [[nodiscard]] bool isFrozen() const noexcept { return frozenValid; }
 
@@ -89,6 +104,11 @@ public:
              f0Hz > 0.0 && (envContrast != 0.0 || envFreeze || std::abs (beta - pitchRatio) > 1.0e-5));
     }
 
+    /** The same for the voice engine since 0.8.0: besides contrast and freeze it gives back what the grains lose at the new pitch
+        (GrainEqualiser). beta, pitchRatio: of the sample heard designAhead() later, when a filter designed now is fully in place. A
+        correction of less than 5 cents loses nothing that could be heard and passes untouched. */
+    void processVoice (double* io, int numChannels, const PsolaShifter& engine, double beta, double pitchRatio, bool voiced) noexcept;
+
     /** Factor for the pitch ratio of the Live engine: a filter that changes turns the phase of every
         harmonic, which bends the pitch by a few cents; the engine bends it back. 1 at rest. */
     [[nodiscard]] double pitchTrim() const noexcept { return trimRatio; }
@@ -100,6 +120,9 @@ private:
     void updateTrim (double outputHz, bool wanted) noexcept;
     void run (double* io, int numChannels, double beta, double engineBeta, bool voiced, double f0Hz, bool wanted) noexcept;
     void design (double beta, double engineBeta, bool voiced, bool wanted, double f0Hz) noexcept;
+    void designVoice (double beta, bool voiced, bool wanted) noexcept;
+    bool shape (double beta, double engineBeta, bool voiced, double f0Hz) noexcept; // ln gain of contrast, freeze and the Live formants
+    void build (double f0Hz, double engineBeta) noexcept;                           // the FIR of logGain
     bool lpcEnvelope() noexcept;                  // fills logEnv; false: not enough input or silence
     bool harmonicEnvelope (double f0Hz) noexcept; // same, and sets envWeight
     [[nodiscard]] double warped (const std::array<double, kMaxGrid / 2 + 1>& env, int k, double inverseBeta) const noexcept;
@@ -162,6 +185,19 @@ private:
 
     double envContrast = 0.0;
     bool envFreeze = false;
+
+    // The voice engine (processVoice).
+    GrainConstants grainTuning;
+    const PsolaShifter* grains = nullptr; // during the call only
+    GrainEqualiser equaliser;
+    int centre = 0, length = 256; // of the zero-phase filter (0: minimum phase); taps in use, a multiple of 8
+    std::array<std::vector<double>, kMaxChannels> delayed;                  // exact samples for the way past the filter
+    std::array<std::array<double, kMaxTaps>, kMaxChannels> lowDelayed {};
+    double grainRatio = 1.0, grainWeight = 0.0;
+    double grainLevel = 0.0;                                 // ln, the same at every frequency
+    std::array<double, kMaxGrid / 2 + 1> grainGain {};       // ln, smoothed over the designs
+    std::array<double, 2 * GrainEqualiser::kMaxHarmonics + 1> grainLines {};
+    bool grainRunning = false;
 };
 
 } // namespace zygote::tune

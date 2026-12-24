@@ -26,6 +26,7 @@ void PsolaShifter::prepare (double sampleRate, int numChannels, double minHz, do
     t0Min = fs / std::clamp (maxHz, minHz * 1.5, 4000.0);
     t0Unvoiced = kUnvoicedSpacingS * fs;
     latency = std::max (latencySamples, minimumLatency (fs, minHz));
+    ahead = 0;
     stride = std::max (1, (int) std::lround (fs / 24000.0));
 
     const int need = latency + (int) std::ceil (6.0 * t0Max) + 256;
@@ -222,6 +223,19 @@ long long PsolaShifter::nearestAvailableMark (double s) noexcept
     return best;
 }
 
+bool PsolaShifter::grainNear (double later, Mark& around) const noexcept
+{
+    const double t = (double) (now - latency) + later;
+    const long long oldest = std::max<long long> (0, markCount - kMaxMarks + 1);
+    long long i = std::clamp (searchIndex, oldest, std::max (oldest, markCount - 1));
+    while (i + 1 < markCount && std::abs (mark (i + 1).pos - t) <= std::abs (mark (i).pos - t))
+        ++i;
+    while (i - 1 >= oldest && std::abs (mark (i - 1).pos - t) < std::abs (mark (i).pos - t))
+        --i;
+    around = mark (i);
+    return around.voiced && std::abs (around.pos - t) < 2.0 * around.period;
+}
+
 bool PsolaShifter::synthesise (const ShiftTrack& shift, long long outputTime) noexcept
 {
     const double s = nextSynth;
@@ -302,7 +316,7 @@ void PsolaShifter::process (const double* input, double monoIn, double* output, 
         estimateChannelDelay();
     }
 
-    const long long outputTime = now - latency;
+    const long long outputTime = now - latency + ahead;
     if (outputTime < 0)
     {
         for (int c = 0; c < channels; ++c)

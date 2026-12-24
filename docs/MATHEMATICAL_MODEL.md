@@ -395,6 +395,53 @@ Latenza ≈ `d_min + P_tip/2` (2.1–4.7 ms a 48 kHz secondo l'intervallo vocale
 con il pitch: li rimette a posto il filtro d'inviluppo della sezione 8.4 (v0.5.0). L'altezza da correggere è quella
 dell'audio che la testina sta per leggere (sezione 10.3, v0.5.0).
 
+### 7.3 Che cosa perde un grano, e come si rimette (v0.8.0) — `Formants/GrainEqualiser`
+
+PSOLA legge lo spettro di un grano di Hann lungo due periodi alle armoniche della nuova altezza. Siano `c_h` le ampiezze complesse delle armoniche della
+voce **viste dalla marca** su cui il grano è centrato, `r` il rapporto d'altezza, `β` quello dei formanti. L'armonica `k` dell'uscita cade nella posizione
+`p = k r/β`, misurata in armoniche dell'ingresso, e vale
+
+```
+Y_k = Σ_m c_m W(p − m),     W(v) = sinc(2v) / (1 − 4v²)     (trasformata della finestra: 1 in 0, ½ in ±½, 0 in ±1)
+```
+
+A metà fra due armoniche è `½(c_h + c_(h+1))`: arriva all'inviluppo tracciato fra le due solo se hanno la stessa fase alla marca. In una voce vera le risonanze
+ritardano bande diverse di millisecondi diversi, quindi una marca che vada bene per tutte non esiste: spostandola nel periodo la distanza mediana dall'inviluppo va da 2.0 a
+5.9 dB. La perdita però è **nota in forma chiusa** dalle `c_h` di quei due periodi (una sola FFT), senza guardare l'uscita:
+
+```
+ln G_k = ln E(p) − ln|Y_k|,     E: lineare nel logaritmo fra |c_h| e |c_(h+1)|,     |ln G_k| ≤ 12 dB
+```
+
+più un guadagno uguale a tutte le frequenze che conserva la potenza della voce, distribuita su un altro numero di armoniche.
+
+- **Il fiato non perde niente** (le sue fasi sono nuove a ogni grano) e va lasciato stare. Un suono periodico a metà fra due armoniche vale esattamente la loro media; il
+  quadrato della distanza da lì, diviso per la potenza attorno e mediato su nove armoniche, è 0 per una voce e ¼ per il rumore. `ln G_k` conta `1 − S(quel rapporto; 0.07, 0.17)`. Senza,
+  il filtro amplificava piccoli scatti di consonante sopra 6 kHz.
+- **Un filtro che si muove non deve girare fasi.** A fase minima (come in 8.3 e 8.4) ogni variazione del guadagno ruota le armoniche, e l'altezza ne risente: 0.21 → 0.30 cent mediani
+  a ±50. Il filtro è quindi **a fase zero**: 249 coefficienti simmetrici con gli ultimi 25 % sfumati, una FFT per disegno invece di tre. I suoi 124 campioni di ritardo (a 48 kHz) non si aggiungono: il
+  motore PSOLA lavora 124 campioni in anticipo dentro la latenza che c'era già (`PsolaShifter::setAhead`). Con questo l'errore d'altezza è quello di prima (0.19–0.21 a ±50, 0.60 e 0.58 a ±300).
+- Un disegno ogni 256 campioni, per il grano che si sentirà quando il filtro sarà del tutto al suo posto (un disegno dopo) e con la correzione di quel momento; i guadagni si lisciano con τ = 3 ms. Fra 5 e
+  15 cent di correzione entra a poco a poco; sotto 5 il motore passa bit per bit.
+
+Distanza mediana fra gli inviluppi (300–6000 Hz, sei brani vocadito, un passaggio), in dB. «Perfetto»: lo stesso misuratore su uno spostamento ideale.
+
+| cent | −1200 | −700 | −300 | −100 | −50 | −20 | +20 | +50 | +100 | +300 | +700 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0.7.0 | 1.96 | 2.01 | 1.98 | 2.02 | 1.64 | 0.97 | 0.91 | 1.66 | 1.92 | 2.51 | 2.70 |
+| 0.8.0 | 1.31 | 1.49 | 1.43 | 1.39 | 1.26 | 0.81 | 0.81 | 1.34 | 1.47 | 1.92 | 2.28 |
+| perfetto | 0.73 | 0.89 | 1.18 | 1.19 | 1.10 | – | – | 1.17 | 1.31 | 1.75 | 2.08 |
+
+**La sfumatura verso l'originale.** Fino alla 0.7.0 il segnale corretto sfumava in quello secco al bordo di ogni nota, dove la voce è ancora forte: due altezze che battono. Dalla 0.5.0 i grani
+tornano sulle loro marche appena la voce finisce, cioè l'uscita ridiventa l'ingresso: ora la sfumatura avviene quattro frame (10 ms) fuori dalla nota. Nei primi 10 ms di ogni tratto la perdita di periodicità scende
+da 0.029 a 0.020, e 40 ms dopo la voce l'uscita è di nuovo l'ingresso (−100 dB).
+
+Provato e non tenuto: spostare la marca verso il centro d'energia (2.9 → 2.6 dB, contro gli 0 della correzione esatta); guadagni lisciati di meno sulle variazioni grandi; per il motore Live, analisi fino a 20 kHz, giunzioni
+lunghe mezzo periodo, 512 e 1024 coefficienti, inviluppo seguito da un filtro di Kalman pesato sul fiato. **Nel Live il limite è il metodo**: abbassando di una quinta ciò che esce a 2–6 kHz viene da 3–9 kHz, dove
+una voce è soprattutto fiato (armoniche contro rumore: −2.6 dB anche per un ricampionamento perfetto, −8.7 dopo aver rimesso i formanti).
+
+Vale per Standard, High e Ultra con motore Auto e Voice. Le sessioni salvate con le versioni 0.5.0–0.7.0 tengono il suono della 0.7.0, byte per byte (`ZviaConfiguration::sound070`).
+
 ### 7.6 Armonie (dopo la 0.6.0) — `Resynthesis/HarmonyVoices`
 Fino a due voci in più cantano un intervallo dalla nota corretta. L'intervallo è contato in **gradi della tonalità**:
 da una nota `n` (sulla griglia dei semitoni del pianificatore) si sale o si scende di `s` note della scala (una nota fuori

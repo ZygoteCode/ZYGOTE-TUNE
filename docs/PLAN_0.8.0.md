@@ -1,0 +1,28 @@
+# ZYGOTE TUNE — Piano della 0.8.0
+
+Ordine del proprietario, 24 dicembre 2026: fare **tutto questo prima** dell'uscita della 0.8.0, senza la minima regressione; il training ufficiale delle reti parte solo quando lo dice lui,
+dopo avergli detto i minuti esatti. Per ogni punto: prima si misura quanto c'è da guadagnare, poi si fa.
+
+| # | Punto | Stato |
+|---|---|---|
+| 1 | Timbro dopo la correzione, Standard/High/Ultra | **fatto** (24 dic.): 2.0 → 1.4 dB, limite teorico 1.2; altezza invariata ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 7.3) |
+| 2 | Timbro nel Live | misurato: oltre mezza ottava il limite è il metodo. Per le correzioni di 20–100 cent si può scendere da 1.85 a 1.15 dB, al prezzo di 0.08 cent di precisione: **decisione del proprietario** |
+| 3 | Naturalezza (regolarità della voce) | bordi delle note migliorati (con il punto 1); da rivedere dopo i legati |
+| 4 | Ascolto della base: tonalità, accordi, accordatura | da fare; prima la matematica |
+| 5 | Dati: cantanti stonati veri | scaricati Belyk 2018 (CC0, 3.45 GB) e Dai 2015 (289 MB, licenza non dichiarata: solo misure); da leggere |
+| 6 | Dati: melodie pop | prima PDMX (già qui) per genere; altre raccolte solo con il sì del proprietario |
+| 7 | Espressione o errore: bend, scoop | da fare: modello esatto per nota (gesto e centro separati), poi si vede se serve una rete |
+| 8 | Primi istanti della nota, live senza tonalità | da fare |
+| 9 | Il cantante ricordato nella sessione | da fare: conoscerlo in anticipo vale da +1.1 a +6.9 punti (NEURAL_DESIGN, sezione 2) e non chiede training |
+| 10 | Legati lenti | da fare |
+| 11 | CPU | da fare |
+| 12 | Reti nuove: pilota, errori, minuti esatti | dopo 4–8 |
+| 13 | Nel plug-in: parametri, interfaccia, «rileggi la ripresa», sessioni vecchie identiche (`sound070`) | da fare |
+| 14 | Training ufficiale | **solo su ordine** |
+| 15 | Verifiche, documenti, manuale, uscita | alla fine |
+
+## Regole di questo lavoro
+
+- Suono nuovo solo nelle istanze nuove: `sound070` (0.5.0–0.7.0) e `legacy041` (prima) restano identici byte per byte. Controllo: `--core 070` del renderer contro quello della 0.7.0.
+- Numeri scelti su dati di training o su canzoni sintetiche, mai sugli esami.
+- Una cosa provata che non dà niente si toglie, e si scrive che non ha dato niente.
