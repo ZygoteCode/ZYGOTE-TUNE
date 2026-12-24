@@ -610,11 +610,13 @@ int CorrectionPlanner::meantNote (long long i) noexcept
         d.tonal = false;
     decoder.setSettings (d);
     decoder.setContext (guided.any() ? guided : allowedNotes(), root, minorKey, guided.any() ? (std::uint16_t) 0 : chordMask());
-    double ratio = 1.0;
-    const int note = reading ? intent.decode (now, meant, ratio) : decoder.decode (pitch, meant, ratio);
-    // While a stretch is young its reading may still change; later only strong evidence moves it.
-    const double need = 1.2 * std::pow (1.0 + 10.0 * clamp01 (settings.rescueHold), smoothstep (age, 0.06, 0.5));
-    if (meant < 0 || (note != meant && ratio > need))
+    double better = 1.0;
+    const int note = reading ? intent.decode (now, meant, better) : decoder.decode (pitch, meant, better);
+    // While a stretch is young its reading may still change; later only strong evidence moves it. The newer engine weighs what a mistake
+    // costs, not only which note is likelier: a note far from the voice, taken from the first moments, is not held for the rest of the syllable.
+    const double hold = clamp01 (settings.rescueHold), late = smoothstep (age, 0.06, 0.5);
+    const double need = reading ? 0.03 + 0.55 * hold * late : 1.2 * std::pow (1.0 + 10.0 * hold, late);
+    if (meant < 0 || (note != meant && better > need))
         meant = note;
     return meant;
 }

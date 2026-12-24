@@ -27,9 +27,9 @@ std::shared_ptr<const IntentModel> IntentModel::load (const void* data, std::siz
 {
     const auto* p = static_cast<const unsigned char*> (data);
     std::int32_t header[7] {};
-    float safety[6] {};
+    float safety[4] {};
     constexpr std::size_t start = 4 + sizeof (header) + sizeof (safety);
-    if (data == nullptr || size < start + 8 || std::memcmp (p, "ZTN2", 4) != 0)
+    if (data == nullptr || size < start + 8 || std::memcmp (p, "ZTN3", 4) != 0)
     {
         error = "not a network of this version of ZYGOTE TUNE";
         return nullptr;
@@ -57,9 +57,8 @@ std::shared_ptr<const IntentModel> IntentModel::load (const void* data, std::siz
     m->rounds = rounds;
     m->heads = heads;
     m->studio = whole == 1;
-    m->margin = { safety[0], safety[1] };
-    m->guard = { safety[2], safety[3] };
-    m->use = { safety[4] > 0.5f, safety[5] > 0.5f };
+    m->guard = { safety[0], safety[1] };
+    m->use = { safety[2] > 0.5f, safety[3] > 0.5f };
     m->description.assign (reinterpret_cast<const char*> (p) + start, (std::size_t) words);
     const unsigned char* w = p + start + words;
     std::size_t left = (std::size_t) count;

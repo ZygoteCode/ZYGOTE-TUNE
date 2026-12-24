@@ -273,3 +273,15 @@ Il confronto interno (stesso host, stesse registrazioni, stesso misuratore; risu
 - **Che cosa hanno corretto**: le canzoni vere si ripetono la metà di quelle generate, quindi la memoria delle frasi vale 1–4 punti e non 7–9.
   Il pilota, allenato solo su melodie generate, batte comunque Rescue con ogni cantante su 160 melodie vere mai viste.
 - **Training non avviato**: aspetta l'ordine del proprietario.
+
+## 2026-12-24 — Le due reti allenate, e che cosa si è visto dopo
+
+- **Training** su ordine del proprietario, 20:11–20:42: 10 minuti la rete live, 15 la studio, 30.9 in tutto con calibrazione, controllo in C++ ed esami (previsti 31).
+  Nessuna interruzione. Risultati e verdetto: [NEURAL_DESIGN.md](NEURAL_DESIGN.md), 7.3 e 8. Entrano tutte e due, la live solo in Rescue senza tonalità.
+- **Le note sbagliate di oltre due semitoni** in più rispetto alla 0.7.0, l'ultimo peggioramento aperto, non le sceglieva il motore: domanda per domanda erano 2.3 % come
+  nella 0.7.0, nel pianificatore 4.0 %. Una nota lontana presa nei primi istanti restava perché per lasciarla serviva una nota 8 volte più *probabile*; ora serve
+  che costi abbastanza meno. Soglie scelte su 150 melodie di training, confermate sugli esami: pari alla 0.7.0 sulle registrazioni, meno sulle canzoni.
+- **La rete studio peggiorava chi canta giusto** sulle canzoni disegnate (−1.2 punti): tutto nei frammenti sotto 0.1 s, che ora legge il filtro.
+- **In modalità normale la rete live non serve** (canzoni −0.4 e −0.8 punti): decide il filtro da solo.
+- **Con le reti vere il confronto fra laboratorio e C++ è tornato a mostrare differenze** (21 tratti su 56 849). Otto erano il suono impossibile messo apposta nella prova,
+  per cui la lettura della ripresa inventava una nota; le altre sono pareggi, una dentro la rete: due «ultime note» a 0.2253 e 0.2250.

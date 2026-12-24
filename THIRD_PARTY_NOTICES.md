@@ -94,8 +94,8 @@ included in JUCE.
 
 | Data | Licence | Use |
 |---|---|---|
-| PDMX version 9: P. Long, Z. Novack, T. Berg-Kirkpatrick, J. McAuley, "PDMX: A Large-Scale Public Domain MusicXML Dataset for Symbolic Music Processing", 2025, https://doi.org/10.5281/zenodo.15571083 | CC BY 4.0; the scores used are public domain or CC0 | melodies for the note-intent networks (`ML/zt_ml/corpus.py`: sung lines extracted, transposed to one tonic, regrouped); how often every degree and interval occurs in them (`Source/DSP/PitchCorrection/MelodyTables.h`) |
-| vocadito: R. Bittner et al., "vocadito: A dataset of solo vocals with f0, note, and lyric annotations", 2021 | CC BY 4.0 | measurements; how the plug-in cuts twenty of its songs into stretches, copied by the simulator of `ML/zt_ml/hearing.py` |
+| PDMX version 9: P. Long, Z. Novack, T. Berg-Kirkpatrick, J. McAuley, "PDMX: A Large-Scale Public Domain MusicXML Dataset for Symbolic Music Processing", 2025, https://doi.org/10.5281/zenodo.15571083 | CC BY 4.0; the scores used are public domain or CC0 | melodies the note-intent networks of `ML/weights` were trained on (`ML/zt_ml/corpus.py`: sung lines extracted, transposed to one tonic, regrouped); how often every degree and interval occurs in them (`Source/DSP/PitchCorrection/MelodyTables.h`) |
+| vocadito: R. Bittner et al., "vocadito: A dataset of solo vocals with f0, note, and lyric annotations", 2021 | CC BY 4.0 | measurements; how the plug-in cuts twenty of its songs into stretches, copied by the simulator of `ML/zt_ml/hearing.py` that trained the networks of `ML/weights` |
 | VocalSet | CC BY 4.0 | measurements |
 | PTDB-TUG | ODbL 1.0, DbCL 1.0 | measurements |
 

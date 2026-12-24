@@ -13,7 +13,6 @@ void IntentDecoder::prepare (std::shared_ptr<const IntentModel> model)
     {
         deep[none] = model != nullptr && ! model->studio && model->use[none];
         guard[none] = deep[none] ? model->guard[none] : kGuard[none];
-        margin[none] = deep[none] ? model->margin[none] : kMargin[none];
     }
     net.prepare (std::move (model));
     prepared = true;
@@ -120,7 +119,7 @@ void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp)
     normalise (logp);
 }
 
-int IntentDecoder::decode (const Stretch& now, int current, double& ratio) noexcept
+IntentDecoder::Reading IntentDecoder::read (const Stretch& now, int other) noexcept
 {
     const long long asked = look.count + 1;
     look = now;
@@ -131,37 +130,44 @@ int IntentDecoder::decode (const Stretch& now, int current, double& ratio) noexc
     std::array<float, kAround> p {};
     for (std::size_t n = 0; n < p.size(); ++n)
         p[n] = logp[n] > -1.0e3f ? std::exp (logp[n]) : 0.0f;
-    int k = 0;
-    float best = -1.0f;
-    for (int n = 0; n < kAround; ++n)
-    {
+    const auto worth = [&] (int n) { // the largest cost less the expected one; -1: not allowed, or out of reach
+        if (n < 0 || n >= kAround || logp[(std::size_t) n] <= -1.0e3f)
+            return -1.0f;
         float beside = 0.0f; // P (at most two semitones from it)
         for (int m = std::max (0, n - 2); m <= std::min (kAround - 1, n + 2); ++m)
             beside += p[(std::size_t) m];
-        if (const float worth = logp[(std::size_t) n] > -1.0e3f ? p[(std::size_t) n] + kGross * beside : -1.0f; worth > best)
+        return p[(std::size_t) n] + kGross * beside;
+    };
+    int k = 0;
+    float best = -1.0f;
+    for (int n = 0; n < kAround; ++n)
+        if (const float w = worth (n); w > best)
         {
-            best = worth;
+            best = w;
             k = n;
         }
-    }
     const int first = (int) std::nearbyint (above (now.cents)) + origin - kAround / 2;
     if (best < 0.0f) // nothing allowed within reach
-    {
-        ratio = 1.0;
-        return current >= 0 ? current : (int) std::lround (now.cents * 0.01);
-    }
-    const int was = current - first;
-    ratio = first + k == current ? 1.0 : std::exp (std::min (20.0f, logp[(std::size_t) k] - (was >= 0 && was < kAround ? logp[(std::size_t) was] : -20.0f)));
-    return first + k;
+        return { other >= 0 ? other : (int) std::lround (now.cents * 0.01), 0.0f, 0.0f };
+    if (first + k == other)
+        return { other, 0.0f, 0.0f };
+    const int was = other - first;
+    return { first + k, (best - std::max (worth (was), 0.0f)) / (1.0f + kGross),
+             std::min (20.0f, logp[(std::size_t) k] - (was >= 0 && was < kAround ? logp[(std::size_t) was] : -20.0f)) };
+}
+
+int IntentDecoder::decode (const Stretch& now, int current, double& gain) noexcept
+{
+    const Reading r = read (now, current);
+    gain = (double) r.gain;
+    return r.note;
 }
 
 int IntentDecoder::overrule (const Stretch& now, int nearest, int holding) noexcept
 {
-    double ratio = 1.0;
-    const int note = decode (now, nearest, ratio);
-    const bool none = (context.mask & 0x0FFF) == 0x0FFF;
-    const double need = std::exp ((double) margin[none ? 1 : 0] * (note == holding && note != nearest ? 0.5 : 1.0));
-    return note != nearest && ratio > need ? note : nearest;
+    const Reading r = read (now, nearest);
+    const float need = kMargin[(context.mask & 0x0FFF) == 0x0FFF ? 1 : 0] * (r.note == holding ? 0.5f : 1.0f);
+    return r.note != nearest && r.odds > need ? r.note : nearest;
 }
 
 void IntentDecoder::learn (const Stretch& s) noexcept

@@ -3,8 +3,8 @@
 Control-rate networks that decide which note a singer meant. The DSP does everything else. Design, maths, results and limits:
 [docs/NEURAL_DESIGN.md](../docs/NEURAL_DESIGN.md) (Italian).
 
-Nothing in this folder ships in the plug-in; only exported weights will, once they pass the tests of section 8 of that document.
-**No network has been trained for release yet.**
+Nothing in this folder ships in the plug-in but the exported weights in `weights/`, once the plug-in has the parameters for them. Both networks
+there were trained on 24 December 2026 (25 minutes on an RTX 2060) and passed the tests of section 8 of that document.
 
 | File | What it is |
 |---|---|
@@ -15,10 +15,12 @@ Nothing in this folder ships in the plug-in; only exported weights will, once th
 | `zt_ml/filter.py` | what can be known exactly, without any training: singer, key and the last note together, 609 or 3528 states, no loop over the song; phrases that come back; what is believed of the singer beforehand follows Rescue Amount. The plug-in has the same engine in C++ |
 | `zt_ml/intent.py` | the network: belief propagation unrolled, exact layers with learned corrections, starting from that filter |
 | `zt_ml/train_intent.py`, `run_all.py` | training within a time budget; everything in a row, and its rehearsal |
-| `zt_ml/calibrate.py` | how sure the network must be before it overrules the nearest note in the normal mode; that nobody who sings in tune does worse in Rescue than with 0.7.0 |
+| `zt_ml/calibrate.py` | how sure the filter must be before it overrules the nearest note in the normal mode; that nobody who sings in tune does worse in Rescue than with 0.7.0 |
 | `build_replay.py`, `zt_ml/exams.py`, `tunes.py` | the exams, in the questions the C++ planner asks: 91 recordings, 18 whole songs, 860 real tunes kept aside; with a key and without |
 | `zt_ml/published.py`, `decoder.py` | Rescue of 0.7.0, the baseline |
 | `zt_ml/export.py` | weights for `Source/DSP/Neural/IntentNet` with a built-in check |
+| `weights/intent-live.ztn` | the network for Rescue with no key set, live; 577,000 weights. AGPL-3.0-only, as the plug-in; what it learned from: PDMX and vocadito, both CC BY 4.0 (written in the file too) |
+| `weights/intent-studio.ztn` | the network that reads a whole take, with a key set or without; the same size and licence |
 | `tests/` | no sight of the future, padding, exact gradients, C++ against PyTorch, the training step on an imagined graphics card and (`on_card.py`, half a minute, keeps nothing) on the real one, the baseline, the MIDI reader against damaged files, the bank |
 
 Needs Python 3.11 with PyTorch (CUDA for the real runs), NumPy and SciPy.

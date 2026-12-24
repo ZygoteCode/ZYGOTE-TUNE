@@ -66,8 +66,8 @@ std::vector<unsigned char> modelFile (int d, int rounds, float noise, bool studi
             dense (M::kWindow + 12 + M::kBelief, d, true);
     }
     const std::int32_t header[7] { d, rounds, 4, studio ? 1 : 0, 2, (std::int32_t) w.size(), 0 };
-    const float safety[6] { 3.0f, 3.0f, 2.0f, 2.0f, keyed, 1.0f };
-    std::vector<unsigned char> f { 'Z', 'T', 'N', '2' };
+    const float safety[4] { 2.0f, 2.0f, keyed, 1.0f };
+    std::vector<unsigned char> f { 'Z', 'T', 'N', '3' };
     auto add = [&f] (const void* p, std::size_t n) { f.insert (f.end(), static_cast<const unsigned char*> (p), static_cast<const unsigned char*> (p) + n); };
     add (header, sizeof (header));
     add (safety, sizeof (safety));
@@ -101,8 +101,8 @@ struct Voice
     /** One note of 0.4 s; the note read at its end. */
     int sing (double cents, double seconds = 0.4)
     {
-        double ratio = 1.0;
-        const int n = decoder.decode ({ cents, seconds, 0.0, 0.6 * seconds }, -1, ratio);
+        double gain = 0.0;
+        const int n = decoder.decode ({ cents, seconds, 0.0, 0.6 * seconds }, -1, gain);
         decoder.learn ({ cents, seconds, 0.0, 0.6 * seconds });
         return n;
     }
@@ -264,6 +264,65 @@ TEST_CASE ("A take that is over is read from both ends", "[intent]")
     }
 }
 
+TEST_CASE ("In a whole take a network reads the notes, not the scraps between them", "[intent]")
+{
+    std::vector<TakeReader::Stretch> take;
+    for (int n : kSong)
+    {
+        take.push_back ({ (float) (24 + n) - 0.8f, 0.06f, 0.01f, 0.05f });
+        take.push_back ({ (float) (24 + n) + 0.1f, 0.4f, 0.25f, 0.0f });
+    }
+    const auto m = model (0.1f, 32, 2, true);
+    const auto alone = TakeReader::read (take, kMajorScale, false, 0.6f, nullptr), both = TakeReader::read (take, kMajorScale, false, 0.6f, m.get());
+    int other = 0;
+    for (std::size_t j = 0; j < take.size(); ++j)
+        if (take[j].seconds < TakeReader::kShort)
+            CHECK (both[j] == alone[j]);
+        else
+            other += both[j] != alone[j];
+    CHECK (other == (int) kSong.size());
+}
+
+TEST_CASE ("A sound beyond any voice has no note in a take and upsets nothing", "[intent]")
+{
+    std::vector<TakeReader::Stretch> take;
+    for (int n : kSong)
+        take.push_back ({ (float) (24 + n) + 0.1f, 0.4f, 0.25f, 0.1f });
+    take[7].pitch = 85.7f;
+    for (const auto& m : { std::shared_ptr<const IntentModel> {}, model (0.0f, 32, 2, true) })
+    {
+        const auto read = TakeReader::read (take, kMajorScale, false, 0.6f, m.get());
+        CHECK (std::all_of (read[7].begin(), read[7].end(), [] (float v) { return v <= -1.0e4f; }));
+        for (std::size_t j = 0; j < take.size(); ++j)
+            if (j != 7)
+                CHECK (std::max_element (read[j].begin(), read[j].end()) - read[j].begin() == 8);
+    }
+}
+
+TEST_CASE ("In the normal mode no network is asked", "[intent]")
+{
+    Voice with (kEverything, model (0.1f)), without (kEverything);
+    const auto look = [] (Voice& v) {
+        std::array<float, IntentDecoder::kAround> logp {};
+        v.decoder.weigh ({ 6430.0, 0.3, 0.05, 0.2 }, logp);
+        return logp;
+    };
+    CHECK (look (with) != look (without)); // in Rescue it is
+    for (auto* v : { &with, &without })
+    {
+        v->decoder.setContext ({ 0, kEverything, false, 0, false, 0.6, 1.0 });
+        v->song (60, 20.0);
+    }
+    CHECK (look (with) == look (without));
+    // Rescue again: the network goes on, with what the filter has learned meanwhile.
+    for (auto* v : { &with, &without })
+        v->decoder.setContext ({ 0, kEverything, false, 0, true, 0.6, 1.0 });
+    const auto a = look (with), b = look (without);
+    CHECK (a != b);
+    CHECK (std::all_of (a.begin(), a.end(), [] (float v) { return std::isfinite (v) && v <= 0.0f; }));
+    CHECK (with.song (60, 0.0) >= (int) kSong.size() - 2);
+}
+
 TEST_CASE ("Another key keeps the singer; a reset forgets", "[intent]")
 {
     Voice voice (kMajorScale);
@@ -307,6 +366,26 @@ TEST_CASE ("Rescue Learn 0 does not use what was learned", "[intent]")
     CHECK (voice.sing (6480.0) == 65);
     voice.decoder.setContext ({ 0, kMajorScale, false, 0, true, 0.6, 1.0 });
     CHECK (voice.sing (6435.0) == 65); // who sings 65 cents flat means F
+}
+
+TEST_CASE ("A note far from the voice is given up more easily than a neighbour", "[intent]")
+{
+    Voice voice (kMajorScale);
+    voice.song (60, 0.0);
+    const auto gain = [&voice] (double cents, int current) {
+        double g = -1.0;
+        const int n = voice.decoder.decode ({ cents, 0.3, 0.0, 0.18 }, current, g);
+        CHECK (((n == current) == (g == 0.0)));
+        CHECK ((g >= 0.0 && g <= 1.0));
+        return g;
+    };
+    CHECK (gain (6400.0, 64) == 0.0);
+    const double neighbour = gain (6400.0, 65), far = gain (6400.0, 72);
+    CHECK (neighbour > 0.4);
+    CHECK (far > neighbour + 0.2);
+    CHECK (gain (6400.0, 100) >= far);                                      // out of reach
+    CHECK (std::min (gain (6450.0, 64), gain (6450.0, 65)) == 0.0);
+    CHECK (std::max (gain (6450.0, 64), gain (6450.0, 65)) < 0.25);         // between two notes there is little to choose
 }
 
 TEST_CASE ("In the normal mode the nearest note is overruled only when it is sure", "[intent]")

@@ -63,12 +63,17 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
     {
         lowest[j] = (int) std::nearbyint (take[j].pitch) - M::kReach;
         firstBelief (scale, lowest[j], exact[j].belief, q[j]);
-        for (std::size_t k = 0; k < q[j].size(); ++k)
-            logq[j][k] = q[j][k] > 1.0e-30f ? std::log (q[j][k]) : kNever;
+        for (int k = 0; k < M::kWindow; ++k)
+        {
+            const int n = lowest[j] + k;
+            const float p = q[j][(std::size_t) k];
+            logq[j][(std::size_t) k] = n >= 0 && n < M::kRows && scale.allowed[(std::size_t) pitchClass (n)] && p > 1.0e-30f ? std::log (p) : kNever;
+        }
     }
     if (model == nullptr || ! model->studio || ! model->use[scale.state == 2 ? 1 : 0])
         return logq;
 
+    const auto alone = logq;
     const auto& net = *model;
     const auto d = (std::size_t) net.d, heads = (std::size_t) net.heads, size = d / heads;
     std::vector<float> x (J * d), work (3 * d), more (2 * d), a (d), b (d);
@@ -212,6 +217,9 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
                 x[j * d + i] += a[i];
         }
     }
+    for (std::size_t j = 0; j < J; ++j)
+        if (take[j].seconds < kShort)
+            logq[j] = alone[j];
     return logq;
 }
 } // namespace zygote::tune

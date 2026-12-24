@@ -221,7 +221,7 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 
 [Research](docs/RESEARCH.md) · [Mathematical model](docs/MATHEMATICAL_MODEL.md) ·
 [Architecture](docs/ARCHITECTURE.md) · [Latency](docs/LATENCY.md) · [Validation](docs/VALIDATION.md) ·
-[User manual](docs/USER_MANUAL.md) · [Neural networks: design and pilot results](docs/NEURAL_DESIGN.md) · [Roadmap](docs/DEVELOPMENT_ROADMAP.md) · [Development log](docs/DEVELOPMENT_LOG.md)
+[User manual](docs/USER_MANUAL.md) · [Neural networks: design and results](docs/NEURAL_DESIGN.md) · [Roadmap](docs/DEVELOPMENT_ROADMAP.md) · [Development log](docs/DEVELOPMENT_LOG.md)
 
 ## Status and known limitations
 

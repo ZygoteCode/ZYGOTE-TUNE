@@ -12,11 +12,17 @@ Nothing that can be heard has changed: with every published setting the output i
 - **Research: which note was meant, read from the whole song.** An exact engine finds the singer's habits, the key of the song
   and the way the melody moves together, also when the scale is left on Chromatic; it expects a phrase that comes back, keeps
   one name for every note when no key is set, takes Rescue Amount as what is known of the singer, and in the normal mode
-  leaves the nearest note only when another is far more likely. A whole take can be read again from both ends. It needs no
-  training. Two small networks start from there, where they add something: live singing with no key set, and whole takes.
-  Pilot networks only; everything is behind research switches without a parameter. A bank of 22,805 real public-domain
-  melodies (from PDMX, CC BY 4.0) is ready for the training. Design, maths, results and limits: `docs/NEURAL_DESIGN.md`;
-  training lab: `ML/`.
+  leaves the nearest note only when another is far more likely. When it is unsure it plays a note where a mistake would be
+  small. A whole take can be read again from both ends. It needs no training.
+- **Research: two small networks that start from there**, trained in 25 minutes on 21,945 real public-domain melodies (from
+  PDMX, CC BY 4.0) and simulated singers, and accepted by the rules written down before the training: one for Rescue with no
+  key set, live, one for whole takes. Elsewhere they add nothing and are not used. Compared with Rescue of 0.7.0, share of the
+  sung time on the note that was meant, 18 whole songs and 91 recordings: with no key set +13.6 and +5.2 points live, +18.1 and
+  +9.7 for a whole take; with a key set +4.6 and +2.8 for a whole take. Weights in `ML/weights`; design, maths, results and
+  limits: `docs/NEURAL_DESIGN.md`; training lab: `ML/`.
+
+Everything is behind research switches without a parameter, until it has its place in the plug-in. No listening test yet, and the
+errors of the singers are simulated.
 
 ## [0.7.0] - 2026-12-22
 

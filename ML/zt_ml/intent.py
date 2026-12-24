@@ -179,9 +179,10 @@ class IntentNet(nn.Module):
         left = (cyy - 2 * factor * cny + factor ** 2 * cnn).clamp(min=0) + (my - mn - offset) ** 2
         return mn, offset, factor, torch.sqrt((W * left + d * c * c) / (W + d) + 1e-4), W
 
-    def last(self, real, full, span=32):
+    def last(self, real, full):
         """What the last real note before every place was (B, J, ROWS), everything after it being scraps: the sum over stretches i of
-        real_i full_i times (1 - real) of all those between, for the last `span` of them, in log2(span) steps."""
+        real_i full_i times (1 - real) of all those between, in log2(span) steps. In training the last 32 of them are enough."""
+        span = 32 if self.training else full.shape[1]
         shift = lambda v, k, fill: F.pad(v, (0, 0, k, 0), value=fill)[:, :v.shape[1]]
         what, none = shift(real[..., None] * full, 1, 0.0), shift(1 - real[..., None], 1, 1.0)
         k = 1

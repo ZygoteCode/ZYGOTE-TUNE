@@ -14,9 +14,10 @@ class SongFilter;
 /** Weights of the network that reads which note was meant (docs/NEURAL_DESIGN.md section 3; training: ML/zt_ml/intent.py).
     Read once, never changed, shared by all instances.
 
-    File: "ZTN2", then 32-bit integers: width d, rounds, heads, 1 for the network that reads a whole take, length of the
-    description, number of weights, number of check values; six floats (margins, guards and use, below); the description (JSON: data and their licences, training); the weights as 32-bit floats in the order of
-    load(); a check (stretches, looks and the answers of the training environment); an FNV-1a hash of all before it. */
+    File: "ZTN3", then 32-bit integers: width d, rounds, heads, 1 for the network that reads a whole take, length of the
+    description, number of weights, number of check values; four floats (guard and use, below); the description (JSON: data and
+    their licences, training); the weights as 32-bit floats in the order of load(); a check (stretches, looks and the answers of
+    the training environment); an FNV-1a hash of all before it. */
 struct IntentModel
 {
     static constexpr int kReach = 8, kWindow = 2 * kReach + 1, kRows = 72, kKeys = 24, kLeap = 16, kMixture = 4, kPoint = 32, kSmall = 16, kKinds = 2;
@@ -43,9 +44,9 @@ struct IntentModel
 
     int d = 0, rounds = 0, heads = 0;
     bool studio = false; // reads a whole take (TakeReader), not live
-    // Never hurting a singer in tune (ML/zt_ml/calibrate.py). Normal mode: another note than the nearest must be exp (margin) times more
-    // likely. Rescue: the nearest is exp (guard x how surely the singer sings in tune) times better. With a key set, with none.
-    std::array<float, 2> margin { 3.5f, 3.5f }, guard { 0.0f, 0.0f };
+    // Never hurting a singer in tune (ML/zt_ml/calibrate.py): in Rescue the nearest note is exp (guard x how surely the singer sings in
+    // tune) times better. With a key set, with none. In the normal mode no network is asked.
+    std::array<float, 2> guard { 0.0f, 0.0f };
     // Whether it was made for songs with a key set, and with none. Elsewhere the filter alone answers.
     std::array<bool, 2> use { true, true };
     std::string description;

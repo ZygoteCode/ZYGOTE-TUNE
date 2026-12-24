@@ -21,7 +21,10 @@ public:
         float gap = 1.0f;     // pause before it
     };
 
-    /** For every stretch, log probabilities of the notes from round (pitch) - 8 on; notes not allowed: -1e4. mask: allowed pitch classes
+    /** What is shorter is hardly ever a note of its own: the exact filter reads it, a network does no better (docs/NEURAL_DESIGN.md 7.3). */
+    static constexpr float kShort = 0.1f;
+
+    /** For every stretch, log probabilities of the notes from round (pitch) - 8 on; notes not allowed, or beyond any voice: -1e4. mask: allowed pitch classes
         from the tonic, all twelve when nobody set a key. bold: Rescue Amount (SongFilter::setBoldness). model: may be null, and a
         network made for live use is not used. */
     [[nodiscard]] static std::vector<IntentModel::Window> read (const std::vector<Stretch>& take, std::uint16_t mask, bool minor, float bold, const IntentModel* model);

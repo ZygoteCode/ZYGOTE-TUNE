@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from . import songs
+from . import exams, songs
 from .intent import NEVER, ROWS, IntentNet, nearest
 
 ABOUT = {
@@ -52,7 +52,7 @@ def checks(net, guard, use, count=6, length=120, seed=9):
     x["y"][0, high] = 85.7
     if not net.causal:
         x["heard"][0, high] = 85.7                                               # in the studio the question is the stretch itself
-    notes, logp, _, calm = copy.deepcopy(net).double()(**{k: v.double() if v.is_floating_point() else v for k, v in x.items()})
+    notes, logp, calm = exams.ask(copy.deepcopy(net).double(), {k: v.double() if v.is_floating_point() else v for k, v in x.items()})
     if net.causal:
         bonus = torch.where(x["mask"].all(1), guard[1], guard[0])[:, None] * calm
         logp = torch.log_softmax(logp + bonus[..., None, None] * (notes == nearest(x["heard"], x["mask"])[..., None]), -1)
@@ -66,14 +66,14 @@ def checks(net, guard, use, count=6, length=120, seed=9):
 
 
 def write(net, path, about, safety=None, use=(True, True)):
-    safety = safety or {"margin": [3.5, 3.5], "guard": [0.0, 0.0]}
+    guard = safety["guard"] if safety else [0.0, 0.0]
     text = json.dumps(ABOUT | about, ensure_ascii=False).encode("utf-8")
     weights = np.concatenate([p.detach().cpu().numpy().ravel() for p in ordered(net)]).astype("<f4")
     if len(weights) != sum(p.numel() for p in net.parameters()):
         raise SystemExit("a part of the network has no place in the file")
-    proof = checks(net, safety["guard"], use)
+    proof = checks(net, guard, use)
     c = net.config
-    data = b"ZTN2" + struct.pack("<7i", c["d"], c["layers"], c["heads"], int(not net.causal), len(text), len(weights), len(proof)) + struct.pack("<6f", *safety["margin"], *safety["guard"], *map(float, use)) + text + weights.tobytes() + proof.tobytes()
+    data = b"ZTN3" + struct.pack("<7i4f", c["d"], c["layers"], c["heads"], int(not net.causal), len(text), len(weights), len(proof), *guard, *map(float, use)) + text + weights.tobytes() + proof.tobytes()
     h = 14695981039346656037
     for b in data:
         h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF

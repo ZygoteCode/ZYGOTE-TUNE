@@ -57,9 +57,9 @@ difetti trovati corretti; 199 preset.
 13. ~~Latenza minima nel Live~~ (0.7.0, 2.4 ms a 48 kHz), ~~MIDI in uscita~~, ~~accordature e Scala~~, ~~armonie~~ (0.7.0).
     Idee aperte: armonie guidate da MIDI (accordi suonati), terza voce, armonie nel percorso Out Of Control; Rescue che
     impara più in fretta all'inizio senza costare ai cantanti intonati.
-14. **Nota intesa letta da tutta la canzone** (progetto e pilota pronti, [NEURAL_DESIGN.md](NEURAL_DESIGN.md)): memoria delle frasi,
-    tonalità e cantante stimati insieme, rete che decide di chi fidarsi. Resta: training vero sulla GPU, prove della sezione 8,
-    poi parametri, interfaccia e Studio.
+14. **Nota intesa letta da tutta la canzone** ([NEURAL_DESIGN.md](NEURAL_DESIGN.md)): memoria delle frasi, tonalità e cantante stimati insieme, due reti
+    allenate il 24 dicembre 2026 e promosse (dal vivo senza tonalità, ripresa intera). Resta: metterla nel plug-in (parametri, interfaccia, «rileggi la
+    ripresa» nello Studio, sessioni vecchie identiche) e le prove d'ascolto.
 15. **Timbro dopo la trasposizione**: il motore Standard lo cambia di 1.2–1.8 dB più di uno spostamento perfetto, il Live di 3–7 dB oltre mezza
     ottava (NEURAL_DESIGN, sezione 1). Filtro ad anello chiuso che confronta gli inviluppi delle armoniche di ingresso e uscita.
 16. Valutazione di ARA2 (da dichiarare solo dopo test reali); build macOS (richiede una macchina Apple).

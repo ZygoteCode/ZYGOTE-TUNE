@@ -1,6 +1,7 @@
 """The examination of the note-intent networks, in the questions the plug-in asks.
 
-    python -m zt_ml.exams [runs/<name>/net.pt ...] [--sets voices-live,songs-standard,corpus] [--device cuda] [--normal]
+    python -m zt_ml.exams [runs/<name>/net.pt ...] [--sets voices-live,songs-standard,corpus] [--device cuda] [--normal]     (--normal: the
+                                                                                    normal mode too, where no network is asked)
 
 voices, songs   what the C++ planner told and asked on 91 real recordings and 18 whole songs (build_replay.py), Live and Standard
 corpus          887 real tunes kept aside, sung by six kinds of people of the simulator (hearing.py for what is told and asked)
@@ -26,6 +27,8 @@ import torch
 from . import corpus, filter, hearing, intent, published, singer, songs
 
 AMOUNT = 0.6      # Rescue Amount, as the plug-in comes; the normal mode is 0
+MARGIN = 3.0      # how sure the filter must be in the normal mode (calibrate.py none; IntentDecoder::kMargin)
+SHORT = 0.1       # seconds: in a whole take what is shorter is hardly ever a note of its own, and the exact filter reads it (TakeReader::kShort)
 DATA = Path(__file__).resolve().parents[1] / "data"
 PEOPLE = {   # offset, intervals, error on a note of 0.45 s, share of it that comes back with the phrase, wander for each note (semitones)
     "trained": (0.0, 1.0, 0.08, 0.3, 0.010), "flat": (-0.55, 1.0, 0.18, 0.3, 0.02), "narrow": (0.2, 0.8, 0.18, 0.3, 0.02), "amateur": (-0.25, 0.95, 0.30, 0.4, 0.03),
@@ -142,17 +145,25 @@ def network(path, device="cpu"):
     return net
 
 
+def ask(net, x):
+    """Notes, their log p, and how sure it is of a singer in tune: what a network says, and in a whole take the exact filter of the scraps between
+    the notes, of which a network knows no more."""
+    notes, logp, _, calm = net(**x)
+    if not net.causal and not isinstance(net, Exact):
+        logp = torch.where((x["dur"] < SHORT)[..., None, None], Exact(False).to(calm)(**x)[1], logp)
+    return notes, logp, calm
+
+
 @torch.no_grad()
 def read(net, x):
-    """Notes, their log p, and how sure it is of a singer in tune, for all questions. Songs a network was not made for are read without it, as
-    in the plug-in; a batch is all of one case."""
+    """The same for all questions, a part at a time. Songs a network was not made for are read without it, as in the plug-in; a batch is all of
+    one case."""
     device, out = next(net.parameters()).device, []
     if not getattr(net, "use", (True, True))[bool(x["mask"].all())]:
         net = Exact(net.causal).to(device)
     part = 32 if device.type == "cpu" else 256
     for i in range(0, len(x["y"]), part):
-        notes, logp, _, calm = net(**{k: v[i:i + part].to(device) for k, v in x.items()})
-        out.append((notes.cpu(), logp.cpu(), calm.cpu()))
+        out.append(tuple(v.cpu() for v in ask(net, {k: v[i:i + part].to(device) for k, v in x.items()})))
     return tuple(torch.cat(p) for p in zip(*out))
 
 
@@ -161,10 +172,10 @@ def answers(net, x):
     return intent.choose(*read(net, x), x["heard"], x["mask"], net.guard)
 
 
-def careful(net, x, margin):
+def careful(net, x, margin=MARGIN):
     """What it would play in the normal mode, where nobody said anything of the singer."""
     notes, logp, _ = read(net, x | dict(bold=torch.zeros_like(x["bold"])))
-    return intent.overrule(notes, logp, x["seconds"], x["heard"], x["mask"], margin[bool(x["mask"].all())])
+    return intent.overrule(notes, logp, x["seconds"], x["heard"], x["mask"], margin)
 
 
 def difference(x_all, songs_, a, b, draws=2000):
@@ -220,26 +231,24 @@ def main():
     ap.add_argument("nets", nargs="*")
     ap.add_argument("--sets", default="voices-live,voices-live-free,songs-live,songs-live-free,corpus,corpus-free")
     ap.add_argument("--device", default="cpu")
-    ap.add_argument("--normal", action="store_true", help="the normal mode too, where the nearest note is left only when it is sure")
+    ap.add_argument("--normal", action="store_true", help="the normal mode too, where the nearest note is left only when the filter is sure")
     a = ap.parse_args()
     torch.set_num_threads(1)
     methods = [("nearest note", nearest), ("0.7.0, Rescue", released)]
-    plain = {causal: functools.partial(answers, Exact(causal).to(a.device)) for causal in (True, False)}
-    methods.append(("no network", lambda x: plain[x["heard"].shape[-1] > 1](x)))  # the studio asks once
+    alone = {causal: Exact(causal).to(a.device) for causal in (True, False)}
+    methods.append(("no network", lambda x: answers(alone[x["heard"].shape[-1] > 1], x)))          # the studio asks once
     for p in a.nets:
-        net = network(p, a.device)
-        methods.append((Path(p).parent.name, functools.partial(answers, net)))
-        safety = Path(p).parent / "safety.json"
-        if a.normal and safety.exists() and net.causal:
-            methods.append(("  normal mode, sure", functools.partial(careful, net, margin=json.loads(safety.read_text(encoding="utf-8"))["margin"])))
+        methods.append((Path(p).parent.name, functools.partial(answers, network(p, a.device))))
+    if a.normal:
+        methods.append(("normal mode", lambda x: careful(alone[True], x)))
     for s in a.sets.split(","):
-        said = {}
-        report(methods, [s], early=True, answered=said)
+        said, here = {}, [m for m in methods if m[0] != "normal mode" or "studio" not in s]
+        report(here, [s], early=True, answered=said)
         file = DATA / f"replay-{s.replace('studio', 'live')}.npz"
         if file.exists():
             z, sets = np.load(file), [x for _, x in SETS[s]()]
             names = [list(z["song"][z["singer"] == i]) for i in range(len(sets))]
-            for m, _ in methods[2:]:
+            for m, _ in here[2:]:
                 for other in ("0.7.0, Rescue", "no network")[:1 if m == "no network" else 2]:
                     print("  %s against %s: %+.1f points of the time, 95 %% between %+.1f and %+.1f" % (m.strip(), other, *difference(sets, names, said[s, m], said[s, other])), flush=True)
 

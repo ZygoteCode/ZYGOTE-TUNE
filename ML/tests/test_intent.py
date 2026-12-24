@@ -86,6 +86,8 @@ def exact():
     for b in range(2):
         for j in range(9):
             assert torch.allclose(G[b, j], sum((r[b, i] * torch.prod(1 - r[b, i + 1:j]) * f[b, i] for i in range(j)), torch.zeros(72, dtype=torch.float64)))
+    r, f = torch.full((1, 60), 0.01, dtype=torch.float64), torch.rand(1, 60, 72, dtype=torch.float64)      # scraps only: outside of training it looks as far back as the plug-in
+    assert torch.allclose(net.eval().last(r, f)[0, 59], sum(r[0, i] * torch.prod(1 - r[0, i + 1:59]) * f[0, i] for i in range(59)))
     print("mixture, its gradient and the chain of real notes: exact")
 
 

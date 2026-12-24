@@ -1,13 +1,13 @@
-"""Never hurting a singer in tune: how sure the network must be before it leaves the nearest note.
+"""Never hurting a singer in tune: how sure the plug-in must be before it leaves the nearest note.
 
 The nearest note is what every corrector plays and what a singer in tune wants. Two numbers, each with a key set and with none, both
 found on steady simulated singers, heard as the planner hears real ones, at every moment of every note:
 
-margin  normal mode: the network may choose another note only if it is at least exp(margin) times more likely. A larger margin can only
-        lower the harm (time where the nearest note was right and the network leaves it), so conformal risk control applies
-        (Angelopoulos et al. 2022): with n songs, the smallest number with (n mean harm + 1) / (n + 1) <= alpha keeps the expected harm on
-        the next such song under alpha, whatever the network is like. The 1 is what the promise costs: few songs make the margin so large
-        that nothing is ever overruled;
+margin  normal mode, where the filter answers alone: another note only if it is at least exp(margin) times more likely. A larger margin can
+        only lower the harm (time where the nearest note was right and it is left), so conformal risk control applies (Angelopoulos et
+        al. 2022): with n songs, the smallest number with (n mean harm + 1) / (n + 1) <= alpha keeps the expected harm on the next such
+        song under alpha, whatever decides. The 1 is what the promise costs: few songs make the margin so large that nothing is ever
+        overruled;
 guard   Rescue: the nearest note is exp(guard x how sure the filter is that this singer sings in tune) times better (intent.choose). Every
         bit of it is taken from those who need Rescue, so it is the smallest with which steady singers are on the right note as much of
         the time as with the published 0.7.0: not half a point less, with 95 % confidence, paired by song.
@@ -15,6 +15,7 @@ guard   Rescue: the nearest note is exp(guard x how sure the filter is that this
 On real recordings both are only measured.
 
     python -m zt_ml.calibrate runs/<name>/net.pt [--songs 3000] [--device cuda]          writes runs/<name>/safety.json, which export.py puts in the file
+                                                                                         (the guard: a network is asked in Rescue only)
     python -m zt_ml.calibrate none                                                      of the plug-in without a network: IntentDecoder.h, kGuard and kMargin
 """
 from __future__ import annotations
@@ -95,15 +96,15 @@ def main():
     a = ap.parse_args()
     if a.songs + 1 < 1 / MARGIN_HARM:
         sys.exit(f"{a.songs} songs cannot promise {MARGIN_HARM:.1%}: at least {int(1 / MARGIN_HARM)} are needed")
-    tasks = [(a.net, a.songs, a.device, free, normal) for free in (False, True) for normal in (True, False)]
+    tasks = [(a.net, a.songs, a.device, free, normal) for normal in ((True, False) if a.net == "none" else (False,)) for free in (False, True)]
     with ProcessPoolExecutor(4 if a.device == "cpu" else 2) as pool:             # one thread each; the songs are made on the processor
         found = list(pool.map(find, tasks))
     print("\n".join(text for _, text in found))
-    margin, guard = [found[0][0], found[2][0]], [found[1][0], found[3][0]]
+    guard = [number for number, _ in found[-2:]]
     if a.net == "none":
-        return print(f"kGuard {guard}, kMargin {margin}")
+        return print(f"kGuard {guard}, kMargin {[number for number, _ in found[:2]]}")
     out = Path(a.net).parent / "safety.json"
-    out.write_text(json.dumps({"margin": margin, "guard": guard}), encoding="utf-8")
+    out.write_text(json.dumps({"guard": guard}), encoding="utf-8")
     print(out)
 
 

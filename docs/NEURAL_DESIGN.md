@@ -1,11 +1,11 @@
 # ZYGOTE TUNE — Reti neurali: che cosa possono dare, come sono fatte, come si allenano
 
-Stato: filtro esatto, reti, simulatore, motore C++ (dal vivo e su una ripresa intera) e programma di training pronti e provati per intero, anche sulla
-scheda; **reti non ancora allenate sul serio**. Nel plug-in pubblicato non è cambiato nulla.
+Stato: filtro esatto, reti, simulatore, motore C++ (dal vivo e su una ripresa intera) pronti; **reti allenate il 24 dicembre 2026** (25 minuti) e promosse
+secondo le regole decise prima (sezione 8), pesi in `ML/weights`. Nel plug-in pubblicato non è cambiato nulla: tutto è ancora dietro interruttori di ricerca.
 
 **In breve.** Quasi tutto il guadagno viene dalla matematica esatta, che non ha bisogno di training: sulle canzoni intere, dal vivo, +2.1 punti del tempo
-cantato con la tonalità impostata e +11.7 senza, contro la 0.7.0. Le reti aggiungono poco, ma in modo misurabile, in due posti: dal vivo **senza
-tonalità** e **a ripresa finita**. Dal vivo con la tonalità non aggiungono niente, e lì non si usano (sezione 7.3).
+cantato con la tonalità impostata e +11.7 senza, contro la 0.7.0. Le reti aggiungono altri 2 punti in due posti: dal vivo **senza tonalità** (+13.6 in tutto) e
+**a ripresa finita** (+4.6 con la tonalità, +18.1 senza). Dal vivo con la tonalità, e in modalità normale, non aggiungono niente, e lì non si usano (sezione 7.3).
 
 ## 1. La domanda
 
@@ -99,6 +99,10 @@ E_k(n) = ½ s D_k(n) + ½ √s Σ_m P(m | y_l, stato) T_k(n | m)          m: la 
   che venne allora (in studio tre prima e tre dopo, contro tutto il resto della ripresa). In forma chiusa: su 100 melodie di training +0.5 punti (da +0.3
   a +0.8) con la tonalità e +0.3 senza; sulle canzoni intere +1.1 dal vivo e +1.3 in studio, per ogni tipo di cantante. Una rete pilota, dopo 1.75
   milioni di tratti, guardava il punto giusto della frase il 4 % del tempo;
+- **si decide per costo, non per probabilità**: fra le note possibili si prende quella con il minor costo atteso, dove uno sbaglio oltre i due semitoni conta una
+  volta e mezza gli altri; e la nota presa si lascia solo se un'altra costa meno di almeno 0.03 (su 1, il costo più grande) nei primi istanti e di 0.03 + 0.55 ×
+  **Syllable Hold** dopo mezzo secondo. Tenerla in base a quanto è più *probabile* l'altra, come fa la 0.7.0, conservava fino alla fine della sillaba note
+  lontane prese nei primi istanti (7.5);
 - **la stessa nota venti volte non sono venti prove**: con la tonalità impostata una nota ripetuta conta un quarto (un salmo su un tono solo faceva
   sembrare calante chi cantava giusto). Senza tonalità conta per intero: è lei a dire la tonalità;
 - **chi pesa la nota in corso**: con la tonalità, 32 stati estratti a passi regolari della cumulata bastano (sommarli tutti non cambia niente); senza,
@@ -154,6 +158,8 @@ statistica, non assoluta. Se nessun valore basta, il programma si ferma invece d
 sotto 0.3 semitoni, intervalli giusti). Ogni briciola di guardia è tolta a chi ha bisogno di Rescue, quindi si prende la più piccola con cui gli intonati
 stanno sulla nota giusta **quanto con la 0.7.0** (non mezzo punto di meno, con il 95 % di sicurezza, canzone per canzone). Prima si chiedeva un danno sotto
 il 2.5 %: la 0.7.0 stessa ne fa il 3.3 % con la tonalità e il 2.5 % senza, e obbedire costava 0.9 punti a tutti gli altri.
+
+In modalità normale decide il filtro da solo: con la rete live il margine necessario sale da 3 a 3.75 e il risultato non migliora (7.3).
 
 La promessa costa `1/N` del danno permesso: con 600 canzoni se ne mangiava quasi tutto, e il margine diventava così largo che con la tonalità impostata non
 si correggeva mai niente. Con 3000 la stessa promessa si mantiene con un margine utile (7.4). La calibrazione segue la regola del motore: dodici istanti
@@ -211,16 +217,18 @@ Quanto spesso l'altezza sentita dista più di mezzo semitono dalla nota, dopo ta
 | Dove | Chi decide | Che cosa decide | Latenza in più | Costo |
 |---|---|---|---|---|
 | Live, Standard, High, Ultra, tonalità impostata | filtro esatto | nota intesa, dal primo istante (col lookahead che c'è già, con più nota già sentita) | 0 | < 0.1 % di un core |
-| gli stessi, nessuna tonalità | filtro esatto e rete live | come sopra | 0 | < 0.3 % |
+| gli stessi in Rescue, nessuna tonalità | filtro esatto e rete live | come sopra | 0 | circa 0.3 % |
+| gli stessi in modalità normale | filtro esatto | se lasciare la nota più vicina | 0 | < 0.1 % |
 | Pitch Editing Studio | filtro esatto e rete studio, su tutta la ripresa (`TakeReader`) | bersaglio di ogni nota, modificabile a mano | – | in sottofondo |
 
-Ogni file di rete dice per quali canzoni è stata fatta (con la tonalità, senza); altrove il motore fa da sé.
+Ogni file di rete dice per quali canzoni è stata fatta (con la tonalità, senza); altrove il motore fa da sé. Nella ripresa intera i tratti sotto 0.1 s, che non
+sono quasi mai note, li legge il filtro: la rete non ne sa di più (7.3).
 
-Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura. Misurato nel motore C++ su un
-computer occupato: filtro 117 µs per tratto; rete da 36–85 mila pesi 180 µs per tratto e 6 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la
-stessa nota in 56 743 tratti su 56 749 (480 canzoni simulate, una rete live e una studio; gli altri sei sono pareggi, come 0.31017 contro 0.31010, che decide
-l'arrotondamento), e il filtro da solo in 319 260 su 319 265. File `ZTN2`, con pesi, canzoni di prova con le risposte (una con un suono più alto di ogni
-voce) e firma; un file rovinato viene rifiutato.
+Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura. Misurato nel motore C++ con le reti
+vere, da 577 mila pesi: 0.4 ms per tratto e 10 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la
+stessa nota in 56 836 tratti su 56 849 (480 canzoni simulate, le due reti allenate) e il filtro da solo in 319 260 su 319 265. Gli altri tredici, guardati uno per
+uno, sono pareggi: fra le due note (0.46291 contro 0.46283) o fra le due «ultime note vere» da cui la rete conta gli intervalli (0.2253 contro 0.2250). File
+`ZTN3`, con pesi, canzoni di prova con le risposte (una con un suono più alto di ogni voce) e firma; un file rovinato viene rifiutato.
 
 - **Rescue** (`rescueMemory`): Amount è il `b` della 3.1; **Learn** mescola la risposta con quella di un cantante mai sentito; accordi e guida come prima.
 - **Modalità normale** (`smartNotes`): la nota più vicina, tranne quando un'altra supera il margine; una nota messa al posto della più vicina si lascia
@@ -242,20 +250,19 @@ e non ha gradiente: ogni gruppo di canzoni si calcola una volta e serve per due 
 21 mila: il programma sceglieva un quarto della misura giusta del passo. (Le stime precedenti, 150–300 mila a occhio e 45–80 mila contando i byte,
 erano sbagliata la prima, appena ottimista la seconda: 43 mila senza riuso.)
 
-**Il piano**: 25 minuti di training, più 6 di contorno, misurati nella prova generale (`run_all --rehearse`, tutta la catena senza un errore).
+**Il training del 24 dicembre 2026**, dalle 20:11 alle 20:42: 30.9 minuti in tutto (previsti 31), nessuna interruzione, nessun numero perso.
 
 | Parte | Minuti |
 |---|---|
-| rete live, solo canzoni senza tonalità | **10**, poi si ferma l'orologio |
-| rete studio | **15**, poi si ferma l'orologio |
-| prima di ogni rete: tre sguardi alla scheda, scelta della misura del passo; esami tenuti da parte | 2.4 in tutto |
+| rete live, solo canzoni senza tonalità | **10.0** di training, 1105 passi, 36.2 milioni di tratti; 11.3 con la scelta della misura del passo e gli esami da parte |
+| rete studio | **15.0** di training, 1759 passi, 57.6 milioni di tratti; 16.1 in tutto |
 | calibrazione, esportazione, controllo in C++ | 0.5 |
-| esami, sulla scheda | 0.7 |
-| pianificatore C++ vero, sul processore | 2.3 |
+| esami, sulla scheda | 0.5 |
+| pianificatore C++ vero, sul processore | 2.5 |
 
-I minuti di training sono esatti a qualunque velocità; **quanto migliorano le reti no**, si sa solo dopo. Perché non di più: da mezzo minuto a tre la rete live
-passa da +1.5/+1.2 a +1.9/+1.9 punti, la studio da −1.1/+0.7 a +0.6/+2.7 sulle registrazioni; ma sulle canzoni simulate tenute da parte ogni raddoppio del
-tempo oltre i tre minuti vale ormai 0.1 punti. Dieci e quindici minuti sono due raddoppi abbondanti; quarantacinque non darebbero niente di misurabile.
+Canzoni mai sentite, tempo sulla nota giusta prima e dopo: live 75.1 → 76.9 %, studio 82.0 → 85.0 %. **Quanto serviva**: sugli esami veri la rete live era già
+arrivata dopo tre minuti (+1.9/+1.9, ora +2.0/+1.9); la studio no (canzoni intere −0.1/+0.1 dopo tre minuti, +1.0/+1.7 dopo quindici). Altri minuti non
+servirebbero: nell'ultimo quarto di ogni corsa il guadagno è di 0.1 punti.
 
 **Rispetto per il computer.** Parte solo se la scheda è libera (`--wait` aspetta, senza toccare gli altri programmi), salva ogni due minuti,
 riprende dopo uno spegnimento, torna all'ultimo stato buono se un numero smette di essere tale, si ferma se esiste `ML/runs/stop` (e una corsa fermata non
@@ -291,7 +298,7 @@ rifà. **Limite**: molta musica sacra e corale, poco pop.
 Facoltativo, non scaricato: Belyk, Johnson, Kotz 2018 (CC0, 3.4 GB), persone vere che imitano cantando melodie note, e la tabella pubblica di Dai
 2015 (39 cantanti, tre ripetizioni, 21 762 note): direbbero quanto degli errori si ripete.
 
-## 7. Risultati, prima del training vero
+## 7. Risultati
 
 ### 7.1 Come si misura
 Le domande sono quelle che il pianificatore C++ fa davvero (`ML/build_replay.py`): 91 registrazioni brevi (20 di canzoni vere, 71 di esercizi), 18 canzoni
@@ -318,39 +325,67 @@ confronto che conta per una rete è con **il plug-in senza rete**, non con la 0.
 
 | | preciso | calante | stretto | dilettante | scarso | perso |
 |---|---|---|---|---|---|---|
-| Rescue Live, tonalità: 0.7.0 → adesso | .957 → .965 | .926 → .942 | .878 → .913 | .863 → .887 | .673 → .725 | .488 → .523 |
-| Rescue Standard, tonalità | .967 → .973 | .937 → .952 | .895 → .925 | .868 → .896 | .677 → .729 | .491 → .524 |
-| Rescue Live, nessuna tonalità | .941 → .973 | .689 → .899 | .583 → .783 | .567 → .790 | .443 → .514 | .316 → .357 |
+| Rescue Live, tonalità: 0.7.0 → adesso | .957 → .966 | .926 → .944 | .878 → .910 | .863 → .889 | .673 → .726 | .488 → .514 |
+| Rescue Standard, tonalità | .967 → .973 | .937 → .954 | .895 → .926 | .868 → .899 | .677 → .731 | .491 → .516 |
+| Rescue Live, nessuna tonalità | .941 → .974 | .689 → .895 | .583 → .789 | .567 → .784 | .443 → .515 | .316 → .345 |
 | modalità normale Live, tonalità | .944 → .954 | .744 → .856 | .739 → .803 | .805 → .813 | .593 → .596 | .439 → .439 |
 | modalità normale Live, nessuna tonalità | .919 → .957 | .595 → .809 | .498 → .604 | .589 → .630 | .428 → .430 | .306 → .306 |
 
-E cambia nota dentro una nota meno spesso (0.67 volte al secondo invece di 0.87 per chi è preciso, in Live). Sulle 91 registrazioni, Rescue Standard è
-migliore per tutti e sei i cantanti; Live per cinque su sei alla pari o meglio (media +0.9), con «sempre fuori» −1.1. **Un peggioramento resta**: con chi
-canta male le note sbagliate di più di due semitoni sono un po' più della 0.7.0 (scarso 4.0 % contro 2.5 in Standard, 3.4 contro 3.3 in Live; instabile 3.6
-contro 2.7 e 4.0 contro 2.6). Erano di più (4.9 %, 4.7 %) prima che il motore scegliesse la nota di minor costo atteso invece della più probabile: uno sbaglio
-oltre i due semitoni conta una volta e mezza gli altri, quindi nel dubbio si resta dove l'errore sarebbe piccolo.
+E cambia nota dentro una nota meno spesso (0.66 volte al secondo invece di 0.87 per chi è preciso, in Live).
+
+**Note sbagliate di più di due semitoni.** Fino al 24 dicembre erano più della 0.7.0 con chi canta male (scarso 4.0 % del tempo contro 2.5, in Standard). Non le
+sceglieva il motore, le conservava il pianificatore: quasi due terzi di quelle in più stavano oltre i primi 0.2 s di una nota (scarso e instabile, Standard). Con la
+tenuta per costo (3.1), le cui soglie sono state scelte su 150 melodie di training e non sugli esami:
+
+| tonalità impostata, contro la 0.7.0 | nota giusta | oltre due semitoni |
+|---|---|---|
+| 150 canzoni di training, Standard | **+2.6** (da +1.4 a +3.7) | **−0.6** (da −1.1 a −0.1) |
+| 150 canzoni di training, Live | **+2.2** (da +0.9 a +3.3) | **−0.5** (da −0.9 a −0.0) |
+| 91 registrazioni, Standard | **+1.1** (da +0.2 a +2.1) | +0.1 (da −0.5 a +0.8): pari |
+| 91 registrazioni, Live | +0.7 (da −0.5 a +1.7) | +0.1 (da −0.5 a +0.6): pari |
+
+**Il motore sa quanto è sicuro.** Probabilità che dichiara per la nota scelta, e quanto spesso è giusta davvero, sulle 91 registrazioni (Live, tonalità): 0.36 → 0.34,
+0.46 → 0.43, 0.55 → 0.55, 0.65 → 0.67, 0.75 → 0.73, 0.85 → 0.84, 0.96 → 0.93. Appiattire le sue risposte le peggiora: gli sbagli che restano non vengono da troppa
+sicurezza.
 
 ### 7.3 Che cosa aggiungono le reti
-Pilota da mezzo minuto a tre sulla scheda e da 16 minuti sul processore. Differenza dal plug-in senza rete:
+Le due reti del 24 dicembre. Differenza **dal plug-in senza rete**, e sotto dalla 0.7.0:
 
 | Rete | registrazioni, tonalità | canzoni, tonalità | registrazioni, nessuna | canzoni, nessuna |
 |---|---|---|---|---|
-| live, tutte le canzoni (tre piloti, da 1.7 a 12.6 milioni di tratti) | da −0.8 a −0.5 | da −1.5 a −0.8 | da +1.5 a +1.7 | da +1.2 a +1.8 |
-| **live, solo senza tonalità**, 3 minuti | – | – | **+1.9** (da +1.2 a +2.7) | **+1.9** (da +1.0 a +2.8) |
-| **studio**, 3 minuti | +0.6 (da −0.3 a +1.4) | −0.1 (da −0.5 a +0.4) | **+2.7** (da +1.6 a +3.9) | +0.1 (da −1.4 a +1.4) |
+| **live**, 10 minuti | – | – | **+2.0** (da +1.3 a +2.8) | **+1.9** (da +0.6 a +3.1) |
+| **studio**, 15 minuti | +1.1 (da −0.2 a +2.2) | **+1.8** (da +0.9 a +2.7) | **+2.5** (da +1.2 a +4.0) | **+2.0** (da +0.0 a +3.7) |
+| live contro la 0.7.0 | – | – | **+5.2** (da +4.3 a +6.2) | **+13.6** (da +11.4 a +15.9) |
+| studio contro la 0.7.0 | **+2.8** (da +1.3 a +4.2) | **+4.6** (da +3.2 a +5.7) | **+9.7** (da +8.2 a +11.1) | **+18.1** (da +15.3 a +20.9) |
 
-- **Dal vivo con la tonalità impostata una rete non aggiunge niente**, qualunque sia il training: il filtro è già al tetto della sezione 2, e ciò che la rete
-  impara in più è il simulatore, non le voci. Lì non si usa.
-- Senza tonalità aggiunge soprattutto a chi sbaglia molto (scarso +4, perso +4 punti) e toglie poco a chi è preciso sulle canzoni sintetiche (−1.0), non sulle
-  registrazioni (+0.5).
+**Nel pianificatore C++ vero**, canzoni intere, senza rete → con la rete:
+
+| | preciso | calante | stretto | dilettante | scarso | perso |
+|---|---|---|---|---|---|---|
+| Rescue Live, nessuna tonalità | .974 → .964 | .895 → .907 | .789 → .790 | .784 → .822 | .515 → .559 | .345 → .389 |
+| Rescue Standard, nessuna tonalità | .984 → .977 | .918 → .916 | .793 → .797 | .784 → .828 | .518 → .562 | .346 → .394 |
+| ripresa riletta, tonalità | .975 → .975 | .960 → .965 | .948 → .957 | .917 → .935 | .758 → .802 | .515 → .555 |
+| ripresa riletta, nessuna tonalità | .987 → .987 | .971 → .976 | .901 → .901 | .841 → .878 | .577 → .592 | .374 → .432 |
+
+Sulle 91 registrazioni senza tonalità, contro la 0.7.0: nota giusta **+4.9** punti in Live (da +3.5 a +6.2) e in Standard (da +3.6 a +6.1), note oltre due semitoni pari
+(+0.05 e +0.15, zero dentro l'intervallo). Il motore da solo ne ha un po' di più (+0.6): la rete le toglie.
+
+- **Dal vivo con la tonalità impostata una rete non aggiunge niente**, qualunque sia il training (tre piloti: da −1.5 a −0.5 punti): il filtro è già al tetto della
+  sezione 2, e ciò che la rete impara in più è il simulatore, non le voci. Lì non si usa.
+- **In modalità normale nemmeno**: registrazioni +0.3 in Live e +0.1 in Standard, canzoni −0.4 e −0.8. Lì decide il filtro da solo.
+- Aggiunge soprattutto a chi sbaglia molto. A chi è preciso, dal vivo, negli esami toglie un punto sulle canzoni disegnate, tutto nei primi 0.1 s di ogni nota, e ne dà
+  quasi uno sulle registrazioni; nel pianificatore resta comunque sopra la 0.7.0 (.964 contro .941 e .977 contro .956).
+- **Ripresa intera, frammenti**: sulle canzoni disegnate la rete studio perdeva 1.2 punti sulla 0.7.0 con chi canta giusto, tutti nei tratti sotto 0.1 s (3 % del tempo: giusti
+  uno su tre, contro i tre su quattro del filtro); sopra, nessuno. Li legge il filtro: chi canta giusto torna a .991 (0.7.0: .990), il guadagno sulle canzoni sale da +1.0 a +1.8 e sulle
+  registrazioni non cambia.
 - Sulle 20 canzoni vere cantate da persone vere, il motore esatto senza rete è **pari** alla 0.7.0 con la tonalità (70.4 e 70.4; meglio nei primi 100 ms, 67 contro
   64, appena peggio dopo, 70.7 contro 71.4) e migliore senza (60.0 contro 56.8).
 
 ### 7.4 Chi canta giusto
-3000 canzoni di cantanti simulati intonati, motore senza rete, Live: in Rescue sulla nota giusta 0.4 punti in più della 0.7.0 con la tonalità e 4.8 senza,
+3000 canzoni di cantanti simulati intonati, Live: in Rescue sulla nota giusta 0.4 punti in più della 0.7.0 con la tonalità, 4.8 senza, 6.2 senza e con la rete,
 quindi nessuna protezione (`g` = 0); in modalità normale danno dello 0.16 % e dello 0.14 % del tempo con `τ` = 3 (promesso: 0.2 %).
 
-### 7.5 Errori trovati prima del training
+### 7.5 Errori trovati
 I numeri dei primi piloti, in questo documento fino al 23 dicembre, venivano da esami troppo gentili e sono stati tolti.
 
 | Errore | Effetto |
@@ -378,6 +413,9 @@ I numeri dei primi piloti, in questo documento fino al 23 dicembre, venivano da 
 | canzoni in cui nessuna nota si ferma: il laboratorio lo sapeva dal primo istante, il plug-in non può | 1.7 % delle canzoni simulate sentite in modo diverso |
 | frammenti simulati oltre la portata del rilevatore (2500 Hz); per quelli il C++ dava alla rete un numero senza senso | il resto della canzone rovinato, una volta su duemila; mai con una voce |
 | C++ e laboratorio confrontati su sei canzoni sempre uguali | i due errori qui sopra, invisibili fino al 24 dicembre |
+| *dopo il training:* la nota presa nei primi istanti tenuta per probabilità e non per costo | note oltre due semitoni tenute per tutta la sillaba |
+| la rete studio leggeva anche i frammenti fra una nota e l'altra | −1.2 punti sulla 0.7.0 con chi canta giusto, sulle canzoni disegnate |
+| oltre 32 frammenti di fila il laboratorio dimenticava l'ultima nota vera, il plug-in no | probabilità un po' diverse in qualche canzone simulata; nessuna nota diversa |
 
 ## 8. Quando una rete entra nel plug-in
 
@@ -393,10 +431,22 @@ Deciso prima del training. Il motore esatto entra comunque: non ha bisogno di re
 
 Vale per ogni rete e per ogni caso (con la tonalità, senza): dove un punto manca, lì si usa il motore esatto da solo, e lo si scrive.
 
+**Verdetto del 24 dicembre 2026:**
+
+| | 1 esami | 2 pianificatore | 3 intonati | 4 spento = 0.7.0 | 5 costo | |
+|---|---|---|---|---|---|---|
+| live, Rescue, nessuna tonalità | sì, tutti e due | sì, +2.2 in media, ogni cantante sopra la 0.7.0 | sì: .930 contro .924, .965 contro .930 | sì | sì, circa 0.3 % | **entra** |
+| live, Rescue, con la tonalità | no (piloti) | – | – | – | – | motore da solo |
+| live, modalità normale | – | no: −0.4 e −0.8 sulle canzoni | – | – | – | motore da solo |
+| studio, con la tonalità | sì: canzoni sopra lo zero, registrazioni a cavallo | sì, +1.9, nessun cantante peggiora | sì: .979 contro .961, .991 contro .990 | sì | in sottofondo | **entra** |
+| studio, nessuna tonalità | sì, tutti e due | sì, +1.9, nessun cantante peggiora | sì: .944 contro .945 (pari), .988 contro .956 | sì | in sottofondo | **entra** |
+
+La regola dei frammenti (7.3) è stata aggiunta dopo aver visto gli esami: toglie la rete da dove perdeva, non sceglie fra reti diverse.
+
 ## 9. Limiti
 
 - Il simulatore è il limite delle reti: più training le avvicina a lui, non alle voci vere.
-- Note sbagliate di più di due semitoni: ancora un po' più frequenti della 0.7.0 con chi canta male (7.2). Da togliere prima di un'uscita.
+- Note sbagliate di più di due semitoni: con la tonalità pari alla 0.7.0; senza tonalità pari con la rete, 0.6 punti del tempo in più senza (7.2, 7.3).
 - Cantanti **simulati**: il canto vero di persone stonate con la melodia nota è stato cercato e, libero, quasi non esiste.
 - «Sbaglia in modo diverso ogni volta» è vero in media; chi sbaglia sempre uguale non verrà corretto dalla memoria (e nemmeno peggiorato).
 - La prima volta che una frase viene cantata non c'è nulla da ricordare: lì contano solo cantante e tonalità.

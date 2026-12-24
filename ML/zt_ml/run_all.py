@@ -67,7 +67,7 @@ def main():
              ("the same answers in the C++ engine", [(w.stem, [str(RENDER), "--check-model", str(w)]) for w in (weights, whole)], None, []),
              ("exams", exam(live, "voices-live-free", "songs-live-free", "corpus-free") + exam(studio, "voices-studio", "voices-studio-free", "songs-studio", "songs-studio-free", "corpus-studio"), None, []),
              ("the real planner", [song("Rescue", m, old, exact, *free(old, exact, f"{exact} model={weights}")) for m in ("live", "standard")]
-              + [song("normal mode", "live", normal, sure, *free(normal, sure, f"{sure} model={weights}"))]
+              + [song("normal mode", "live", normal, sure, *free(normal, sure))]
               + [song("the take read again", "standard", f"{exact} take=1", f"{exact} take=1 model={whole}", *free(f"{exact} take=1", f"{exact} take=1 model={whole}"))]
               + [("91 recorded melodies", bench("run_rescue_benchmark.py", "--modes", "standard,live", "--workers", "2", old, exact, normal, sure))], None, [])]
     begin, took = time.time(), {}

@@ -326,8 +326,9 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
             std::vector<float> notes;
             for (std::size_t j = 0; j < read.size(); ++j)
             {
-                const auto best = (int) (std::max_element (read[j].begin(), read[j].end()) - read[j].begin());
-                notes.insert (notes.end(), { stretches[5 * j], sung[j].seconds, sung[j].gap, (float) ((int) std::nearbyint (sung[j].pitch) - 8 + best + origin) });
+                const auto best = std::max_element (read[j].begin(), read[j].end());
+                const int from = *best > -1.0e3f ? (int) (best - read[j].begin()) - 8 : 0; // no note there at all: as sung
+                notes.insert (notes.end(), { stretches[5 * j], sung[j].seconds, sung[j].gap, (float) ((int) std::nearbyint (sung[j].pitch) + from + origin) });
             }
             std::ofstream told (fs::path (outDir) / entry.path().stem().concat (".take"), std::ios::binary);
             told.write (reinterpret_cast<const char*> (notes.data()), (std::streamsize) (notes.size() * sizeof (float)));
