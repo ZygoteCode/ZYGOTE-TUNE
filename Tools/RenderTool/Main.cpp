@@ -377,12 +377,17 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
                 heard = s.count;
                 for (double x : { (double) f.time / 48000.0, s.cents, s.seconds, s.gap, s.steady })
                     stretches.push_back ((float) x);
-                // the key so far: of the detector (sure of itself, which, how likely), of who reads the song (which, how likely its notes are the right ones)
+                // the key so far: of the detector (sure of itself, which, how likely), of who reads the song and of who only looks for the key (which, how likely its
+                // notes are the right ones)
                 const auto found = planner.getKeyEstimate();
-                const auto& k = planner.getIntent().getFilter().keys();
-                const auto best = (std::size_t) (std::max_element (k.begin(), k.end()) - k.begin());
-                for (double x : { (double) f.time / 48000.0, found.confident ? 1.0 : 0.0, (double) (found.top[0].root + (found.top[0].minor ? 12 : 0)), found.top[0].probability, (double) best,
-                                  (double) (k[best] + k[best < 12 ? 12 + (best + 9) % 12 : (best + 3) % 12]) })
+                std::vector<double> told { (double) f.time / 48000.0, found.confident ? 1.0 : 0.0, (double) (found.top[0].root + (found.top[0].minor ? 12 : 0)), found.top[0].probability };
+                for (const auto* k : { &planner.getIntent().getFilter().keys(), &planner.getIntent().getFilter().found() })
+                {
+                    const auto best = (std::size_t) (std::max_element (k->begin(), k->end()) - k->begin());
+                    told.push_back ((double) best);
+                    told.push_back ((double) ((*k)[best] + (*k)[best < 12 ? 12 + (best + 9) % 12 : (best + 3) % 12]));
+                }
+                for (double x : told)
                     keys.push_back ((float) x);
             }
             if (const auto& l = planner.getIntent().lastLook(); l.count != looked)

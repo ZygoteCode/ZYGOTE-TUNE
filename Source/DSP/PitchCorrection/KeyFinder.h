@@ -31,13 +31,12 @@ public:
     void hear (const std::array<float, SongFilter::kKeys>* track, double seconds) noexcept;
     [[nodiscard]] Answer answer() const noexcept;
 
-    // When it is sure enough (docs/VALIDATION.md): right to a semitone in 95 and 82 % of two songs sung by people who were never trained, half a minute
-    // of each. A track says it alone sooner.
-    static constexpr double kSure = 0.99, kTrackSure = 0.85, kTrackSeconds = 10.0;
+    // When it is sure enough (docs/VALIDATION.md): of two songs sung without accompaniment by people who are not singers, the key is right to a semitone in 87 and
+    // 74 %, wrong in 8 and 13, after half a minute. A track says it sooner.
+    static constexpr double kSure = 0.95, kTrackSure = 0.85, kTrackSeconds = 10.0;
     static constexpr int kNotes = 16;
 
 private:
-    [[nodiscard]] static Answer best (const std::array<float, SongFilter::kKeys>& p) noexcept;
     SongFilter filter;
     std::array<float, SongFilter::kKeys> track {};
     double trackSeconds = 0.0;
