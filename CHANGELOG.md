@@ -6,6 +6,42 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 
 ## [Unreleased]
 
+ZYGOTE TUNE now reads the song. It finds which note every note was meant to be from everything sung so far - who is singing, in which key, where the
+melody goes, what the backing track plays - also when nobody sets a key. The voice keeps its colour better, and all of it takes a quarter less processor than 0.7.0.
+
+### Added
+- **SMART NOTES** (on in new instances). An exact engine finds the singer's habits, the key of the song and the way the melody moves together. In the normal
+  mode it leaves the nearest note only when another one is far more likely; in Rescue it takes Rescue Amount as what is known of the singer, and when it is
+  unsure it plays a note where a mistake would be small. With no key set it finds the key by itself, keeps one name for every note, follows a singer whose
+  reference drifts by semitones in a song, and a song that changes key. Two small networks, trained on public-domain melodies and simulated singers, add what
+  the engine cannot see, only where they were shown to help: Rescue with no key set, and whole takes.
+- **A SONG page**: SMART NOTES, LISTEN TO TRACK and FOLLOW ITS TUNING, with the key that was found, what is known of the singer and what is heard of
+  the backing track. Off in sessions saved before, which sound as they did. A preset never changes them.
+- **Listening to the backing track.** With the track in the side-chain ZYGOTE TUNE hears which
+  notes and chords it plays, in which key, and how it is tuned, and follows it when it changes key. With no key set, the notes of the song are named by that key,
+  never taken for certain; the chord under every note says which notes are likelier; and the note grid follows a track that is not at A = 440 Hz. No
+  network: exact probabilities, with a few hundred numbers learned from public-domain accompaniments.
+- **READ TAKE** in the Pitch Editing Studio: one button finds the note every captured note was meant to be, reading the whole take at once, before a note and
+  after it. A note that was two is divided; notes edited by hand stay as they are; the ones it is unsure of are marked. A note that was read only tells the
+  engine which note it is: Retune, Strength and everything else stay with the knobs. A song of four minutes takes about a second.
+- **What is known of the song is saved with the session**: the singer, the key and the backing track are known before the first note when it is
+  opened again. START AFRESH forgets them.
+
+Share of the sung time on the note that was meant, 0.7.0 and now, without any network:
+
+| 78 recordings of 39 people, singers and not, two whole songs | nearest note | Rescue of 0.7.0 | now |
+|---|---|---|---|
+| live, key set | 85.1 % | 92.2 % | **93.9 %** |
+| live, no key set | 68.3 % | 67.6 % | **84.3 %** |
+| whole take (READ TAKE), key set | 86.6 % | 93.6 % | **96.6 %** |
+| whole take, no key set | 71.2 % | 70.8 % | **90.9 %** |
+
+| Backing track, simulated singers over accompaniments played by synthetic instruments | right |
+|---|---|
+| nobody sets a key | 55 % |
+| the right key set by hand | 77 % |
+| a track in the side-chain, no key set | **80 %** |
+
 ### Changed
 - **Standard, High and Ultra keep the colour of the voice.** Moving a voice by whole periods weakens some of its harmonics, by an
   amount that can be calculated exactly from the voice itself; it is now given back, by a filter that turns no phase and so costs
@@ -13,45 +49,20 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
   before, 1.3 - 1.5 dB now for corrections up to a tone, where an ideal shift measures 1.1 - 1.3. No added latency.
 - **Cleaner note edges** in the same modes: the tuned voice fades into the dry signal outside the note, not on its edge, where two
   pitches used to beat.
-- **Less processor**: Standard takes 29 % less than in 0.7.0, the new voice engine included, Live 12 % less (cycles of the process, a minute of
-  stereo singing at 48 kHz). The transforms and the loops of the pitch analysis use vector instructions, doing the same operations in the same order.
-- Sessions saved with 0.5.0 - 0.7.0 keep the sound of 0.7.0, byte for byte.
+- **Less processor**: a minute of stereo singing at 48 kHz takes 29 % fewer cycles in Standard and 25 % fewer in Live than in 0.7.0, as the plug-in opens, Smart Notes
+  and the new voice engine included. The transforms and the loops of the pitch analysis use vector instructions, doing the same operations in the same order.
+  Reading the song never fills an audio block: its work is done in small pieces between two frames of the analysis, and the longest block is as long as before.
 - **FIND KEY** asks the engine that reads the song, and the backing track when there is one. On the same 78 recordings the key it sets is right to a
-  semitone in 95 and 82 % of the two songs, where that of 0.7.0 was in 74 and 54 %; it takes about 25 seconds instead of 12 and shows meanwhile what it
-  thinks. It no longer matters which key is set when it is asked.
+  semitone in 87 and 74 % of the two songs (0.7.0: 74 and 54 %) and wrong in 8 and 13 % (26 and 46 %); it takes about half a minute instead of 12 seconds, shows meanwhile
+  what it thinks, and sets nothing when it is not sure. It no longer matters which key is set when it is asked.
+- 97 parameters. The side-chain input is called *Guide / Track*.
+- Sessions saved with 0.5.0 - 0.7.0 keep the sound of 0.7.0, byte for byte, until they are moved to the new one with a click.
 
-### Added
-- **A SONG page**: SMART NOTES, LISTEN TO TRACK and FOLLOW ITS TUNING, with the key that was found, what is known of the singer and what is heard of
-  the backing track. On in new instances; off in sessions saved before, which sound as they did. A preset never changes them.
-- **What is known of the song is saved with the session**: the singer, the key and the backing track are known before the first note when it is
-  opened again. START AFRESH forgets them.
-- **READ TAKE** in the Pitch Editing Studio: one button finds the note every captured note was meant to be, reading the whole take at once - the
-  singer, the key, how the melody moves, the phrases that come back and the backing track, before a note and after it. A note that was two is
-  divided; notes edited by hand stay as they are; the ones it is unsure of are marked. A note that was read only tells the engine which note
-  it is: Retune, Strength and everything else stay with the knobs. Share of the sung time on the right note, 78 recordings of 39 people who are not
-  singers, nearest note and READ TAKE: 84 and 96 % with the key set, 68 and 90 % with none. A song of four minutes takes about a second.
-- **Listening to the backing track.** With the track in the side-chain ZYGOTE TUNE hears which
-  notes and chords it plays, in which key, and how it is tuned. With no key set, the notes of the song are named by that key, never taken for
-  certain; the chord under every note says which notes are likelier; and the note grid follows a track that is not at A = 440 Hz. No
-  network: exact probabilities, with a few hundred numbers learned from public-domain accompaniments. Share of the sung time on the right note
-  with nobody setting a key, simulated singers over accompaniments played by synthetic instruments: 55 % without the track, 80 % with it (52 and
-  77 % in modern songs); setting the right key by hand gives 77 - 78 %.
-- **Research: which note was meant, read from the whole song.** An exact engine finds the singer's habits, the key of the song
-  and the way the melody moves together, also when the scale is left on Chromatic; it expects a phrase that comes back, keeps
-  one name for every note when no key is set, takes Rescue Amount as what is known of the singer, and in the normal mode
-  leaves the nearest note only when another is far more likely. When it is unsure it plays a note where a mistake would be
-  small. A whole take can be read again from both ends. It needs no training.
-- The exact engine follows a singer whose reference drifts, and keeps the key it has found wherever the singer goes. On 78 recordings of 39 real people
-  singing two whole songs, share of the time on the right note, 0.7.0 and now: 92 and 94 % live with a key set, 94 and 97 % for a whole take; with no key
-  set 67 and 85 % live, 70 and 89 % for a whole take.
-- **Research: two small networks that start from there**, trained in 25 minutes on 21,945 real public-domain melodies (from
-  PDMX, CC BY 4.0) and simulated singers, and accepted by the rules written down before the training: one for Rescue with no
-  key set, live, one for whole takes. Elsewhere they add nothing and are not used. Compared with Rescue of 0.7.0, share of the
-  sung time on the note that was meant, 18 whole songs and 91 recordings: with no key set +13.6 and +5.2 points live, +18.1 and
-  +9.7 for a whole take; with a key set +4.6 and +2.8 for a whole take. Weights in `ML/weights`; design, maths, results and
-  limits: `docs/NEURAL_DESIGN.md`; training lab: `ML/`.
-
-No listening test yet.
+### Known limits
+- With no key set and no backing track, a singer who is far off key and squeezes the intervals may be read a semitone away for the whole song: from the voice alone
+  it is the same song in another key. Setting the key, or sending the track to the side-chain, removes the doubt.
+- A singer who is far off key is followed badly for the rest of a song that goes up by a semitone, unless the track is heard.
+- No listening test yet.
 
 ## [0.7.0] - 2026-12-22
 

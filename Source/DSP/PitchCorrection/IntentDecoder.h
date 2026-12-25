@@ -93,7 +93,7 @@ private:
 
     // Of the filter alone, with a key set and with none (ML/zt_ml/calibrate.py): IntentModel::guard, and how many times more likely, as a
     // logarithm, another note than the nearest must be in the normal mode.
-    static constexpr std::array<float, 2> kGuard { 0.0f, 0.0f }, kMargin { 3.0f, 3.0f };
+    static constexpr std::array<float, 2> kGuard { 0.0f, 0.0f }, kMargin { 3.5f, 3.25f };
     void arrive (double gap) noexcept;
     static constexpr float kGross = 0.5f; // how much more than another a mistake of over two semitones costs
     struct Reading

@@ -168,6 +168,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--wait", action="store_true", help="start when the graphics card is free")
     ap.add_argument("--fresh", action="store_true", help="forget an interrupted run with this name")
+    ap.add_argument("--modern", type=float, default=0.35, help="share of modern music among the real melodies")
     ap.add_argument("--real", type=float, default=0.65, help="share of real melodies (ML/data/melodies.npz, made by build_corpus.py)")
     a = ap.parse_args()
     if a.device == "cpu":
@@ -203,7 +204,7 @@ def main():
         step, seen, spent = load()
         gen.manual_seed(a.seed + 1000 + step)                                    # other songs than those already heard
         print(f"goes on from step {step}, {spent / 60:.1f} minutes", flush=True)
-    bank = corpus.Bank(a.device) if a.real > 0 else None                          # stops here if the bank is not there
+    bank = corpus.Bank(a.device, share=a.modern) if a.real > 0 else None                          # stops here if the bank is not there
     source = Songs(a.notes or 1152, gen, a.device, a.studio, bank, a.real, a.tries, LENGTHS if cuda else SHORTER, a.again, a.unset)
     aside = torch.Generator(a.device).manual_seed(777)
     held = corpus.Bank(a.device, exam=True) if corpus.BANK.exists() else None     # real tunes no network has seen

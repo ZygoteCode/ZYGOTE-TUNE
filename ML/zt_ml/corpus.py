@@ -49,6 +49,16 @@ EXAMS = re.compile(r"twinkle|vous dirai|morgen kommt der weih|ode to joy|ode an 
                    r"mary had a little|london bridge|clair de la lune|wiegenlied|brahms.*(lullaby|cradle)|(lullaby|cradle).*brahms|oh!? susanna|happy birthday|tanti auguri|greensleeves|"
                    r"what child is this|god rest (ye|you)|johnny comes|marching home|caro mio ben|dona nobis pacem", re.I)
 SHORTEST, LONGEST = 20, 600                 # notes in a line
+# What people sing today, by the genres of the collection: one line in thirty of what it holds, far more of what a pitch corrector hears (Bank, share).
+MODERN = {"pop", "rock", "soundtrack", "jazz", "electronic", "rbfunksoul", "hiphop", "metal", "country", "disco", "blues", "reggaeska"}
+
+
+def modern(files):
+    """Of every file of the collection, whether its music is of a modern genre."""
+    csv.field_size_limit(1 << 24)
+    with open(SOURCE / "PDMX.csv", encoding="utf-8", newline="") as f:
+        kind = {r["mid"].removeprefix("./"): bool({g.strip() for g in (r["genres"] or "").split("-")} & MODERN) for r in csv.DictReader(f)}
+    return np.array([kind.get(f, False) for f in files])
 
 
 def table():
@@ -307,7 +317,7 @@ def arrange():
     exam -= gone
     join = lambda name: np.concatenate([raw[name][at[k]:at[k + 1]] for k in chosen])
     size = np.array([len(note[k]) for k in chosen])
-    np.savez_compressed(BANK, start=np.concatenate([[0], np.cumsum(size)]), **{n: join(n) for n in ("note", "dur", "gap", "place")}, **{n: raw[n][chosen] for n in ("mask", "minor", "inside", "lead")},
+    np.savez_compressed(BANK, modern=modern([titles[song[k]][0] for k in chosen]), start=np.concatenate([[0], np.cumsum(size)]), **{n: join(n) for n in ("note", "dur", "gap", "place")}, **{n: raw[n][chosen] for n in ("mask", "minor", "inside", "lead")},
                         tune=group[song[chosen]].astype(np.int32), exam=np.array([int(group[song[k]]) in exam for k in chosen]))
     BANK.with_suffix(".sources.json").write_text(json.dumps([dict(zip(("file", "title", "composer", "licence"), titles[song[k]])) for k in chosen], ensure_ascii=False), encoding="utf-8")
     print(f"{BANK.name}: {len(chosen)} lines of {len({int(group[song[k]]) for k in chosen})} tunes ({len(exam)} kept for the exams), {size.sum()} notes, "
@@ -316,9 +326,9 @@ def arrange():
 
 class Bank:
     """The bank on the training device, with the interface of melody.generate(places=True). A song shorter than what is asked
-    starts again: another verse. exam: the tunes kept aside, never drawn otherwise."""
+    starts again: another verse. exam: the tunes kept aside, never drawn otherwise. share: how much of what is drawn is modern music (None: as much as there is)."""
 
-    def __init__(self, device="cpu", exam=False, path=None):
+    def __init__(self, device="cpu", exam=False, path=None, share=None):
         import torch                                                             # the builder runs without it
         if not Path(path or BANK).exists():
             raise SystemExit("no bank of melodies: scripts\\fetch_datasets.ps1 -Only pdmx, then .venv\\Scripts\\python.exe -I ML\\build_corpus.py")
@@ -327,6 +337,9 @@ class Bank:
         size = np.diff(z["start"])[lines]
         _, tune, count = np.unique(z["tune"][lines], return_inverse=True, return_counts=True)
         weight = np.sqrt(np.minimum(size, 300)) * np.where(z["lead"][lines], 1.0, 0.5) / count[tune]   # every tune counts once, however often it was printed
+        if share is not None:
+            new = z["modern"][lines]
+            weight = weight * np.where(new, share / weight[new].sum(), (1 - share) / weight[~new].sum())
         t = lambda x, kind: torch.as_tensor(x.astype(kind), device=device)
         self.start, self.size, self.weight = t(z["start"][lines], np.int64), t(size, np.int64), t(weight, np.float32)
         self.note, self.place = t(z["note"], np.uint8), t(z["place"], np.int32)

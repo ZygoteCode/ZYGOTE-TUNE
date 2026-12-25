@@ -493,3 +493,71 @@ l'arrotondamento delle FFT nuove dell'analizzatore. Confronto con il renderer de
   MIDI OUT, accordature (mappa e inversa, naturale e Rast in Live e Standard, file Scala), armonie (intervalli di scala,
   voce reale in Live e Standard, voci spente).
 - Ancora da fare: prove d'ascolto, cantanti stonati veri, armonie e accordature in sessioni vere.
+
+### 8.13 v0.8.0 — la canzone letta, la base ascoltata, il timbro (in corso: mancano le reti riallenate)
+
+Tutto con il motore esatto, senza reti, tranne dove è scritto. Esami e metodo: [NEURAL_DESIGN](NEURAL_DESIGN.md) 7; che cosa aggiungono le reti: 7.3.
+
+#### Sessioni vecchie
+
+| | |
+|---|---|
+| rese audio con il suono della 0.7.0 (sessioni 0.5.0–0.7.0), 12 brani, Live, Standard e High | 36 su 36 identiche byte per byte |
+| piani del correttore, 91 melodie × 6 cantanti | 546 su 546 identici |
+| sessioni prima della 0.5.0, Out Of Control | come nella 0.7.0 (prove automatiche) |
+
+#### Nota giusta nel pianificatore vero
+
+18 canzoni intere, quota del tempo cantato sulla nota intesa; da preciso, calante, intervalli stretti, dilettante, scarso, perso (`run_song_benchmark.py`):
+
+| | 0.7.0 | ora |
+|---|---|---|
+| Live, tonalità, modalità normale | .944 .744 .739 .805 .593 .439 | **.953 .831 .793 .812 .596 .439** |
+| Live, tonalità, Rescue | .957 .926 .878 .863 .673 .488 | **.965 .945 .917 .892 .724 .509** |
+| Live, nessuna tonalità, normale | .919 .595 .498 .589 .428 .306 | **.957 .676 .612 .639 .440 .306** |
+| Live, nessuna tonalità, Rescue | .941 .689 .583 .567 .443 .316 | **.973 .911 .804 .813 .507 .362** |
+| Standard, tonalità, normale | .955 .752 .746 .814 .600 .441 | **.962 .843 .799 .822 .603 .441** |
+| Standard, tonalità, Rescue | .967 .937 .895 .868 .677 .491 | **.973 .954 .925 .899 .732 .508** |
+| Standard, nessuna tonalità, normale | .937 .595 .503 .598 .433 .309 | **.971 .685 .623 .646 .444 .309** |
+| Standard, nessuna tonalità, Rescue | .956 .696 .589 .577 .444 .316 | **.984 .911 .807 .822 .507 .366** |
+
+Cambi di nota dentro una nota, intonato, Live senza tonalità, Rescue: 1.66 → 0.77 al secondo.
+
+91 registrazioni brevi, tonalità impostata (`run_rescue_benchmark.py`; intonato, sempre fuori, stretto, instabile, scarso, senza speranza):
+
+| | 0.7.0 | ora |
+|---|---|---|
+| Live, normale | .972 .730 .627 .593 .514 .325 | .972 .737 .628 .593 .514 .325 |
+| Live, Rescue | .938 .859 .713 .618 .602 .392 | .940 .865 **.742** .613 .614 .408 |
+| Standard, normale | .972 .724 .628 .591 .514 .325 | .972 .731 .628 .591 .515 .326 |
+| Standard, Rescue | .938 .855 .716 .613 .589 .381 | .948 .862 **.737** .625 .603 .397 |
+
+**Unica casella sotto**: Live, Rescue, cantante instabile, −0.5 punti (e 1.1 punti di tempo in più oltre due semitoni dalla nota). Note oltre due semitoni, media dei sei: Live 4.40 → 4.43 %, Standard 4.35 →
+4.62 %. Sulle canzoni intere, dove c'è più da imparare, nessuna.
+
+#### FIND KEY
+
+78 registrazioni vere (39 persone, due canzoni intere, nessun accompagnamento), chiedendo dall'inizio della canzone. Giusta = la tonalità in cui cantano, a meno di un semitono, o la relativa.
+
+| | 0.7.0 | ora |
+|---|---|---|
+| canzone in maggiore: giusta / sbagliata | 74 / 26 % | **87 / 8 %** |
+| canzone in minore | 54 / 46 % | **74 / 13 %** |
+| quando risponde, mediana | 12 s | circa 30 s |
+| cantanti simulati allenati: giusta | 78 % dopo 12 s | **100 % dopo 11 s** |
+
+Il resto delle volte non risponde. Soglia 0.95 con almeno 16 tratti cantati (0.85 dopo 10 secondi con la base).
+
+#### Tempo reale
+
+- Uscita identica campione per campione con blocchi da 1, 32, 333, 512 e 4096: Live, Standard e High, con e senza tonalità, con la rete, con la base, con Rescue Learn al 50 %.
+- Blocco più lungo e costo medio: [ARCHITECTURE](ARCHITECTURE.md) 8. Un minuto di canto stereo a 48 kHz, cicli del processo (Ryzen 5 3600): Standard 16.5 → 11.8 miliardi (7.5 → 5.3 % di un core), Live 9.4 → 7.1 (4.2 → 3.2 %).
+- pluginval 1.0.4, strictness 10, senza finestre: SUCCESS, 21 gruppi. Prove: 195 di unità, 15 del plug-in.
+
+#### Qualità e vibrato
+
+- `run_quality_benchmark.py --quick`: rumore, intermodulazione, clic, transitori, stereo come nella 0.7.0; con la voce il timbro è più vicino all'originale ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 7.3). **Sinusoidi
+  pure** trasposte di 500 cent in Standard: 2–5 dB in meno in su, 0.1–0.2 in giù (prima 1.3): fra le armoniche di una sinusoide non c'è un inviluppo da conservare, e il filtro rimette quello che misura.
+- **Livello delle voci vere trasposte**, 26 registrazioni femminili da 150 a 750 Hz, Standard, scarto dall'ingresso in pezzi di 50 ms (dal 10 al 90 %): a +500 cent da −3.5…+0.3 dB (0.7.0) a **−0.2…+0.3**; a +300 da
+  −1.3…+0.3 a −0.2…+0.3; a ±100 e a −500 uguale (±0.2).
+- `run_vibrato_benchmark.py`, 50 registrazioni: ampiezza conservata, centro e scatti come nella 0.7.0. Con le note intelligenti, su dodici note liriche larghissime (±96 cent), 0.4 scatti al secondo invece di 0 in Standard.

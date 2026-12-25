@@ -27,7 +27,7 @@ import torch
 from . import corpus, filter, hearing, intent, published, singer, songs
 
 AMOUNT = 0.6      # Rescue Amount, as the plug-in comes; the normal mode is 0
-MARGIN = 3.0      # how sure the filter must be in the normal mode (calibrate.py none; IntentDecoder::kMargin)
+MARGIN = 3.5, 3.25 # how sure the filter must be in the normal mode, with a key set and with none (calibrate.py none; IntentDecoder::kMargin)
 SHORT = 0.1       # seconds: in a whole take what is shorter is hardly ever a note of its own, and the exact filter reads it (TakeReader::kShort)
 DATA = Path(__file__).resolve().parents[1] / "data"
 PEOPLE = {   # offset, intervals, error on a note of 0.45 s, share of it that comes back with the phrase, wander for each note (semitones)
@@ -43,9 +43,9 @@ def person(name, size, gen):
             "blur": one(0.12), "short": one(0.0), "middle": one(0.0), "wrong": one(0.0), "low": one(0.6), "lean": one(0.0)}
 
 
-def corpus_set(size=120, length=120, seed=6, studio=False, live=None, free=False):
-    """(name of the person, batch) for each of PEOPLE: the same tunes, sung quickly and slowly. free: nobody set the key."""
-    gen, bank, out = torch.Generator().manual_seed(seed), corpus.Bank(exam=True), []
+def corpus_set(size=120, length=120, seed=6, studio=False, live=None, free=False, modern=False):
+    """(name of the person, batch) for each of PEOPLE: the same tunes, sung quickly and slowly. free: nobody set the key. modern: only modern music."""
+    gen, bank, out = torch.Generator().manual_seed(seed), corpus.Bank(exam=True, share=1.0 if modern else None), []
     note, dur, gap, mask, place = bank.draw(size, round(0.8 * length), gen, beginning=1.0)
     if free:
         note, mask = note + (torch.rand(size, 1, generator=gen) * 12).long(), torch.ones_like(mask)
@@ -72,7 +72,7 @@ def replay_set(name):
 
 SETS = {f"{s}-{m}": functools.partial(replay_set, f"{s}-{m}") for s in ("voices", "songs", "people") for m in ("live", "standard", "live-free", "standard-free")}
 SETS |= {f"{s}-studio{f}": functools.partial(lambda k: whole_take(replay_set(k)), f"{s}-live{f}") for s in ("voices", "songs", "people") for f in ("", "-free")}
-SETS |= {"corpus": corpus_set, "corpus-studio": lambda: corpus_set(studio=True), "corpus-free": lambda: corpus_set(free=True)}
+SETS |= {f"{n}{'-studio' * s}{'-free' * f}": functools.partial(corpus_set, studio=s, free=f, modern=n == "modern") for n in ("corpus", "modern") for s in (False, True) for f in (False, True)}
 
 
 def whole_take(sets):
@@ -177,10 +177,10 @@ def answers(net, x):
     return intent.choose(*read(net, x), x["heard"], x["mask"], net.guard)
 
 
-def careful(net, x, margin=MARGIN):
+def careful(net, x):
     """What it would play in the normal mode, where nobody said anything of the singer."""
     notes, logp, _ = read(net, x | dict(bold=torch.zeros_like(x["bold"])))
-    return intent.overrule(notes, logp, x["seconds"], x["heard"], x["mask"], margin)
+    return intent.overrule(notes, logp, x["seconds"], x["heard"], x["mask"], MARGIN[bool(x["mask"].all())])
 
 
 def difference(x_all, songs_, a, b, draws=2000):
