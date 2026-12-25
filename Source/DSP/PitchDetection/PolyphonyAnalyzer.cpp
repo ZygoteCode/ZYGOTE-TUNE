@@ -1,5 +1,7 @@
 #include "DSP/PitchDetection/PolyphonyAnalyzer.h"
 
+#include "DSP/Core/SimdKernels.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -61,6 +63,14 @@ void PolyphonyAnalyzer::prepare (double analysisRate, double minHz, double maxHz
         }
     }
     harmStart[grid.size()] = (int) harmBands.size();
+    for (std::size_t g = 0; g < grid.size(); ++g)
+    {
+        double rest = 0.0;
+        for (int h = harmStart[g + 1] - 1; h >= harmStart[g]; --h)
+            harmBands[(std::size_t) h].rest = rest += harmBands[(std::size_t) h].weight;
+    }
+    most.assign (bins, 0.0);
+    hint = 0;
     maxLevel = 0;
     for (const auto& b : harmBands)
         maxLevel = std::max (maxLevel, b.level);
@@ -118,25 +128,42 @@ double PolyphonyAnalyzer::bestF0 (const std::vector<double>& y, double& sal) noe
         const auto& prev = l == 1 ? y : rangeMax[(std::size_t) l - 1];
         auto& cur = rangeMax[(std::size_t) l];
         const int half = 1 << (l - 1);
-        for (int k = 0; k + 2 * half <= n; ++k)
-            cur[(std::size_t) k] = std::max (prev[(std::size_t) k], prev[(std::size_t) k + half]);
+        simd::maximum (prev.data(), prev.data() + half, cur.data(), std::max (0, n - 2 * half + 1));
     }
+    // What the harmonics still to come can add at most: their weights times the largest value from there up. A candidate that cannot reach the
+    // salience of the note found the last time is given up at once; the result is that of the whole search.
+    most[(std::size_t) n - 1] = y[(std::size_t) n - 1];
+    for (int k = n - 2; k >= 0; --k)
+        most[(std::size_t) k] = std::max (most[(std::size_t) k + 1], y[(std::size_t) k]);
+    const auto of = [&] (int h) {
+        const auto& b = harmBands[(std::size_t) h];
+        const auto& t = b.level == 0 ? y : rangeMax[(std::size_t) b.level];
+        return b.weight * std::max (0.0, std::max (t[(std::size_t) b.k0], t[(std::size_t) b.k1b]));
+    };
+    double reached = 0.0;
+    for (int h = harmStart[hint]; h < harmStart[hint + 1]; ++h)
+        reached += of (h);
+    reached *= 1.0 - 1.0e-9;
     sal = 0.0;
     double best = 0.0;
     for (std::size_t g = 0; g < grid.size(); ++g)
     {
         double s = 0.0;
-        for (int h = harmStart[g]; h < harmStart[g + 1]; ++h)
+        int h = harmStart[g];
+        const int end = harmStart[g + 1];
+        for (; h < end; ++h)
         {
             const auto& b = harmBands[(std::size_t) h];
-            const auto& t = b.level == 0 ? y : rangeMax[(std::size_t) b.level];
-            const double peak = std::max (0.0, std::max (t[(std::size_t) b.k0], t[(std::size_t) b.k1b]));
-            s += b.weight * peak;
+            if (s + b.rest * std::max (0.0, most[(std::size_t) b.k0]) < reached)
+                break;
+            s += of (h);
         }
-        if (s > sal)
+        if (h == end && s > sal)
         {
             sal = s;
             best = grid[g];
+            reached = std::max (reached, s * (1.0 - 1.0e-9));
+            hint = g;
         }
     }
     return best;

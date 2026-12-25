@@ -13,6 +13,8 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
   before, 1.3 - 1.5 dB now for corrections up to a tone, where an ideal shift measures 1.1 - 1.3. No added latency.
 - **Cleaner note edges** in the same modes: the tuned voice fades into the dry signal outside the note, not on its edge, where two
   pitches used to beat.
+- **Less processor**: Standard takes 29 % less than in 0.7.0, the new voice engine included, Live 12 % less (cycles of the process, a minute of
+  stereo singing at 48 kHz). The transforms and the loops of the pitch analysis use vector instructions, doing the same operations in the same order.
 - Sessions saved with 0.5.0 - 0.7.0 keep the sound of 0.7.0, byte for byte.
 
 ### Added

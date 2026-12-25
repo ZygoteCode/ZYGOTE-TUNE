@@ -1,6 +1,7 @@
 #include "DSP/Resynthesis/PsolaShifter.h"
 
 #include "DSP/Core/Fft.h"
+#include "DSP/Core/SimdKernels.h"
 
 #include <algorithm>
 
@@ -40,6 +41,8 @@ void PsolaShifter::prepare (double sampleRate, int numChannels, double minHz, do
     mono.assign ((std::size_t) size, 0.0);
     for (auto& v : windowSums)
         v.assign ((std::size_t) size, 0.0);
+    lineA.assign ((std::size_t) kDelayFrame, 0.0);
+    lineB.assign ((std::size_t) (kDelayFrame + 2 * maxDelay()), 0.0);
     reset();
 }
 
@@ -283,6 +286,36 @@ bool PsolaShifter::synthesise (const ShiftTrack& shift, long long outputTime) no
     const double gain = r < 1.0 ? 1.0 / std::sqrt (r) : 1.0;
     const long long k0 = std::max<long long> (outputTime + 1, (long long) std::ceil (s - leftOut + dMin));
     const long long k1 = (long long) std::floor (s + rightOut + dMax);
+    if (! legacy && ! exact)
+    {
+        for (int c = 0; c < channels; ++c)
+            for (const bool rising : { true, false })
+            {
+                // cos (a + b) from the two before it, on either side of the mark.
+                const double d = channelDelay[(std::size_t) c], from = s + d, width = rising ? leftOut : rightOut;
+                const long long a = std::max (k0, rising ? (long long) std::ceil (from - leftOut) : (long long) std::ceil (from));
+                const long long b = std::min (k1, rising ? (long long) std::ceil (from) - 1 : (long long) std::floor (from + rightOut));
+                if (b < a || width <= 0.0)
+                    continue;
+                const double step = kPi / width, twice = 2.0 * std::cos (step);
+                double now_ = std::cos (step * ((double) a - from)), before = std::cos (step * ((double) (a - 1) - from));
+                double at = m.pos + d + ((double) a - from) * beta;
+                auto& sumOf = ola[(std::size_t) c];
+                auto& windowOf = windowSums[(std::size_t) c];
+                for (long long k = a; k <= b; ++k, at += beta)
+                {
+                    const auto o = (std::size_t) (k & ringMask);
+                    const double w = 0.5 + 0.5 * now_;
+                    sumOf[o] += gain * w * readCubic (in[(std::size_t) c], at);
+                    windowOf[o] += w;
+                    const double next = twice * now_ - before;
+                    before = now_;
+                    now_ = next;
+                }
+            }
+        nextSynth = s + advance;
+        return true;
+    }
     for (long long k = k0; k <= k1; ++k)
     {
         const std::size_t o = (std::size_t) (k & ringMask);
@@ -341,14 +374,22 @@ void PsolaShifter::estimateChannelDelay() noexcept
 {
     // Normalised cross-correlation of the two channels over the last 1024 samples, lags up to
     // +-1.5 ms, parabolic refinement; accepted when the peak is clearly periodic-coherent.
-    const int maxLag = std::max (1, (int) std::lround (0.0015 * fs));
-    const int len = 1024;
+    const int maxLag = maxDelay();
+    const int len = kDelayFrame;
     if (now < len + 2 * maxLag + 4)
         return;
     const auto& a = in[0];
     const auto& b = in[1];
     const long long end = now - maxLag - 1;
     auto at = [this] (const std::vector<double>& v, long long t) { return v[(std::size_t) (t & ringMask)]; };
+    const bool quick = ! legacy && ! exact;
+    if (quick) // both channels in one piece: the sums below are then products of two lines
+    {
+        for (int i = 0; i < len; ++i)
+            lineA[(std::size_t) i] = at (a, end - len + i);
+        for (int i = 0; i < len + 2 * maxLag; ++i)
+            lineB[(std::size_t) i] = at (b, end - len - maxLag + i);
+    }
     double ea = 0.0, eb = 0.0;
     for (long long t = end - len; t < end; ++t)
     {
@@ -364,8 +405,11 @@ void PsolaShifter::estimateChannelDelay() noexcept
     for (int lag = -maxLag; lag <= maxLag; ++lag)
     {
         double sum = 0.0;
-        for (long long t = end - len; t < end; ++t)
-            sum += at (a, t) * at (b, t + lag);
+        if (quick)
+            sum = simd::dot (lineA.data(), lineB.data() + maxLag + lag, len);
+        else
+            for (long long t = end - len; t < end; ++t)
+                sum += at (a, t) * at (b, t + lag);
         const double v = sum / std::sqrt (ea * eb);
         if (v > best)
         {

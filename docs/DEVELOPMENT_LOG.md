@@ -285,3 +285,30 @@ Il confronto interno (stesso host, stesse registrazioni, stesso misuratore; risu
 - **In modalità normale la rete live non serve** (canzoni −0.4 e −0.8 punti): decide il filtro da solo.
 - **Con le reti vere il confronto fra laboratorio e C++ è tornato a mostrare differenze** (21 tratti su 56 849). Otto erano il suono impossibile messo apposta nella prova,
   per cui la lettura della ripresa inventava una nota; le altre sono pareggi, una dentro la rete: due «ultime note» a 0.2253 e 0.2250.
+
+## 2026-12-25 — La base ascoltata, persone vere, CPU
+
+Fatto, con i numeri in [NEURAL_DESIGN](NEURAL_DESIGN.md) 3.1 e 7.2 e in [MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 4.3 e 4.4:
+
+- **La base nel side-chain**: note, accordi, tonalità, accordatura. Senza tonalità impostata la nota giusta passa dal 55 all'80 % del tempo (cantanti simulati, basi sintetiche).
+- **Persone vere come esame** (39, due canzoni intere). Ha trovato una regressione che nessun esame simulato mostrava: con la tonalità impostata il filtro esatto era sotto la 0.7.0,
+  perché il riferimento di chi canta scivola. Ora cammina, e la tonalità trovata si tiene: +3 punti con la tonalità, +4 senza.
+- **Cantante, tonalità e base ricordati** fra una riproduzione e l'altra e, quando il plug-in lo scriverà, nella sessione.
+- **CPU.** Un minuto di canto stereo a 48 kHz, cicli del processo, 0.7.0 → ora: Standard 22.8 → 16.1 miliardi (−29 %, con il suono nuovo, che lavora di più; −35 % quando rifà
+  quello della 0.7.0), Live 11.1 → 9.7. Vengono da: passaggi delle FFT, separazione degli spettri reali e cicli dell'analisi in istruzioni vettoriali, **con le stesse operazioni nello stesso
+  ordine**, quindi gli stessi bit; ricerca nel tempo che riparte da dov'era (era una ricerca binaria sette volte a campione); ricerca delle note multiple che lascia un candidato quando non
+  può più vincere. Solo nel suono nuovo, uguale a meno di arrotondamenti: finestra dei grani per ricorrenza, ritardo fra i canali con la somma veloce. Le sessioni 0.5.0–0.7.0 restano
+  identiche byte per byte (36 rese, 546 piani).
+
+Provato e **non tenuto**:
+
+- **Separare il gesto dall'errore con un filtro di Kalman** (centro che cambia piano + gesto che si spegne in 50–200 ms, tre costanti pesate dalla verosimiglianza, 20 ms di anticipo). Misura:
+  distanza media della correzione, nei primi 0.4 s di ogni nota, da quella che farebbe a mano chi conosce tutta la nota (spostarla in blocco). 700 note di cantanti intonati: 15.0 cent
+  contro 15.2 di Retune 200 ms; 700 di persone comuni: 13.5–15.7 contro 13.8 di Retune 100 ms. Sulle curve sintetiche teneva il 98 % del gesto; sulle voci vere fa quello che fa già Retune
+  Speed. Con più anticipo (High, Ultra) 0.5–1 cent in meno. Un gesto e una nota stonata, nei primi 100 ms, sono la stessa curva.
+- **Il tracciatore che chiede meno prove per le note che la canzone si aspetta** (legati lenti). Note in ritardo di oltre 50 ms: persone vere 3.70 → 3.53 %, voci intonate 1.30 → 1.59 %; senza
+  tonalità 5.84 → 6.17 %. Cambi sbagliati 0.250 → 0.240 al secondo. Non vale una regola in più. I legati lenti restano come sono: 1.3 % delle note di chi canta bene, 3.7 % delle persone comuni.
+- **Tenere spento il motore spettrale** finché non serve (serve il 24 % del tempo): il piano lo sa quando il suono sta già uscendo, e rimetterlo in moto costerebbe 0.7–1.5 ms in un colpo solo.
+
+Errore di metodo trovato: le prove divise in parti da eseguire insieme, senza un ordine fisso, non sono disgiunte, e qualcuna può restare fuori. Dal pomeriggio del 25 si dividono con
+`--order decl`; rifatte tutte: 188 su 188.

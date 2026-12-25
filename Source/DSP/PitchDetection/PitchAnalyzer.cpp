@@ -2,6 +2,8 @@
 
 #include "DSP/Core/SimdKernels.h"
 
+#include "DSP/Core/SimdKernels.h"
+
 #include "DSP/Core/Dot.h"
 
 #include <algorithm>
@@ -359,11 +361,18 @@ void PitchAnalyzer::addCandidate (Frame& f, double tau, bool fromDip) noexcept
     c.fromDip = fromDip;
 }
 
+void PitchAnalyzer::newestOf (int count, double* to) const noexcept
+{
+    // The newest samples, oldest first, in the two pieces they are in.
+    const int from = (ringWrite - count) & ringMask, first = std::min (count, ringMask + 1 - from);
+    std::copy_n (ring.begin() + from, first, to);
+    std::copy_n (ring.begin(), count - first, to + first);
+}
+
 void PitchAnalyzer::analyse() noexcept
 {
     // 1. newest corrLen samples (oldest first) and their prefix energies
-    for (int j = 0; j < corrLen; ++j)
-        frameBuf[(std::size_t) j] = ring[(std::size_t) ((ringWrite - corrLen + j) & ringMask)];
+    newestOf (corrLen, frameBuf.data());
     prefix[0] = 0.0;
     for (int j = 0; j < corrLen; ++j)
         prefix[(std::size_t) j + 1] = prefix[(std::size_t) j] + frameBuf[(std::size_t) j] * frameBuf[(std::size_t) j];
@@ -387,11 +396,8 @@ void PitchAnalyzer::analyse() noexcept
     }
     else
     {
-        for (int j = 0; j < n; ++j)
-        {
-            realA[(std::size_t) j] = j < window ? frameBuf[(std::size_t) j] : 0.0;
-            realB[(std::size_t) j] = j < corrLen ? frameBuf[(std::size_t) j] : 0.0;
-        }
+        std::fill (std::copy_n (frameBuf.begin(), window, realA.begin()), realA.begin() + n, 0.0);
+        std::fill (std::copy_n (frameBuf.begin(), corrLen, realB.begin()), realB.begin() + n, 0.0);
         corrFft.forward (realA.data(), specA.data());
         corrFft.forward (realB.data(), specB.data());
         for (int k = 0; k <= n / 2; ++k)
@@ -400,18 +406,15 @@ void PitchAnalyzer::analyse() noexcept
     }
 
     // 3. difference function, CMNDF (E1) and NCCF (E2)
-    const double ea = prefix[(std::size_t) window];
     double running = 0.0;
+    simd::differences (corr.data(), prefix.data(), window, tauMax, cmndf.data(), nccf.data());
     cmndf[0] = 1.0;
     nccf[0] = 1.0;
     for (int tau = 1; tau <= tauMax; ++tau)
     {
-        const double r = corr[(std::size_t) tau];
-        const double eb = prefix[(std::size_t) (tau + window)] - prefix[(std::size_t) tau];
-        const double d = std::max (0.0, ea + eb - 2.0 * r);
+        const double d = cmndf[(std::size_t) tau];
         running += d;
         cmndf[(std::size_t) tau] = running > 1.0e-20 ? d * tau / running : 1.0;
-        nccf[(std::size_t) tau] = r / std::sqrt (ea * eb + 1.0e-20);
     }
     cmndf[(std::size_t) tauMax + 1] = cmndf[(std::size_t) tauMax];
     nccf[(std::size_t) tauMax + 1] = nccf[(std::size_t) tauMax];
@@ -428,20 +431,22 @@ void PitchAnalyzer::analyse() noexcept
     }
     else
     {
-        for (int j = 0; j < ns; ++j)
-            realS[(std::size_t) j] = j < specLen ? ring[(std::size_t) ((ringWrite - specLen + j) & ringMask)] * hann[(std::size_t) j] : 0.0;
+        newestOf (specLen, realS.data());
+        for (int j = 0; j < specLen; ++j)
+            realS[(std::size_t) j] *= hann[(std::size_t) j];
+        std::fill (realS.begin() + specLen, realS.begin() + ns, 0.0);
         specFft.forward (realS.data(), specS.data());
     }
     const int loBin = std::max (1, (int) std::lround (80.0 * ns / analysisRate));
     const int hiBin = std::min (ns / 2, (int) std::lround (std::min (5000.0, 0.45 * analysisRate) * ns / analysisRate));
     double magSum = 0.0;
-    for (int k = 0; k <= ns / 2; ++k)
-    {
-        magnitude[(std::size_t) k] = settings.legacyTransforms ? std::sqrt (std::abs (specS[(std::size_t) k]))
-                                                               : std::sqrt (std::sqrt (std::norm (specS[(std::size_t) k]))); // |X|^(1/2), without hypot
-        if (k >= loBin && k <= hiBin)
-            magSum += magnitude[(std::size_t) k];
-    }
+    if (settings.legacyTransforms)
+        for (int k = 0; k <= ns / 2; ++k)
+            magnitude[(std::size_t) k] = std::sqrt (std::abs (specS[(std::size_t) k]));
+    else
+        simd::rootMagnitude (specS.data(), magnitude.data(), ns / 2 + 1); // |X|^(1/2), without hypot
+    for (int k = loBin; k <= hiBin; ++k)
+        magSum += magnitude[(std::size_t) k];
     magnitudeMean = magSum / std::max (1, hiBin - loBin + 1);
     {
         int crossings = 0;

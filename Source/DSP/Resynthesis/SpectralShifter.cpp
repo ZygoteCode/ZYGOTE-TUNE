@@ -1,5 +1,7 @@
 #include "DSP/Resynthesis/SpectralShifter.h"
 
+#include "DSP/Core/SimdKernels.h"
+
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -79,6 +81,15 @@ void SpectralShifter::prepare (double sampleRate, int numChannels, double minHz,
     twiddle.resize ((std::size_t) half + 1);
     for (int k = 0; k <= half; ++k)
         twiddle[(std::size_t) k] = std::polar (1.0, -kTwoPi * k / n);
+    twiddleRe.resize (twiddle.size());
+    twiddleIm.resize (twiddle.size());
+    for (std::size_t k = 0; k < twiddle.size(); ++k)
+    {
+        twiddleRe[k] = twiddle[k].real();
+        twiddleIm[k] = twiddle[k].imag();
+    }
+    splitRe.assign ((std::size_t) half, 0.0);
+    splitIm = splitRe;
     work.assign ((std::size_t) half, Complex {});
 
     window.resize ((std::size_t) n);
@@ -180,6 +191,15 @@ double SpectralShifter::fractionalGain (double e) const noexcept
 // ---------------------------------------------------------------------------------------------
 void SpectralShifter::realForward (const double* x, Complex* out) noexcept
 {
+    if (! legacy)
+    {
+        const double *r = nullptr, *i = nullptr;
+        fftHalf.forwardSplit (x, r, i);
+        out[0] = { r[0] + i[0], 0.0 };
+        out[half] = { r[0] - i[0], twiddleIm[(std::size_t) half] * i[0] }; // nearly 0, as with std::complex
+        simd::realFromSplit (r, i, twiddleRe.data(), twiddleIm.data(), out, nullptr, half);
+        return;
+    }
     Complex* z = work.data();
     for (int m = 0; m < half; ++m)
         z[m] = Complex (x[2 * m], x[2 * m + 1]);
@@ -196,6 +216,12 @@ void SpectralShifter::realForward (const double* x, Complex* out) noexcept
 
 void SpectralShifter::realInverse (const Complex* spec, double* x) noexcept
 {
+    if (! legacy)
+    {
+        simd::splitFromReal (spec, twiddleRe.data(), twiddleIm.data(), splitRe.data(), splitIm.data(), half);
+        fftHalf.inverseSplit (splitRe.data(), splitIm.data(), x);
+        return;
+    }
     Complex* z = work.data();
     for (int k = 0; k < half; ++k)
     {
@@ -221,6 +247,15 @@ void SpectralShifter::realEvenTransform (const double* a, double* out) noexcept
         full[q] = a[q];
     for (int q = half + 1; q < n; ++q)
         full[q] = a[n - q];
+    if (! legacy)
+    {
+        const double *r = nullptr, *i = nullptr;
+        fftHalf.forwardSplit (full, r, i);
+        out[0] = r[0] + i[0];
+        out[half] = r[0] - i[0];
+        simd::realFromSplit (r, i, twiddleRe.data(), twiddleIm.data(), nullptr, out, half);
+        return;
+    }
     Complex* z = work.data();
     for (int m = 0; m < half; ++m)
         z[m] = Complex (full[2 * m], full[2 * m + 1]);

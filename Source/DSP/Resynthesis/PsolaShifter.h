@@ -38,6 +38,8 @@ public:
     /** The grain chain of 0.4.1 (correction read at the output time of each grain, grains on the output grid also without
         voice): sessions saved before 0.5.0 sound as they did. */
     void setLegacy (bool on) noexcept { legacy = on; }
+    /** The arithmetic of 0.7.0, bit for bit; off: a little less work, equal to rounding (1e-12). */
+    void setExact (bool on) noexcept { exact = on; }
 
     /** Writes output sample n - latency + samples instead: for a filter that comes after it and has that delay. The latency must exceed
         the minimum by as much. */
@@ -88,7 +90,10 @@ private:
     std::array<Mark, kMaxMarks> marks {};
     long long markCount = 0, availableCount = 0, searchIndex = 0;
     double nextSynth = 0.0;
-    bool legacy = false;
+    bool legacy = false, exact = false;
+    static constexpr int kDelayFrame = 1024;
+    [[nodiscard]] int maxDelay() const noexcept { return std::max (1, (int) std::lround (0.0015 * fs)); } // samples between the channels: 1.5 ms
+    std::vector<double> lineA, lineB; // the last samples of both channels in one piece
 };
 
 } // namespace zygote::tune

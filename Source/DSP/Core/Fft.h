@@ -22,6 +22,11 @@ public:
     void inverse (std::complex<double>* data) const noexcept { transform (data, true); }
     void setFast (bool on) noexcept { fast = on && n >= 8; }
 
+    /** With setFast: forward() of the n points x[2k] + i x[2k + 1], left in two arrays until the next call. */
+    void forwardSplit (const double* x, const double*& real, const double*& imaginary) const noexcept;
+    /** With setFast: inverse() of the points whose conjugate is in zr, zi: x[2k] + i x[2k + 1]. */
+    void inverseSplit (const double* zr, const double* zi, double* x) const noexcept;
+
     /** Smallest power of two >= x (x >= 1). */
     static int nextPowerOfTwo (int x) noexcept;
 

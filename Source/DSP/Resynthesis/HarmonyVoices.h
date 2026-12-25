@@ -61,6 +61,13 @@ public:
 
     void prepare (double sampleRate, int numChannels, double minHz, double maxHz, int latencySamples, bool live, bool shortSplices,
                   const LiveFormants& formants);
+    /** The arithmetic of 0.7.0 (PsolaShifter::setExact). After prepare(). */
+    void setExact (bool on) noexcept
+    {
+        if (engines != nullptr)
+            for (auto& e : engines->psola)
+                e.setExact (on);
+    }
     void reset() noexcept;
     void setSettings (const Settings& s) noexcept { settings = s; }
     [[nodiscard]] bool active() const noexcept;

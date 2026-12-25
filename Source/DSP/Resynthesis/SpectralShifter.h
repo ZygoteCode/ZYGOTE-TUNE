@@ -168,6 +168,7 @@ private:
     Fft fftHalf;
     bool legacy = false;
     std::vector<Complex> twiddle, work;
+    std::vector<double> twiddleRe, twiddleIm, splitRe, splitIm; // the same in two arrays, for the vector kernels
     std::vector<double> window, synthesisWindow, frame, evenScratch;
     std::array<std::vector<Complex>, kMaxChannels> spectrum, output;
     std::vector<Complex> monoSpectrum, previousMono;

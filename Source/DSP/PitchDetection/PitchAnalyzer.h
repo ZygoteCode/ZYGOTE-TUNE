@@ -182,6 +182,8 @@ private:
     Decimator decimator;
 
     int tauMin = 2, tauMax = 300, window = 300, corrLen = 600, specLen = 800, hop = 60;
+    void newestOf (int count, double* to) const noexcept;
+
     std::vector<double> ring;
     int ringMask = 0, ringWrite = 0;
     long long decimatedCount = 0, inputCount = 0;

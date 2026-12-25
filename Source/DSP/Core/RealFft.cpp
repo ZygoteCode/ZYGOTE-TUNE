@@ -2,6 +2,7 @@
 
 #include "DSP/Core/Fft.h"
 #include "DSP/Core/MathUtils.h"
+#include "DSP/Core/SimdKernels.h"
 
 #include <algorithm>
 #include <cmath>
@@ -56,54 +57,7 @@ void RealFft::complexForward() noexcept
             std::swap (r[a], r[b]);
             std::swap (i[a], i[b]);
         }
-    for (int s = 0; s < m; s += 2) // twiddle 1
-    {
-        const double ar = r[s], ai = i[s], br = r[s + 1], bi = i[s + 1];
-        r[s] = ar + br;
-        i[s] = ai + bi;
-        r[s + 1] = ar - br;
-        i[s + 1] = ai - bi;
-    }
-    for (int s = 0; s < m; s += 4) // twiddles 1 and -i
-    {
-        double ar = r[s], ai = i[s], br = r[s + 2], bi = i[s + 2];
-        r[s] = ar + br;
-        i[s] = ai + bi;
-        r[s + 2] = ar - br;
-        i[s + 2] = ai - bi;
-        ar = r[s + 1];
-        ai = i[s + 1];
-        br = i[s + 3];  // (-i) b: real part
-        bi = -r[s + 3]; // imaginary part
-        r[s + 1] = ar + br;
-        i[s + 1] = ai + bi;
-        r[s + 3] = ar - br;
-        i[s + 3] = ai - bi;
-    }
-    int offset = 0;
-    for (int len = 8; len <= m; len <<= 1)
-    {
-        const int half = len / 2;
-        const double* wr = stageRe.data() + offset;
-        const double* wi = stageIm.data() + offset;
-        for (int s = 0; s < m; s += len)
-        {
-            double* ra = r + s;
-            double* ia = i + s;
-            double* rb = ra + half;
-            double* ib = ia + half;
-            for (int k = 0; k < half; ++k)
-            {
-                const double vr = rb[k] * wr[k] - ib[k] * wi[k];
-                const double vi = rb[k] * wi[k] + ib[k] * wr[k];
-                rb[k] = ra[k] - vr;
-                ib[k] = ia[k] - vi;
-                ra[k] += vr;
-                ia[k] += vi;
-            }
-        }
-        offset += half;
-    }
+    simd::fftPasses (r, i, stageRe.data(), stageIm.data(), m);
 }
 
 void RealFft::forward (const double* x, std::complex<double>* X) noexcept
@@ -116,16 +70,7 @@ void RealFft::forward (const double* x, std::complex<double>* X) noexcept
     complexForward();
     X[0] = { re[0] + im[0], 0.0 };
     X[m] = { re[0] - im[0], 0.0 };
-    for (int k = 1; k < m; ++k)
-    {
-        // Even and odd halves from Z[k] and conj (Z[m - k]); then X = Fe + W^k Fo.
-        const double zr = re[(std::size_t) k], zi = im[(std::size_t) k];
-        const double cr = re[(std::size_t) (m - k)], ci = -im[(std::size_t) (m - k)];
-        const double er = 0.5 * (zr + cr), ei = 0.5 * (zi + ci);
-        const double orr = 0.5 * (zi - ci), oi = -0.5 * (zr - cr);
-        const double wr = postRe[(std::size_t) k], wi = postIm[(std::size_t) k];
-        X[k] = { er + wr * orr - wi * oi, ei + wr * oi + wi * orr };
-    }
+    simd::realFromComplex (re.data(), im.data(), postRe.data(), postIm.data(), X, m);
 }
 
 void RealFft::inverse (const std::complex<double>* X, double* x) noexcept

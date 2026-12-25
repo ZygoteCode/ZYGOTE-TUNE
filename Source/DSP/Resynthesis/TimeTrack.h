@@ -48,17 +48,29 @@ public:
         const std::size_t newest = (head + Capacity - 1) % Capacity;
         if (t >= times[newest])
             return values[newest];
-        // binary search over the logical order 0..count-1
-        std::size_t lo = 0, hi = count - 1;
-        while (hi - lo > 1)
+        // The largest entry not after t, count >= 2 here. The next question is nearly always about the same place as the last one or a few entries
+        // from it: a step or two from there, and only then a binary search.
+        const auto at_ = [this, oldest] (std::size_t k) { return times[(oldest + k) % Capacity]; };
+        std::size_t lo = std::min ((found + Capacity - oldest) % Capacity, count - 2);
+        for (int step = 0; step < 6 && at_ (lo) > t; ++step)
+            --lo; // t is after the oldest entry: never below 0
+        for (int step = 0; step < 6 && at_ (lo + 1) <= t; ++step)
+            ++lo; // and before the newest one: never beyond count - 2
+        if (at_ (lo) > t || at_ (lo + 1) <= t)
         {
-            const std::size_t mid = (lo + hi) / 2;
-            if (times[(oldest + mid) % Capacity] <= t)
-                lo = mid;
-            else
-                hi = mid;
+            lo = 0;
+            std::size_t hi = count - 1;
+            while (hi - lo > 1)
+            {
+                const std::size_t mid = (lo + hi) / 2;
+                if (at_ (mid) <= t)
+                    lo = mid;
+                else
+                    hi = mid;
+            }
         }
-        const std::size_t a = (oldest + lo) % Capacity, b = (oldest + hi) % Capacity;
+        const std::size_t a = (oldest + lo) % Capacity, b = (a + 1) % Capacity;
+        found = a;
         const double fr = (t - times[a]) / std::max (1.0e-9, times[b] - times[a]);
         Values out;
         for (std::size_t i = 0; i < Fields; ++i)
@@ -70,6 +82,7 @@ private:
     std::array<double, Capacity> times {};
     std::array<Values, Capacity> values {};
     std::size_t head = 0, count = 0;
+    mutable std::size_t found = 0; // where the last question was answered (one thread asks)
     Values held {};
 };
 

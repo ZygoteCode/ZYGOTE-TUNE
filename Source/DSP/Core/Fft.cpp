@@ -1,6 +1,7 @@
 #include "DSP/Core/Fft.h"
 
 #include "DSP/Core/MathUtils.h"
+#include "DSP/Core/SimdKernels.h"
 
 #include <cmath>
 #include <utility>
@@ -90,6 +91,38 @@ void Fft::transform (std::complex<double>* data, bool inverse) const noexcept
     }
 }
 
+void Fft::forwardSplit (const double* x, const double*& real, const double*& imaginary) const noexcept
+{
+    double *r = re.data(), *i = im.data();
+    for (int a = 0; a < n; ++a)
+    {
+        const double* v = x + 2 * bitReverse[(std::size_t) a];
+        r[a] = v[0];
+        i[a] = v[1];
+    }
+    simd::fftPasses (r, i, stageRe.data(), stageIm.data(), n);
+    real = r;
+    imaginary = i;
+}
+
+void Fft::inverseSplit (const double* zr, const double* zi, double* x) const noexcept
+{
+    double *r = re.data(), *i = im.data();
+    for (int a = 0; a < n; ++a)
+    {
+        const auto b = (std::size_t) bitReverse[(std::size_t) a];
+        r[a] = zr[b];
+        i[a] = zi[b];
+    }
+    simd::fftPasses (r, i, stageRe.data(), stageIm.data(), n);
+    const double scale = 1.0 / n;
+    for (int a = 0; a < n; ++a)
+    {
+        x[2 * a] = r[a] * scale;
+        x[2 * a + 1] = -i[a] * scale;
+    }
+}
+
 void Fft::fastTransform (std::complex<double>* data, bool inverse) const noexcept
 {
     // The inverse is the conjugate of the forward transform of the conjugate, over n.
@@ -102,54 +135,7 @@ void Fft::fastTransform (std::complex<double>* data, bool inverse) const noexcep
         r[a] = v.real();
         i[a] = sign * v.imag();
     }
-    for (int s = 0; s < n; s += 2) // twiddle 1
-    {
-        const double ar = r[s], ai = i[s], br = r[s + 1], bi = i[s + 1];
-        r[s] = ar + br;
-        i[s] = ai + bi;
-        r[s + 1] = ar - br;
-        i[s + 1] = ai - bi;
-    }
-    for (int s = 0; s < n; s += 4) // twiddles 1 and -i
-    {
-        double ar = r[s], ai = i[s], br = r[s + 2], bi = i[s + 2];
-        r[s] = ar + br;
-        i[s] = ai + bi;
-        r[s + 2] = ar - br;
-        i[s + 2] = ai - bi;
-        ar = r[s + 1];
-        ai = i[s + 1];
-        br = i[s + 3];  // (-i) b: real part
-        bi = -r[s + 3]; // imaginary part
-        r[s + 1] = ar + br;
-        i[s + 1] = ai + bi;
-        r[s + 3] = ar - br;
-        i[s + 3] = ai - bi;
-    }
-    int offset = 0;
-    for (int len = 8; len <= n; len <<= 1)
-    {
-        const int half = len / 2;
-        const double* wr = stageRe.data() + offset;
-        const double* wi = stageIm.data() + offset;
-        for (int s = 0; s < n; s += len)
-        {
-            double* ra = r + s;
-            double* ia = i + s;
-            double* rb = ra + half;
-            double* ib = ia + half;
-            for (int k = 0; k < half; ++k)
-            {
-                const double vr = rb[k] * wr[k] - ib[k] * wi[k];
-                const double vi = rb[k] * wi[k] + ib[k] * wr[k];
-                rb[k] = ra[k] - vr;
-                ib[k] = ia[k] - vi;
-                ra[k] += vr;
-                ia[k] += vi;
-            }
-        }
-        offset += half;
-    }
+    simd::fftPasses (r, i, stageRe.data(), stageIm.data(), n);
     const double scale = inverse ? 1.0 / n : 1.0;
     for (int a = 0; a < n; ++a)
         data[a] = { r[a] * scale, sign * i[a] * scale };

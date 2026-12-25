@@ -74,10 +74,13 @@ private:
         int k0, k1;
         double weight;
         int level, k1b; // range-max query: max (table[level][k0], table[level][k1b]), k1b = k1 - 2^level + 1
+        double rest = 0.0; // the weights from this harmonic up, together
     };
     std::vector<HarmonicBand> harmBands;
     std::vector<int> harmStart;
     int maxLevel = 0;
+    std::vector<double> most;                  // largest value of the spectrum being searched from every bin up
+    std::size_t hint = 0;                      // the note found last, on the grid
     std::vector<std::vector<double>> rangeMax; // sparse table of the spectrum being searched, levels 1..maxLevel
 
     int polyRun = 0;

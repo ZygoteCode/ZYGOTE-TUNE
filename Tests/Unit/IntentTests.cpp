@@ -153,7 +153,7 @@ TEST_CASE ("A singer who drifts away from the key is followed", "[intent]")
 
 TEST_CASE ("A singer who is remembered is read right from the first notes", "[intent]")
 {
-    // With no key set, and somebody 65 cents flat with one: the first six notes, the first time and when the song begins again.
+    // With no key set, and somebody 95 cents flat with one: nearly every note is nearest to another one: the first six notes, the first time and when the song begins again.
     const auto first = [] (Voice& v, double offset, int shift) {
         int right = 0;
         for (std::size_t k = 0; k < 6; ++k)
@@ -161,20 +161,20 @@ TEST_CASE ("A singer who is remembered is read right from the first notes", "[in
         return right;
     };
     Voice voice (kMajorScale);
-    CHECK (first (voice, -65.0, 0) < 6);
+    CHECK (first (voice, -95.0, 0) < 6);
     voice.decoder.reset();
-    voice.song (60, -65.0);
-    voice.song (60, -65.0);
+    voice.song (60, -95.0);
+    voice.song (60, -95.0);
     const auto known = voice.decoder.remember();
     CHECK (known.seconds > 10.0f);
     voice.decoder.begin (known);
-    CHECK (first (voice, -65.0, 0) == 6);
+    CHECK (first (voice, -95.0, 0) == 6);
     // Another plug-in, as when the session is opened again; and it can be forgotten.
     Voice other (kMajorScale);
     other.decoder.begin (known);
-    CHECK (first (other, -65.0, 0) == 6);
+    CHECK (first (other, -95.0, 0) == 6);
     other.decoder.begin (other.decoder.remember()); // hardly anything was sung: still the one it began with
-    CHECK (first (other, -65.0, 0) == 6);
+    CHECK (first (other, -95.0, 0) == 6);
     other.decoder.reset();
     CHECK (other.decoder.remember().seconds == 0.0f);
 

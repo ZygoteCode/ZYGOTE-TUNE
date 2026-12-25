@@ -11,11 +11,11 @@ dopo avergli detto i minuti esatti. Per ogni punto: prima si misura quanto c'è 
 | 4 | Ascolto della base: tonalità, accordi, accordatura | motore **fatto** (25 dic.), senza rete: con la base e senza tonalità impostata 80.0 e 76.7 % contro 55.0 e 51.5 ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 4.3–4.4); manca il selettore nel plug-in |
 | 5 | Dati: cantanti stonati veri | **letti** (25 dic.): Dai 2015 è un esame di 78 canzoni intere vere, che ha trovato una regressione e fatto salire il motore di 3–4 punti ([NEURAL_DESIGN](NEURAL_DESIGN.md) 3.1, 7.2); Belyk 2018 (CC0) servirà al training |
 | 6 | Dati: melodie pop | prima PDMX (già qui) per genere; altre raccolte solo con il sì del proprietario |
-| 7 | Espressione o errore: bend, scoop | da fare: modello esatto per nota (gesto e centro separati), poi si vede se serve una rete |
+| 7 | Espressione o errore: bend, scoop | **provato, non tenuto** (25 dic.): sulle voci vere non batte Retune Speed a 100–200 ms ([DEVELOPMENT_LOG](DEVELOPMENT_LOG.md)) |
 | 8 | Primi istanti della nota, live senza tonalità | da fare |
-| 9 | Il cantante ricordato nella sessione | da fare: conoscerlo in anticipo vale da +1.1 a +6.9 punti (NEURAL_DESIGN, sezione 2) e non chiede training |
-| 10 | Legati lenti | da fare |
-| 11 | CPU | da fare |
+| 9 | Il cantante ricordato nella sessione | motore **fatto** (25 dic.): senza tonalità +1.0 punti, +5.5 nei primi 15 secondi (persone vere); manca la scrittura nella sessione |
+| 10 | Legati lenti | **provato, non tenuto** (25 dic.): 3.70 → 3.53 % di note in ritardo, altrove peggio |
+| 11 | CPU | **fatto** (25 dic.): Standard −29 % rispetto alla 0.7.0 con il suono nuovo, Live −12 % |
 | 12 | Reti nuove: pilota, errori, minuti esatti | dopo 4–8 |
 | 13 | Nel plug-in: parametri, interfaccia, «rileggi la ripresa», sessioni vecchie identiche (`sound070`) | da fare |
 | 14 | Training ufficiale | **solo su ordine** |
