@@ -45,11 +45,8 @@ def told(heard, x, start, learned):
     B, J, M = x["heard"].shape
     key, whole, part = np.zeros((B, J, 24), np.float32), np.zeros((B, J, 36), np.float32), np.zeros((B, J, M, 36), np.float32)
     for b, (_, begin, _, a) in enumerate(heard):
-        so, seconds = backing_fit.so_far(a)
         t = a[:, 0] + begin
-        ln = backing_fit.by_key(so) @ learned["key"] * (np.interp(np.log(np.maximum(seconds, 0.5)), np.log(learned["seconds"]), learned["gain"]) * np.clip(seconds, 0, 1))[:, None]
-        ln -= ln.max(1, keepdims=True)
-        ln -= np.log(np.exp(ln).sum(1, keepdims=True))
+        ln = backing_fit.follow(a, learned)[0]
         total = np.concatenate([np.zeros((1, 36)), np.cumsum(np.concatenate([a[:, 1:13], backing_fit.triads(a[:, 1:13])], 1), 0)])
         mean = lambda p, q: (total[q] - total[p]) / max(1, q - p) if q > p else 0.0
         for j in range(int(x["count"][b])):

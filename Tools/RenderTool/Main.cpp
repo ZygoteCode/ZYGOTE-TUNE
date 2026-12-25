@@ -282,6 +282,31 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
     return 0;
 }
 
+/** The key of an accompaniment from rows of 28 floats (--listen): for every one log P (key), 24 floats, and by how many semitones the song has gone up. */
+int harmony (const std::string& inPath, const std::string& outPath)
+{
+    std::ifstream in (inPath, std::ios::binary | std::ios::ate);
+    std::vector<float> x ((std::size_t) in.tellg() / sizeof (float)), rows;
+    in.seekg (0);
+    in.read (reinterpret_cast<char*> (x.data()), (std::streamsize) (x.size() * sizeof (float)));
+    BackingHarmony h;
+    h.prepare (0.05);
+    for (std::size_t i = 0; i + 28 <= x.size(); i += 28)
+    {
+        BackingFrame f;
+        f.time = (double) x[i] * 48000.0;
+        std::copy_n (x.begin() + (std::ptrdiff_t) i + 1, 12, f.chroma.begin());
+        std::copy_n (x.begin() + (std::ptrdiff_t) i + 13, 12, f.bass.begin());
+        f.sounding = x[i + 27] > 0.5f;
+        h.push (f);
+        rows.insert (rows.end(), h.keys().begin(), h.keys().end());
+        rows.push_back ((float) h.moved());
+    }
+    std::ofstream out (outPath, std::ios::binary);
+    out.write (reinterpret_cast<const char*> (rows.data()), (std::streamsize) (rows.size() * sizeof (float)));
+    return 0;
+}
+
 /** What the listener hears in an accompaniment: rows of 28 floats (seconds, chroma, bass, tuning in cents, how sure, sounding). */
 int listen (const std::string& inPath, const std::string& outPath)
 {
@@ -535,6 +560,8 @@ int main (int argc, char** argv)
         return checkModel (argv[2]);
     if (std::string (argv[1]) == "--listen" && argc >= 4)
         return listen (argv[2], argv[3]);
+    if (std::string (argv[1]) == "--harmony" && argc >= 4)
+        return harmony (argv[2], argv[3]);
     if (std::string (argv[1]) == "--song-filter" && argc >= 4)
         return filterFile (argv[2], argv[3], argc > 4 ? argv[4] : "");
     if (std::string (argv[1]) == "--plan" && argc >= 4)

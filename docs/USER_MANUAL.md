@@ -3,9 +3,10 @@
 ## Avvio rapido
 1. Inserisci ZYGOTE TUNE sulla traccia vocale (mono o stereo).
 2. Scegli **Quality**: Live per cantarci dentro (≈ 3 ms), High per il mix.
-3. Imposta **Key** e **Scale**, oppure premi **FIND KEY** e lascia suonare la melodia (circa 16 note): tonalità e scala si
-   impostano da sole. È il passo che conta di più: con la scala giusta una nota cantata a metà strada non finisce
-   mai su una nota sbagliata.
+3. Di' in che tonalità è la canzone. Tre modi, dal più sicuro: imposta **Key** e **Scale** a mano; manda la **base** all'ingresso
+   side-chain del plugin (la tonalità, gli accordi e l'accordatura li sente da solo, non c'è altro da impostare); oppure premi **FIND
+   KEY** e lascia suonare la voce una mezza strofa. È il passo che conta di più: con la scala giusta una nota cantata a metà strada
+   non finisce mai su una nota sbagliata. Se non fai niente, **SMART NOTES** cerca la tonalità mentre ascolta.
 4. Scegli come deve suonare (NATURAL, STUDIO, MODERN…) e, se serve, regola **Retune** e **Strength**.
 
 ## Due viste: SIMPLE e ADVANCED
@@ -19,9 +20,11 @@ scheda per ogni domanda:
 | CORRECTION | Quanta tolleranza, quanta prova per cambiare nota, quanto in fretta sulle note brevi e lunghe |
 | VIBRATO | Che cosa fare del vibrato del cantante, e che vibrato aggiungere |
 | RESCUE | Come aiutare chi è molto stonato |
+| SONG | Quale nota era intesa: la canzone intera, la base, che cosa si sa di chi canta |
 | NATURALNESS | Che cosa resta di umano: tremolio, code, note tenute, di che cosa è fatto Humanize |
 | FORMANT | Il timbro: preservazione, contrasto, freeze, monitor |
 | MIDI & CHORDS | Note bersaglio dalla tastiera, accordi |
+| HARMONY | Voci di armonia |
 | OUTPUT | Trasposizione, livelli, limitatore, motore |
 | VOICE RANGE | Dove cercare l'altezza, calibrazione della voce |
 
@@ -67,7 +70,8 @@ glissato, ma parte e atterra netto; uno scivolamento lento passa da nota a nota.
 Un correttore normale manda ogni nota alla **più vicina**; chi stona di più di un quarto di tono finisce spesso su quella
 sbagliata. Rescue cerca la nota **intesa**: impara mentre canti se sei sempre calante o crescente, se stringi gli intervalli e
 quanto sbagli, e legge ogni sillaba attraverso queste abitudini e la tonalità del brano.
-1. Imposta Key e Scale **a mano** (una voce stonata non fa trovare la tonalità).
+1. Imposta Key e Scale, o manda la base al side-chain. Senza né l'una né l'altra SMART NOTES (scheda SONG) trova la tonalità da sé, ma
+   nelle prime frasi sbaglia di più.
 2. Accendi **RESCUE** e regola **Amount**: basso = si fida della voce, alto = si fida della tonalità.
 3. Fai suonare la traccia una volta: le abitudini del cantante restano in memoria anche dopo lo stop. **FORGET SINGER**
    (scheda RESCUE) le cancella quando entra un'altra voce.
@@ -86,7 +90,26 @@ quanto sbagli, e legge ogni sillaba attraverso queste abitudini e la tonalità d
 Che cosa aspettarsi (91 melodie vere stonate apposta, quota di tempo sulla nota intesa, Standard): sempre calante 72 % → 86 %; scarso
 51 % → 59 %; disperato 32 % → 38 %. Con la guida 96–97 % per tutti. Chi è intonato non ne ha bisogno: con Rescue acceso scende dal 97 al 94 %.
 
-## Sessioni salvate con la 0.4 o prima
+## SONG: la canzone, non la nota (dalla 0.8.0)
+Un correttore guarda una nota per volta. Questa scheda guarda la canzone.
+- **SMART NOTES**: ogni nota viene letta insieme a tutte quelle sentite fin lì: come sbaglia chi canta, in che tonalità è il brano, come
+  si muovono di solito le melodie, le frasi che ritornano. In Rescue decide lei la nota; altrove la nota resta la più vicina, a meno che
+  un'altra sia molto più probabile. Chi è intonato non sente differenza. Chi canta senza musica e scivola piano piano resta nella
+  tonalità in cui ha cominciato.
+- **LISTEN TO TRACK**: manda la base (senza la voce) all'ingresso side-chain. Non si sente da qui: serve a sapere in che tonalità è e che
+  accordo c'è sotto ogni nota. Una Key impostata a mano vince sempre su quella sentita.
+- **FOLLOW ITS TUNING**: se la base non è accordata a La = 440 Hz (dischi vecchi, basi accelerate o rallentate) le note si spostano di
+  conseguenza.
+- A destra si legge che cosa è stato capito: tonalità trovata, quanto è crescente o calante chi canta, quanto stringe gli intervalli.
+- **START AFRESH**: altra canzone o altra voce, dimentica tutto. Se no il plugin ricorda chi canta, la tonalità e la base, anche nella sessione
+  salvata: la seconda volta parte già sapendo.
+
+Se il side-chain è già occupato da una guida (**FOLLOW GUIDE** di Rescue) la base non viene ascoltata: l'ingresso è uno solo.
+
+## Sessioni salvate con una versione precedente
+Una sessione salvata con la 0.5.0, 0.6.0 o 0.7.0 si riapre **con il suono della 0.7.0** e con la scheda SONG spenta; un avviso sopra il grafico
+lo dice e **USE THE NEW SOUND** la passa a quello di adesso, che tiene meglio il timbro. SMART NOTES e la base si accendono a parte.
+
 Una sessione salvata con una versione precedente alla 0.5.0 si riapre **suonando come allora** (il motore della 0.4.1,
 identico campione per campione) e un avviso sopra il grafico lo dice. **USE THE NEW CORE** la passa al nucleo di questa
 versione: note decise, vibrato spento che resta spento, formanti al loro posto anche in Live. Suonerà diversa; per tornare
@@ -198,13 +221,18 @@ Documenti/ZYGOTE TUNE/Voices. Il range calibrato non viene salvato nei preset.
 2. **SELECT**: clic, Shift-clic o riquadro per selezionare; trascina in verticale per cambiare il target
    (semitoni; Alt = cent liberi); doppio clic = torna al motore in tempo reale; clic destro = menu (quantizza,
    reset, bypass, split, merge, vibrato, transizione, drift, onset).
-3. **DRAW**: disegna una curva di pitch (l'uscita la segue esattamente); Alt-trascina cancella le curve.
+3. **READ TAKE** (tasto R): legge tutta la ripresa in una volta e trova la nota che ogni nota voleva essere, guardando prima e dopo, la tonalità, le
+   frasi che ritornano e la base, se era collegata durante la cattura. Una nota che erano due viene divisa. Le note lette sono azzurre,
+   quelle di cui non è sicuro gialle: controlla quelle. Dicono al motore solo *quale* nota è: velocità, forza e tutto il resto restano alle
+   manopole. Quelle modificate a mano non le tocca; Ctrl+Z torna indietro. Se cambi tonalità o ricatturi, premilo di nuovo. *Amount* di
+   Rescue dice quanto è stonato chi canta.
+4. **DRAW**: disegna una curva di pitch (l'uscita la segue esattamente); Alt-trascina cancella le curve.
    **SPLIT**: clic su una nota per dividerla.
-4. Inspector a destra: Strength (quantizzazione selettiva), Drift corr., Vibrato, Transition (Global o ms),
+5. Inspector a destra: Strength (quantizzazione selettiva), Drift corr., Vibrato, Transition (Global o ms),
    Onset keep (Global o %), Bypass, QUANTIZE con quantità e velocità, SPLIT AT PLAYHEAD, MERGE.
-5. **EDITS ON** confronta con e senza modifiche; **FOLLOW** segue il playhead; Ctrl+Z / Ctrl+Y annullano e
+6. **EDITS ON** confronta con e senza modifiche; **FOLLOW** segue il playhead; Ctrl+Z / Ctrl+Y annullano e
    ripetono le modifiche dello Studio; Q quantizza, B bypass, Canc reset, frecce ±1 semitono (Shift ±10 cent).
-6. La striscia in alto mostra le tonalità rilevate lungo la timeline. Le modifiche sono salvate nel progetto
+7. La striscia in alto mostra le tonalità rilevate lungo la timeline. Le modifiche sono salvate nel progetto
    dell'host. Le note non modificate restano corrette dal motore in tempo reale. Niente ARA2.
 
 ## Accordi e cori (v0.4.0)
@@ -233,5 +261,7 @@ di ricerca e bicordi (terze, seste) vengono lasciati intatti.
   host VST3), niente ARA2 e build macOS.
 - Armonie, accordature e MIDI OUT (0.7.0) sono misurati su note sintetiche e coperti dai test, non ancora in sessioni
   vere. Le armonie seguono la voce principale: dove la voce principale sbaglia nota, sbagliano anche loro.
-- Rescue impara il cantante in pochi secondi: nei primi secondi di un cantante molto calante o crescente sbaglia più
-  spesso; per chi stona molto alza **Amount**, che allarga la fiducia iniziale.
+- Rescue e SMART NOTES imparano il cantante in pochi secondi: nei primi secondi di un cantante molto calante o crescente sbagliano più
+  spesso; per chi stona molto alza **Amount**, che allarga la fiducia iniziale. Nella seconda passata, o con READ TAKE, lo sanno già.
+- Chi canta senza musica può scivolare di due o tre semitoni in una canzone: SMART NOTES tiene la tonalità fino a tre semitoni di distanza. Se la
+  canzone cambia davvero tonalità la segue, in qualche nota.

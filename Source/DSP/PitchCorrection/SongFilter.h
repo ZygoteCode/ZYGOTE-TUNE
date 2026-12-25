@@ -190,14 +190,16 @@ private:
     void begun (std::vector<float>& q) const noexcept;                    // P (state) before anything was sung, by anybody
     void hearOn (std::vector<float>& q, const Turns& agrees) noexcept;    // with what the last stretch says: `verdict`; and how well it agrees with a track
     void wander (std::vector<float>& q, int how, bool back) noexcept;     // one stretch on, or back; how: live, in a take
-    void readBy (const std::vector<float>& q) noexcept;                   // q -> sungIn, turnedBy, places
+    void stand (std::vector<double>& s, int how, bool back) noexcept;     // the same for who stands still: `verdict` heard, and the song may change key
+    void readBy (const std::vector<float>& q) noexcept;                   // q -> sungIn, turned_, places
     void sayRaw() noexcept;                                               // sungIn -> said
     /** log of how much more usual than others the notes sung in this stretch are over what sounds, for every turn. */
     void witness (const Heard& h, Turns& says) noexcept;
     /** The centre of the half-semitones around which the reference is followed, and where it is. */
     [[nodiscard]] static int followed (const Places& mass, int before) noexcept;
     [[nodiscard]] static double placeIn (const Places& mass, int centre) noexcept; // centre -1: anywhere
-    /** sungIn, turnedBy -> named, mass. byKey: how much likelier every key is than usual, from elsewhere; centre: `followed`, -1 for every distance. */
+    /** sungIn, turned_ -> named, mass, ups. byKey: how much likelier every key is than usual, from elsewhere; centre: `followed`: within half a semitone of it
+        every offset has one name only, and one sheet says all; -1 for every distance, a sheet for each number of semitones. */
     void decide (const std::array<float, kKeys>& byKey, int centre) noexcept;
     void describeNamed() noexcept;                                        // named, mass -> key, kind, facts, inTune
     void chooseNamed (Some& some, bool linked) noexcept;                  // named, mass -> some
@@ -226,20 +228,25 @@ private:
     std::vector<double> crowd[2][2];                            // how usual each is: among anybody, among those who need Rescue
     std::vector<double> verdict;                                // what the last stretch says of every state
     std::vector<double> walks, onward, anybody;                 // P (state) of the singer who walks; a copy; before anything was sung
-    std::array<double, 4> strides {};                              // P (so many sevenths of a semitone from one stretch to the next)
+    std::array<double, 4> strides {}, steady_ {};                  // P (so many sevenths of a semitone from one stretch to the next); of who sings precisely, with no key set
     using ByName = std::array<std::array<float, kFine>, kKeys>;
     std::array<float, kKeys> foundKey {};
     ByName byName {};                                           // of who stands still, who finds the key: P (key as it is sung, offset)
     std::vector<float> wanders, ahead_, lately;                 // P (state) of the singer who wanders, kRow habits for every place of every key; the next one; what a stretch says
-    std::vector<float> atFirst, anywhere;                       // P (place, habits) before anything was sung; P (place | habits)
+    std::vector<float> atFirst, anywhere, leash;                // P (place, habits) before anything was sung; P (place | habits); how much a place counts for the names
+    std::vector<float> another;                                 // P (state) of one key, had the song changed
     std::vector<float> sungIn;                                  // P (state) by the key as it is sung
-    std::array<std::array<std::array<float, kFine>, kMelodies>, kTurns> turnedBy {}; // and P (semitones from the key | it, offset)
-    std::array<std::vector<float>, kTurns> named;               // P (state), semitones from the key apart, with everything that is known of the key
+    using Turned = std::array<std::array<std::array<float, kFine>, kMelodies>, kTurns>;
+    std::vector<Turned> turned_;                                // one, on the heap: and P (semitones from the key | it, offset)
+    std::array<std::vector<float>, kTurns> named;               // P (state) with everything that is known of the key, by sheets
+    std::array<std::array<int, kFine>, kTurns> ups {};          // of every sheet and offset: semitones of the reference from the key
     Places places {};                                           // P (place)
     int follows = -1, followsBefore = -1;                       // `followed` now, and when the last stretch was over
     double whereNow = 0.0, whereSum = 0.0, whereWeight = 0.0;   // where the reference is, semitones; and has been, on the whole
     std::array<double, 29> often {};                            // P (offset) on the whole: sums over the stretches
     std::array<double, 21> usually_ {};                         // P (factor, error)
+    std::array<double, kKeys> keyOften {};                      // P (key), where it was sure of it
+    double keyNoted = 0.0;
     double noted = 0.0, sangFor = 0.0;                          // their weight, and the seconds of singing
     Memory kept;                                                // who the song began with
     std::vector<double> sum, post, each;                        // logarithms of hundreds of notes: 32 bits are not enough to compare them
@@ -251,7 +258,7 @@ private:
     std::array<float, kMelodies> usual {};                                     // log prior of the melodies
     bool listening = false;                                                    // a backing track is heard:
     std::array<float, kKeys> track {};                                         // log P (key | track)
-    std::array<std::vector<float>, kTurns> mass;                               // P (semitones from the key, singer)
+    std::array<std::vector<float>, kTurns> mass;                               // P (sheet, singer)
     std::array<bool, kTurns> believed {};                                      // whether there is anything in it: the others are not looked at
     std::vector<float> said;                                                   // P (singer, note of the octave) by the key as it is sung
     Some drawn, fresh;

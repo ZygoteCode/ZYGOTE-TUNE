@@ -238,6 +238,59 @@ TEST_CASE ("What was heard is kept in the session", "[backing]")
     CHECK_FALSE (s.trackHeard);
 }
 
+TEST_CASE ("A track that changes key is followed, and back to its first key from the beginning", "[backing]")
+{
+    // I V vi IV, two seconds each; after 32 s a semitone, or a tone, higher.
+    for (int up : { 1, 2 })
+    {
+        BackingHarmony h;
+        h.prepare (0.05);
+        const auto play = [&h] (double from, double to, int tonic) {
+            static constexpr int kChords[4][3] { { 0, 4, 7 }, { 7, 11, 2 }, { 9, 0, 4 }, { 5, 9, 0 } };
+            for (int k = (int) std::lround (from / 0.05); k < (int) std::lround (to / 0.05); ++k)
+            {
+                const auto& chord = kChords[(k / 40) % 4];
+                BackingFrame f;
+                f.time = 0.05 * k * 48000.0;
+                f.sounding = true;
+                for (int n = 0; n < 12; ++n)
+                    f.chroma[(std::size_t) n] = f.bass[(std::size_t) n] = 0.05f;
+                for (int n : chord)
+                    f.chroma[(std::size_t) ((tonic + n) % 12)] = 1.0f;
+                f.bass[(std::size_t) ((tonic + chord[0]) % 12)] = 1.0f;
+                h.push (f);
+            }
+        };
+        const auto major = [] (int k) { return k < 12 ? k : (k + 3) % 12; };
+        play (0.0, 32.0, 10);
+        CHECK (major (h.best()) == 10);
+        CHECK (h.moved() == 0);
+        play (32.0, 40.0, 10 + up);
+        CHECK (major (h.best()) == (10 + up) % 12);
+        play (40.0, 48.0, 10 + up);
+        CHECK (h.moved() == up);
+        CHECK (h.sure() > 0.8);
+
+        // What is saved is the song as it begins.
+        BackingHarmony again;
+        again.prepare (0.05);
+        again.recall (h.remember());
+        CHECK (major (again.best()) == 10);
+
+        h.restart(); // playback from the beginning ...
+        play (0.0, 4.0, 10);
+        CHECK (major (h.best()) == 10);
+        CHECK (h.moved() == 0);
+        play (4.0, 32.0, 10);
+        play (32.0, 48.0, 10 + up);
+        CHECK (h.moved() == up);
+        h.restart(); // ... or from after the change
+        play (32.0, 36.0, 10 + up);
+        CHECK (major (h.best()) == (10 + up) % 12);
+        CHECK (h.moved() == up);
+    }
+}
+
 TEST_CASE ("Nothing in the side-chain, nothing changes", "[backing]")
 {
     const auto render = [] (bool listen, bool rescue) {

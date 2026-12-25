@@ -20,11 +20,12 @@ public:
 
     void prepare (double hopSeconds);
     void reset() noexcept;
-    /** Playback starts again: the key stays known, what sounded at which moment is forgotten. */
+    /** Playback starts again, perhaps from another place: the key stays known, what sounded at which moment is forgotten. Of a song that had changed key it is not
+        known whether it goes on after the change or from the beginning. */
     void restart() noexcept;
     void push (const BackingFrame& f) noexcept;
 
-    /** What was heard, for the session: as if `seconds` of it had been. */
+    /** What was heard, for the session: as if `seconds` of it had been, in the key the song began in. */
     struct Memory
     {
         std::array<float, 48> mean {};
@@ -35,6 +36,8 @@ public:
 
     /** Something has been heard, at least half a second of it. */
     [[nodiscard]] bool heard() const noexcept { return weight * hop >= 0.5; }
+    /** By how many semitones the song has gone up since it was first heard (0 to 11). */
+    [[nodiscard]] int moved() const noexcept { return net; }
     /** log P (key | track): major on the twelve roots from C, then minor. */
     [[nodiscard]] const Keys& keys() const noexcept { return key; }
     /** The key with the largest probability, and how large the probability of its seven notes is (a major key and its relative minor). */
@@ -53,8 +56,12 @@ public:
     [[nodiscard]] static std::uint16_t scaleOf (int key) noexcept;
 
 private:
-    void conclude() noexcept; // sums, weight -> key, likely, scaleSure, usualHere
     static constexpr int kFeatures = 48, kRing = 512; // half a minute: longer than any note
+    using Features = std::array<double, kFeatures>;   // chroma, bass, major and minor triads
+    /** A song may change key: the last seconds then sound like the song so far, moved by some semitones (ML/zt_ml/backing_fit.py, follow). */
+    void compare() noexcept;  // old, blocks -> maybe; and when it is sure, old moved
+    void conclude() noexcept; // everything heard -> sums, weight, key, likely, scaleSure, usualHere
+    [[nodiscard]] static Features turned (const Features& f, int up) noexcept;
     struct Past
     {
         double time = 0.0;
@@ -62,8 +69,19 @@ private:
         std::array<float, 24> triads {}; // P (triad played), major on the twelve roots and then minor
         bool sounding = false;
     };
+    struct Block
+    {
+        Features sums {};
+        double frames = 0.0;
+    };
+    static constexpr int kBlocks = 20; // of half a second
     double hop = 0.05, keepOne = 1.0, weight = 0.0, scaleSure = 0.0;
-    std::array<double, kFeatures> sums {};
+    Features sums {};                    // all that was heard, what is long ago counting less
+    Block old, going;                    // everything before the last seconds; the block that is not over
+    std::vector<Block> blocks;           // the last kBlocks, the oldest first
+    int filled = 0, inside = 0, frames = 10; // how many of them; frames in the one going on, and in a whole one
+    std::array<double, 12> maybe {};     // P (the key went up by so many semitones among the last seconds), not followed yet
+    int net = 0, doubtful = 0;           // moved so far; blocks for which it is not known whether playback went back to before that
     Keys key {};
     Chroma usualHere {};
     int likely = 0;

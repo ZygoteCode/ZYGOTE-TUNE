@@ -257,6 +257,40 @@ TEST_CASE ("With no key a singer between two semitones keeps one name for every 
     }
 }
 
+TEST_CASE ("A song that changes key is followed, and who sings it in tune keeps their notes", "[intent]")
+{
+    // The last chorus a semitone or a tone higher: the singer has not gone sharp. In the normal mode hardly a note is lost, in Rescue a few.
+    for (int up : { 1, 2, -1 })
+        for (bool rescue : { false, true })
+        {
+            Voice voice (kEverything);
+            voice.decoder.setContext ({ 0, kEverything, false, 0, rescue, 0.6, 1.0 });
+            int before = 0, after = 0, late = 0, notes = 0;
+            const auto sing = [&voice, rescue] (int note, int k) {
+                const double cents = 100.0 * note + 8.0 * ((k * 5) % 3 - 1);
+                const IntentDecoder::Stretch now { cents, 0.4, 0.05, 0.25 };
+                double gain = 0.0;
+                const int said = rescue ? voice.decoder.decode (now, note, gain) : voice.decoder.overrule (now, note, -1);
+                voice.decoder.learn (now);
+                return said == note;
+            };
+            for (int time = 0; time < 4; ++time)
+                for (int n : kSong)
+                    before += sing (60 + n, notes++) ? 0 : 1;
+            for (int time = 0; time < 3; ++time)
+                for (int n : kSong)
+                {
+                    const bool right = sing (60 + n + up, notes++);
+                    after += right ? 0 : 1;
+                    late += right || time == 0 ? 0 : 1;
+                }
+            CAPTURE (up, rescue, before, after, late);
+            CHECK (before <= 2);
+            CHECK (after <= (rescue ? 8 : 1));
+            CHECK (late == 0);
+        }
+}
+
 TEST_CASE ("What comes next follows from the last note that rested", "[intent]")
 {
     SongFilter filter;

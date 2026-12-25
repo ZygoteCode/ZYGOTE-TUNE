@@ -86,6 +86,80 @@ def so_far(frames, hop=0.05):
     return out, seconds
 
 
+# A song may change key: the last seconds then sound like the song so far, moved by some semitones.
+UP = {1: 0.36, 2: 0.32, 3: 0.08, 4: 0.03, 5: 0.05, 7: 0.03, -1: 0.04, -2: 0.05, -3: 0.04}                      # how usual every move is (filter.UP)
+BLOCK = 10                                                  # frames in a block of half a second
+LATELY = {6: 6.7, 10: 7.5, 20: 9.0}                         # so many of them are the last seconds; what a difference of resemblance is worth then, in nats
+PART = (0.20, 0.53, 0.10, 0.17)                             # of chroma, bass, major and minor triads (learned on 260 songs, like the numbers before)
+RECENT, SURE = 0.004, 0.8                                   # how likely a change is, by the second; how sure of it one must be to follow, after five of them
+
+
+def alike(now, past):
+    """How much `now` (48) sounds like `past` moved by 0 to 11 semitones: correlation, part by part."""
+    z = lambda v: (v.reshape(4, 12) - v.reshape(4, 12).mean(1, keepdims=True)) / (v.reshape(4, 12).std(1, keepdims=True) + 1e-6)
+    a, b = z(now), z(past)
+    return np.array([(np.roll(b, d, 1) * a).mean(1) for d in range(12)]) @ np.array(PART)
+
+
+def key_of(total, frames, learned, hop=0.05):
+    """log P(key) from sums of the 48 numbers over so many frames (BackingHarmony::conclude)."""
+    s = frames * hop
+    g = np.interp(np.log(max(s, 0.5)), np.log(learned["seconds"]), learned["gain"]) * min(s, 1.0)
+    ln = g * (by_key((total / max(frames, 1e-9))[None])[0] @ learned["key"])
+    return ln - ln.max() - np.log(np.exp(ln - ln.max()).sum())
+
+
+def follow(frames, learned, hop=0.05):
+    """log P(key) at every frame, of a track that may change key (BackingHarmony::push), and the changes it followed (frame, semitones)."""
+    on = frames[:, 27] > 0.5
+    x = np.concatenate([frames[:, 1:25], triads(frames[:, 1:13])], 1) * on[:, None]
+    keep = np.exp(-hop / MEMORY)
+    old, many = np.zeros(48), 0.0                                                # everything before the last blocks
+    blocks, inside, out, moves, maybe = [], 0, np.zeros((len(x), 24)), [], {}
+    now, count = np.zeros(48), 0.0                                               # the block going on
+    for k in range(len(x)):
+        old, many = old * keep, many * keep
+        now, count, inside = now + x[k], count + on[k], inside + 1
+        if inside == BLOCK:
+            blocks.append((now, count))
+            now, count, inside = np.zeros(48), 0.0, 0
+            if len(blocks) > max(LATELY):
+                old, many = old + blocks[0][0], many + blocks[0][1]
+                blocks.pop(0)
+            maybe, best = {}, None
+            for last, worth in LATELY.items():
+                if len(blocks) < last:
+                    continue
+                a, n = sum(b[0] for b in blocks[-last:]), sum(b[1] for b in blocks[-last:])
+                p, m = old + sum(b[0] for b in blocks[:-last]), many + sum(b[1] for b in blocks[:-last])
+                if n < 0.6 * last * BLOCK or m * hop < 5.0:                      # hardly anything, or nothing to compare it with
+                    continue
+                like = alike(a / n, p / m)
+                recent = RECENT * last * BLOCK * hop
+                z = {d: np.log(recent * q) + worth * (like[d % 12] - like[0]) for d, q in UP.items()}
+                total = np.logaddexp.reduce([np.log(1 - recent), *z.values()])
+                now_ = {d: np.exp(v - total) for d, v in z.items()}
+                if sum(now_.values()) > sum(maybe.values()):
+                    maybe = now_
+                d = max(now_, key=now_.get)
+                if last >= 10 and best is None and now_[d] > SURE:
+                    best = d, last
+            if best is not None:                                                 # what was before them is the same song, moved
+                d, last = best
+                turned = lambda v: np.roll(v.reshape(4, 12), d, 1).ravel()
+                old, maybe = turned(old), {}
+                blocks[:-last] = [(turned(s), n) for s, n in blocks[:-last]]
+                moves.append((k, d))
+        total, frames_ = old + sum((b[0] for b in blocks), np.zeros(48)) + now, many + sum(b[1] for b in blocks) + count
+        if frames_ > 0:
+            stays = np.exp(key_of(total, frames_, learned))
+            p = (1 - sum(maybe.values())) * stays
+            for d, c in maybe.items():                                           # not sure yet: both
+                p = p + c * np.concatenate([np.roll(stays[:12], d), np.roll(stays[12:], d)])
+            out[k] = np.log(p + 1e-12)
+    return out, moves
+
+
 def by_key(x):
     """n, 48 -> n, 24 keys, 96: the numbers of so_far() turned to every tonic, major and minor apart."""
     k = (np.arange(12)[None] + np.arange(12)[:, None]) % 12

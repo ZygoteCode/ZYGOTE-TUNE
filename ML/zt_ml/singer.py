@@ -34,16 +34,16 @@ def draw(batch: int, gen: torch.Generator, device="cpu", bold=None):
     needy = r() < (torch.zeros(batch, 1, device=device) if bold is None else bold[:, None])
     kind, sort, track = r(), r(), r() < 0.5
     either = lambda a, b: torch.where(needy, a, b)
-    error = 0.9 * torch.where(kind < either(0.15, 0.40), 0.05 + 0.09 * r(), torch.where(kind < either(0.45, 0.72), 0.12 + 0.20 * r(),
-                                                                                      torch.where(kind < either(0.78, 0.91), 0.28 + 0.34 * r(), 0.55 + 0.60 * r())))
+    error = 0.9 * torch.where(kind < either(0.15, 0.42), 0.05 + 0.09 * r(), torch.where(kind < either(0.48, 0.80), 0.12 + 0.20 * r(),
+                                                                                      torch.where(kind < either(0.82, 0.95), 0.28 + 0.34 * r(), 0.55 + 0.60 * r())))
     loose = (error / 0.5).clamp(max=1.0)
     alone = n() * torch.where(sort < 0.40, 0.14, torch.where(sort < 0.80, 0.50, 0.90))
     over = -0.10 + n() * torch.where(sort < 0.65, 0.12, torch.where(sort < 0.90, 0.40, 0.90))
     lost = n() * torch.where(sort < 0.35, 0.25, torch.where(sort < 0.75, 0.55, 0.95))
-    wander = (0.010 + 0.025 * r() + 0.025 * r() * loose) * torch.where(r() < 0.15, 2.5, 1.0)   # 17 cents in 50 notes
-    return {"offset": either(lost, torch.where(track, over, alone)).clamp(-2.4, 2.4), "squeeze": torch.where(r() < either(0.40, 0.10 + 0.35 * loose), 1.0 - 0.38 * r(), 0.985 + 0.025 * n()), "error": error,
-            "power": 0.20 + 0.40 * r(), "wander": torch.where(track, 0.2 * wander, wander), "follow": torch.where(track, 0.15 * r(), -0.10 + 0.25 * r() + 0.40 * r() * loose),
-            "blur": 0.25 * r(), "short": 0.03 * r(), "middle": 0.05 * r() * loose, "wrong": 0.03 * r() * loose, "habit": 0.2 + 0.7 * r(), "low": 2.0 * r(),
+    wander = (0.055 * torch.exp(0.62 * n())).clamp(max=0.25)                     # who sings alone: 40 cents in 50 notes, one in ten 90
+    return {"offset": either(lost, torch.where(track, over, alone)).clamp(-2.4, 2.4), "squeeze": torch.where(r() < either(0.33, 0.05 + 0.25 * loose), 1.0 - 0.38 * r(), 0.985 + 0.025 * n()), "error": error,
+            "power": 0.20 + 0.40 * r(), "wander": torch.where(track, 0.2 * wander, wander), "follow": torch.where(track, 0.15 * r(), -0.05 + 0.25 * r() + 0.35 * r() * loose), "again": torch.where(track, torch.zeros_like(track).float(), 0.05 * r()),
+            "blur": 0.25 * r(), "short": 0.03 * r(), "middle": 0.05 * r() * loose, "wrong": 0.03 * r() * loose, "habit": 0.2 + 0.7 * r(), "low": torch.where(r() < 0.25, 2.0, 0.5) * r(),
             "lean": torch.where(track, 0.20 * r(), 0.05 * r())}
 
 
@@ -60,7 +60,9 @@ def sing(note, dur, gap, singer, gen: torch.Generator, place=None):
     centre = x.mean(1, keepdim=True)
     step = torch.diff(x, dim=1, prepend=x[:, :1])
     y = centre + singer["squeeze"] * (x - centre) + singer["offset"]
-    y = y + torch.cumsum(singer["wander"] * n(), 1)                              # the inner reference moves
+    breath = (gap > 0.25) & (torch.arange(J, device=device) > 0)
+    # The inner reference moves; after a breath it is sometimes another.
+    y = y + torch.cumsum(singer["wander"] * n() + 0.6 * n() * (breath & (r() < singer["again"])), 1) if "again" in singer else y + torch.cumsum(singer["wander"] * n(), 1)
     y = y - singer["short"] * step * (step >= 8)                                 # wide leaps up fall short
     small = (step.abs() == 1) | (step.abs() == 2)
     y = y + singer["blur"] * torch.sign(step) * (1.5 - step.abs()) * small       # tones and semitones drawn towards each other
