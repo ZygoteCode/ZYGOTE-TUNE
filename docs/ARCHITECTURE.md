@@ -53,7 +53,7 @@ Analisi sul segnale mid; i marker PSOLA (o il ritardo del motore Live) sono cond
 canali, quindi l'immagine stereo non cambia e i canali non possono decidere note diverse.
 
 ## 5. Parametri e stato
-83 parametri con ID stabili (`Parameters/ParameterLayout.h`), tra cui 12 interruttori di nota per
+97 parametri con ID stabili (`Parameters/ParameterLayout.h`), tra cui 12 interruttori di nota per
 le scale personalizzate. Lo stato salva l'albero dei parametri con `stateVersion` e versione del
 plugin; i preset sono JSON versionati (`zygote-tune-preset` v1) incorporati nel binario
 (`Presets/Factory`) più i preset utente in `Documenti\ZYGOTE TUNE\Presets\User`.
@@ -95,3 +95,26 @@ pubblica il piano in un `SnapshotBuffer` senza copia per il lettore); il thread 
 per blocco e la `TimelineMap` dalla posizione dell'host. Lo stato dello Studio (gzip + base64) è un figlio
 `STUDIO` dello stato del plug-in; una copia compressa è tenuta per le richieste dell'host da altri thread, e un
 ripristino fuori dal message thread viene applicato dal timer.
+
+## 8. Leggere la canzone (0.8.0)
+
+| Modulo | File | Ruolo |
+|---|---|---|
+| Filtro esatto | `DSP/PitchCorrection/SongFilter`, `SongKernels` | cantante, tonalità e melodia insieme, in forma chiusa ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 4.2, [NEURAL_DESIGN](NEURAL_DESIGN.md) 3.1) |
+| Rete dal vivo | `DSP/Neural/IntentNet` | un passo di rete per tratto cantato, sopra il filtro; pesi incorporati nel plug-in, condivisi da tutte le istanze |
+| Decisione | `DSP/PitchCorrection/IntentDecoder` | filtro + rete + accordi → nota da suonare, in modalità normale e in Rescue |
+| Base nel side-chain | `DSP/HarmonicContext/BackingListener`, `BackingHarmony` | note, accordi, tonalità e accordatura della base; cambi di tonalità |
+| FIND KEY | `DSP/PitchCorrection/KeyFinder` | la tonalità dai tratti cantati, sul message thread |
+| Riprese intere | `DSP/Studio/StudioReader`, `DSP/Neural/TakeReader` | READ TAKE: la ripresa riletta dai due lati, in un thread a parte |
+| Pagina SONG | `PluginEditor` | interruttori e che cosa si è capito |
+
+**A rate.** Senza tonalità impostata, quello che una nota insegna costa circa 0.25 ms di conti, più 0.15 della rete: in un solo blocco audio da 32 campioni (0.67 ms) sarebbe un picco
+pericoloso. Il lavoro è diviso in pezzi da 20–110 µs (`SongFilter::work`, un giro di rete per volta); il motore ne fa uno in quattro punti fissi fra un frame di analisi e il successivo
+(`CorrectionPlanner::think`), mai nel campione in cui lavora l'analisi. Chi non chiama `think()` li trova fatti all'inizio del `push()` seguente: il risultato non dipende dalla dimensione dei
+blocchi. Finché non è finito (uno o due frame, 2.5–5 ms; con la base fino a tre) valgono le risposte di prima, e in Rescue una nota legata a un'altra tiene quella di prima. Quando la voce si ferma si
+impara subito, così alla nota dopo è già tutto pronto.
+
+Blocco più lungo su un minuto di canto vero, Live, 32 campioni a 48 kHz (0.67 ms), tempo minimo di cinque prove per ogni blocco: 0.7.0 0.30 ms; prima delle rate 0.80 ms, con la rete 1.04, con la base
+1.06; ora 0.26, 0.27 e 0.37.
+
+**Stato**: 97 parametri. Il cantante, la tonalità e la base conosciuti sono la proprietà `songMemory` dello stato (base64, con versione); `olderSound` dice quale suono tiene una sessione salvata prima.

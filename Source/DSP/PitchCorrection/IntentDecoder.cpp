@@ -140,10 +140,10 @@ void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp)
         return;
     }
     normalise (logp);
-    if (thinking) // the surer it is that the singer is in tune, the less a network has to add (exams.ask)
+    if (thinking) // some of the filter always, all of it when it is sure that the singer is in tune (ML/zt_ml/intent.py, together)
     {
         normalise (exact);
-        const float c = std::sqrt (std::clamp (filter.calm(), 0.0f, 1.0f));
+        const float c = IntentModel::kAlways + (1.0f - IntentModel::kAlways) * std::clamp (filter.calm(), 0.0f, 1.0f);
         for (std::size_t k = 0; k < logp.size(); ++k)
             logp[k] = allowed[k] ? c * exact[k] + (1.0f - c) * logp[k] : logp[k];
         normalise (logp);

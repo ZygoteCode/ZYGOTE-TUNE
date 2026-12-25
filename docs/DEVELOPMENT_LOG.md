@@ -357,3 +357,15 @@ Errori trovati lavorando:
 - Un'allocazione di memoria nel filo dell'audio (il cantante salvato) e uno stack troppo grande (i blocchi della base): trovati dalle prove, corretti.
 - Il passo del cantante preciso era più piccolo della griglia, cioè fermo: ora la probabilità si divide fra le caselle vicine e il passo medio è quello voluto.
 - La misura «tonalità impostata, dal vivo 94.2» scritta la mattina è di un esame precedente: rifatta, 93.9 (e 96.6 nelle riprese). Il motore con la tonalità non è cambiato.
+
+**Il picco, trovato prima dell'uscita.** La media era buona (3.4 % di un core), ma nessuno aveva guardato il blocco più lungo. Senza tonalità, che è come il plug-in si apre, il lavoro di fine nota cadeva
+tutto in un blocco: 0.80 ms, 1.04 con la rete, 1.06 con la base, contro 0.30 della 0.7.0. Con un buffer da 32 campioni un blocco dura 0.67 ms: l'audio avrebbe scattato quattro volte al secondo. Due rimedi:
+
+- **meno lavoro, stessi numeri**: gli stati disposti in modo che un passo tocchi la memoria una volta sola, somme vettoriali più larghe, i cantanti e le tonalità con probabilità sotto 10⁻⁷ lasciati fuori quando
+  si giudica una nota; nella rete l'attenzione su tutti i posti insieme. Filtro 0.55 → 0.26 ms, rete 0.29 → 0.16, lettura di una ripresa due volte più veloce. Differenza dal laboratorio: come prima;
+- **a rate** fra un frame e l'altro ([ARCHITECTURE](ARCHITECTURE.md) 8). Blocco più lungo: 0.26 ms, 0.27 con la rete, 0.37 con la base.
+
+Le risposte arrivano 2.5–5 ms dopo. Provati tre modi di riempire l'attesa in Rescue: una risposta provvisoria (stessa precisione, ma fino al 60 % di cambi in più), provvisoria solo se nettissima (15–30 % in
+più), tenere la nota di prima (cambi come prima, precisione media −0.15 punti con la rete, 0 senza). Si tiene la nota di prima. Nota giusta e cambi sulle canzoni intere: [NEURAL_DESIGN](NEURAL_DESIGN.md) 7.
+
+Errore preso dal confronto con il laboratorio: un valore nuovo chiamato `kWalk` nascondeva la costante `kWalk`, e il riferimento di chi canta camminava trenta volte troppo.

@@ -147,8 +147,7 @@ def network(path, device="cpu"):
 
 def ask(net, x):
     """Notes, their log p, and how sure it is of a singer in tune: what a network says, and in a whole take the exact filter of the scraps between the notes, of
-    which a network knows no more. The surer it is that the singer is in tune, the less a network has to add: a mixture of the two (IntentDecoder::weigh,
-    TakeReader::read)."""
+    which a network knows no more; for the rest a mixture of the two (intent.together)."""
     if isinstance(net, Exact):
         notes, logp, _, calm = net(**x)
         return notes, logp, calm
@@ -156,8 +155,7 @@ def ask(net, x):
     known = filter.listen(*(x[k] for k in ("y", "dur", "steady", "count", "mask", "minor", "bold", "heard", "seconds")), net.causal)
     notes, logp, _, calm = net(**x, exact=known)
     alone = exact(**x, exact=known)[1]
-    c = calm.clamp(0, 1).sqrt()[..., None, None]
-    both = torch.log_softmax(torch.where(alone > -1e3, c * alone + (1 - c) * logp, logp), -1)
+    both = intent.together(alone, logp, calm)
     return notes, both if net.causal else torch.where((x["dur"] < SHORT)[..., None, None], alone, both), calm
 
 

@@ -365,6 +365,17 @@ def nearest(pitch, mask):
     return n.gather(-1, ((n - pitch[..., None]).abs() + 1e3 * ~allowed).argmin(-1, keepdim=True))[..., 0]
 
 
+ALWAYS = 0.3            # how much of the answer is the exact filter's, whatever happens
+
+
+def together(alone, logp, calm):
+    """Filter and network answer together, a mixture of their logarithms: some of the filter always, which keeps the names of the notes in place, and all of it when
+    it is sure that the singer is in tune (IntentDecoder::weigh, TakeReader::read). Notes that are not allowed have less than half of NEVER in both."""
+    c = (ALWAYS + (1 - ALWAYS) * calm.clamp(0, 1)).reshape(*calm.shape, *[1] * (logp.dim() - calm.dim()))
+    good = (alone > 0.5 * NEVER) & (logp > 0.5 * NEVER)
+    return torch.log_softmax(torch.where(good, c * alone + (1 - c) * logp, torch.where(logp > 0.5 * NEVER, logp, NEVER)).float(), -1)
+
+
 GROSS = 0.5             # how much more than another a mistake of over two semitones costs
 
 
@@ -428,13 +439,12 @@ def loss_of(net, x, help=0.25):
     n, logp, rounds, _ = net(**x)
     label, w = x["label"], x["weight"] * x["weight"].shape[-1]
     if "exact" in x:
-        # What the plug-in answers is a mixture: the surer the filter is that the singer is in tune, the less the network has to add (exams.ask). It learns inside it.
+        # What the plug-in answers is a mixture (together): it learns inside it.
         _, _, asked, after, *_, calm = x["exact"]
         inside = (n >= 0) & (n < ROWS)
         alone = asked + torch.log(after.gather(2, n.clamp(0, ROWS - 1).flatten(2)).reshape(n.shape) + 1e-9)
         alone = torch.log_softmax(torch.where(inside & (logp > 0.5 * NEVER), alone, NEVER).float(), -1)
-        c = calm.clamp(0, 1).sqrt()[..., None, None]
-        logp = torch.log_softmax(torch.where(logp > 0.5 * NEVER, c * alone + (1 - c) * logp, NEVER).float(), -1)
+        logp = together(alone, logp, calm)
 
     def cost(label):
         k = label[..., None] - n[..., 0:1]                                        # which of the notes considered

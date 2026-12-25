@@ -26,6 +26,7 @@ struct IntentModel
     static constexpr int kDegree = 2 * kLeap + 1, kWeight = kDegree + 12, kShift = kWeight + kMixture, kBend = kShift + kMixture, kWide = kBend + kMixture;
     static constexpr int kPart = kWide + kMixture, kSource = kPart + 1, kTrust = kSource + 5, kHead = kTrust + 2;
     using Window = std::array<float, kWindow>; // the notes around a pitch
+    static constexpr float kAlways = 0.3f;     // how much of the answer is the exact filter's, whatever happens (ML/zt_ml/intent.py, together)
 
     /** Null and a reason when the data is damaged or unknown. Not for the audio thread. */
     [[nodiscard]] static std::shared_ptr<const IntentModel> load (const void* data, std::size_t size, std::string& error);

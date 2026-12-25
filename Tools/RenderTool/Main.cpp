@@ -227,7 +227,7 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
         filter.reset();
         const auto n = (std::size_t) x[at + 3];
         at += 4;
-        const std::size_t wide = how.empty() || how == "alone" || how == "again" || how == "pieces" ? 5 : 53;
+        const std::size_t wide = how.empty() || how == "alone" || how == "again" || (patient && how != "pieces-track") ? 5 : 53;
         if (how == "again")
         {
             SongFilter::Memory m;
@@ -294,6 +294,11 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
             const auto a = Clock::now();
             filter.learn (x[at], x[at + 1], x[at + 2], chord);
             inPieces();
+            if (how == "pieces-amount") // somebody turns Rescue Amount
+            {
+                filter.setBoldness (0.5f + 0.01f * (float) (stretches % 20));
+                inPieces();
+            }
             cost += std::chrono::duration<double, std::micro> (Clock::now() - a).count();
             ++stretches;
         }

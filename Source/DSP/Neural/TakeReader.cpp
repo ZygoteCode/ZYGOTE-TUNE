@@ -226,8 +226,8 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
             logq[j] = alone[j];
             continue;
         }
-        // The surer it is that the singer is in tune, the less a network has to add.
-        const float c = std::sqrt (std::clamp (exact[j].calm, 0.0f, 1.0f));
+        // Some of the filter always, all of it when it is sure that the singer is in tune.
+        const float c = IntentModel::kAlways + (1.0f - IntentModel::kAlways) * std::clamp (exact[j].calm, 0.0f, 1.0f);
         float top = kNever, sum = 0.0f;
         for (std::size_t k = 0; k < logq[j].size(); ++k)
             if (logq[j][k] > 0.1f * kNever && alone[j][k] > 0.1f * kNever)
