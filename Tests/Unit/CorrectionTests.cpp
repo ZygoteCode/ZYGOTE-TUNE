@@ -305,3 +305,40 @@ TEST_CASE ("The ZVIA processor is block-size invariant and never allocates", "[z
         maxDiff = std::max (maxDiff, (double) std::abs (a[i] - b[i]));
     CHECK (maxDiff == 0.0);
 }
+
+TEST_CASE ("Reading the song gives the same output with any block size, and never allocates", "[zvia][realtime][intent]")
+{
+    // As the plug-in opens: no key set, smart notes, a backing track in the side-chain or none.
+    for (const bool track : { false, true })
+        for (const auto quality : { QualityMode::Live, QualityMode::Standard })
+        {
+            const auto render = [track, quality] (int block, std::size_t* allocations) {
+                auto z = std::make_unique<ZviaProcessor>();
+                ZviaParameters p;
+                p.correction.scaleMask = 0xFFF;
+                p.correction.rescue = p.correction.rescueMemory = p.correction.smartNotes = true;
+                p.correction.listenTrack = track;
+                z->setParameters (p);
+                z->prepare (kFs, 1024, 2, { quality, 70.0, 1100.0 });
+                const auto tune = [] (double t) { return 200.0 * std::exp2 ((double) (std::array<int, 6> { 0, 4, 7, 5, 2, 0 }[(std::size_t) (t / 0.35) % 6]) / 12.0 - 0.035); };
+                auto x = vowel (kFs, 4.0, tune), side = vowel (kFs, 4.0, [] (double) { return 100.0; });
+                auto y = x;
+                ScopedAllocationCounter counter;
+                for (std::size_t pos = 0; pos < x.size(); pos += (std::size_t) block)
+                {
+                    const int n = (int) std::min<std::size_t> ((std::size_t) block, x.size() - pos);
+                    float* ch[2] { x.data() + pos, y.data() + pos };
+                    const float* guide[2] { side.data() + pos, side.data() + pos };
+                    z->process (ch, 2, n, track ? guide : nullptr, track ? 2 : 0);
+                }
+                if (allocations)
+                    *allocations = counter.allocations();
+                return x;
+            };
+            std::size_t allocations = 0;
+            INFO (qualityName (quality) << (track ? ", a track" : ", no track"));
+            const auto a = render (32, &allocations);
+            CHECK (allocations == 0);
+            CHECK (a == render (1000, nullptr));
+        }
+}

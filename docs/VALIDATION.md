@@ -552,7 +552,7 @@ Il resto delle volte non risponde. Soglia 0.95 con almeno 16 tratti cantati (0.8
 
 - Uscita identica campione per campione con blocchi da 1, 32, 333, 512 e 4096: Live, Standard e High, con e senza tonalità, con la rete, con la base, con Rescue Learn al 50 %.
 - Blocco più lungo e costo medio: [ARCHITECTURE](ARCHITECTURE.md) 8. Un minuto di canto stereo a 48 kHz, cicli del processo (Ryzen 5 3600): Standard 16.5 → 11.8 miliardi (7.5 → 5.3 % di un core), Live 9.4 → 7.1 (4.2 → 3.2 %).
-- pluginval 1.0.4, strictness 10, senza finestre: SUCCESS, 21 gruppi. Prove: 195 di unità, 15 del plug-in.
+- pluginval 1.0.4, strictness 10, senza finestre: SUCCESS, 21 gruppi. Prove: 199 di unità, 15 del plug-in.
 
 #### Qualità e vibrato
 

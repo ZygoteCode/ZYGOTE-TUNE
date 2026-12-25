@@ -551,6 +551,91 @@ TEST_CASE ("The planner plays the notes that were meant, in Rescue and in the no
     }
 }
 
+TEST_CASE ("Learned in pieces, a note teaches exactly what it teaches at once", "[intent][realtime]")
+{
+    SongFilter atOnce, inPieces;
+    std::array<float, SongFilter::kKeys> track {};
+    for (std::size_t k = 0; k < track.size(); ++k)
+        track[k] = k == 7 ? -0.2f : -4.5f; // G major
+    for (auto* f : { &atOnce, &inPieces })
+    {
+        f->prepare();
+        f->setKey (kEverything, false);
+        f->reset();
+    }
+    inPieces.setPatient (true);
+    const auto look = [] (const SongFilter& f, float pitch) {
+        SongFilter::Window likelihood {}, belief {};
+        f.look (pitch, 0.1f, false, likelihood, belief);
+        return belief;
+    };
+    zygote::test::ScopedAllocationCounter counter;
+    int most = 0;
+    for (int j = 0; j < 96; ++j)
+    {
+        const float pitch = 36.0f + (float) kSong[(std::size_t) (j % 16)] - 0.4f + 0.003f * (float) j;
+        if (j == 30) // somebody turns Rescue Amount
+            for (auto* f : { &atOnce, &inPieces })
+                f->setBoldness (0.9f);
+        if (j == 48 || j == 80) // a backing track begins, and ends
+            for (auto* f : { &atOnce, &inPieces })
+                f->hear (j == 48 ? &track : nullptr);
+        inPieces.finish();
+        const auto before = look (inPieces, pitch + 1.0f);
+        atOnce.learn (pitch, 0.4f, 0.3f);
+        inPieces.learn (pitch, 0.4f, 0.3f);
+        int pieces = 0;
+        while (inPieces.busy())
+        {
+            if (j > 0) // the first note is where the offset is counted from, at once
+                REQUIRE (look (inPieces, pitch + 1.0f) == before); // until the last piece everything answers as before
+            inPieces.work();
+            ++pieces;
+        }
+        most = std::max (most, pieces);
+        REQUIRE (inPieces.keys() == atOnce.keys());
+        REQUIRE (inPieces.singer() == atOnce.singer());
+        REQUIRE (inPieces.expected() == atOnce.expected());
+        REQUIRE (look (inPieces, pitch + 1.0f) == look (atOnce, pitch + 1.0f));
+    }
+    CHECK (most >= 4);
+    CHECK (counter.allocations() == 0);
+}
+
+TEST_CASE ("It does not matter when the planner thinks", "[intent][realtime]")
+{
+    // The song twice, legato, 45 cents flat, no key set; the thoughts between two frames, or left to the next one.
+    const auto play = [] (int thoughts) {
+        CorrectionPlanner planner;
+        planner.prepare (48000.0, 0.0025, 0);
+        CorrectionSettings s;
+        s.scaleMask = kEverything;
+        s.rescue = s.rescueMemory = s.smartNotes = true;
+        planner.setSettings (s);
+        planner.prepareIntent (model (0.05f));
+        std::vector<double> targets;
+        for (int k = 0; k < 2 * 16 * 120; ++k)
+        {
+            PitchFrame f;
+            f.centreSample = 120ll * k;
+            f.voiced = k % 480 < 470;
+            f.cents = 100.0 * (60 + kSong[(std::size_t) (k / 120 % 16)]) - 45.0;
+            f.f0Hz = f.voiced ? centsToHz (f.cents) : 0.0;
+            f.confidence = f.voicing = f.periodicity = f.voiced ? 0.95 : 0.0;
+            f.levelDb = f.voiced ? -20.0 : -60.0;
+            CorrectionFrame c;
+            if (planner.push (f, c))
+                targets.push_back (c.targetCents);
+            for (int t = 0; t < (thoughts < 0 ? k % 6 : thoughts); ++t)
+                planner.think();
+        }
+        return targets;
+    };
+    const auto left = play (0);
+    CHECK (left == play (CorrectionPlanner::kThoughts));
+    CHECK (left == play (-1));
+}
+
 TEST_CASE ("Deciding and learning allocate nothing", "[intent]")
 {
     Voice voice (kEverything, model (0.1f));
