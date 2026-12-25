@@ -133,6 +133,66 @@ TEST_CASE ("A singer always flat is understood after a few notes", "[intent]")
     CHECK (std::abs (voice.decoder.getFilter().singer()[0] + 0.65f) < 0.15f);
 }
 
+TEST_CASE ("A singer who drifts away from the key is followed", "[intent]")
+{
+    // Four times the song, and at the end 110 cents flat: no note is nearest to its own name any more. A key that was found stays, too.
+    for (const auto mask : { kMajorScale, kEverything })
+    {
+        Voice voice (mask);
+        int right = 0, k = 0;
+        for (int time = 0; time < 4; ++time)
+            for (int n : kSong)
+            {
+                const double flat = 110.0 * k++ / (4.0 * (double) kSong.size());
+                right += voice.sing (100.0 * (60 + n) - flat) == 60 + n && time > 0;
+            }
+        INFO ("mask " << mask << ": " << right << " of " << 3 * kSong.size());
+        CHECK (right >= (int) (0.9 * 3.0 * (double) kSong.size()));
+    }
+}
+
+TEST_CASE ("A singer who is remembered is read right from the first notes", "[intent]")
+{
+    // With no key set, and somebody 65 cents flat with one: the first six notes, the first time and when the song begins again.
+    const auto first = [] (Voice& v, double offset, int shift) {
+        int right = 0;
+        for (std::size_t k = 0; k < 6; ++k)
+            right += v.sing (100.0 * (60 + kSong[k]) + offset) == 60 + kSong[k] + shift;
+        return right;
+    };
+    Voice voice (kMajorScale);
+    CHECK (first (voice, -65.0, 0) < 6);
+    voice.decoder.reset();
+    voice.song (60, -65.0);
+    voice.song (60, -65.0);
+    const auto known = voice.decoder.remember();
+    CHECK (known.seconds > 10.0f);
+    voice.decoder.begin (known);
+    CHECK (first (voice, -65.0, 0) == 6);
+    // Another plug-in, as when the session is opened again; and it can be forgotten.
+    Voice other (kMajorScale);
+    other.decoder.begin (known);
+    CHECK (first (other, -65.0, 0) == 6);
+    other.decoder.begin (other.decoder.remember()); // hardly anything was sung: still the one it began with
+    CHECK (first (other, -65.0, 0) == 6);
+    other.decoder.reset();
+    CHECK (other.decoder.remember().seconds == 0.0f);
+
+    Voice free (kEverything);
+    free.song (63, 0.0);
+    free.song (63, 0.0);
+    const auto song = free.decoder.remember();
+    CHECK (song.keyFound);
+    Voice again (kEverything);
+    again.decoder.begin (song);
+    CHECK (again.sing (100.0 * (63 + 4) - 60.0) == 63 + 4); // nearer to a note outside the key
+    // Somebody else after all: a memory gives way.
+    Voice wrong (kMajorScale);
+    wrong.decoder.begin (known);
+    wrong.song (60, 0.0);
+    CHECK (wrong.song (60, 0.0) == (int) kSong.size());
+}
+
 TEST_CASE ("Squeezed intervals are understood", "[intent]")
 {
     Voice voice (kMajorScale);

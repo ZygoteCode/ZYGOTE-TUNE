@@ -104,7 +104,9 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     guideAnalyzer->prepare (fs, a);
     guideHp.setParameters (30.0, 0.7071, fs);
     listener.prepare (fs);
+    const auto heardBefore = backing.remember();
     backing.prepare (listener.hopSeconds());
+    backing.recall (heardBefore);
     listening = false;
     trackCents = trackGoal = 0.0;
     planner.setBacking (nullptr, fs);
@@ -113,7 +115,11 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     const int plannerLookahead = lookaheadFrames (config.quality);
     planner.prepare (fs, hopIn / fs, plannerLookahead);
     if (! config.legacy041)
+    {
+        const auto known = planner.rememberSong();
         planner.prepareIntent (config.intentModel);
+        planner.beginSong (known);
+    }
 
     const double t0Max = fs / config.minHz;
     const int psolaMin = PsolaShifter::minimumLatency (fs, config.minHz);
@@ -291,6 +297,15 @@ void ZviaProcessor::applyGrid() noexcept
     warp.set (config.legacy041 ? TuningTable {} : params.tuning, params.correction.keyRoot, gridOffset);
 }
 
+void ZviaProcessor::applyMemory() noexcept
+{
+    SongMemory m;
+    memoryIn.read (m);
+    planner.beginSong (m.singer);
+    backing.recall (m.track);
+    trackGoal = std::abs (m.trackCents) <= 50.0f ? (double) m.trackCents : 0.0;
+}
+
 void ZviaProcessor::followTuning (const BackingFrame& f) noexcept
 {
     // The nearest way from Reference to the tuning of the track, once that is sure; the grid goes there at 20 cents a second.
@@ -346,8 +361,13 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
         planner.resetKeyDetection();
         resetKeyRequested = false;
     }
+    if (recallRequested.exchange (false, std::memory_order_acquire))
+        applyMemory();
     if (forgetSingerRequested.exchange (false, std::memory_order_relaxed))
+    {
         planner.forgetSinger();
+        backing.reset();
+    }
     const bool guided = guide != nullptr && guideChannels > 0 && params.correction.rescue && params.correction.rescueGuide;
     if (guided && ! guideRunning)
     {
@@ -767,6 +787,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             ZviaStatus s;
             s.key = planner.getKeyEstimate();
             s.latencySamples = latency + outputDelay;
+            memoryOut.write ({ planner.rememberSong(), backing.remember(), (float) trackGoal });
             s.trackHeard = listening && backing.heard();
             s.trackKey = backing.best();
             s.trackKeySure = backing.sure();

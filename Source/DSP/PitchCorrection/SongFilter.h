@@ -81,6 +81,19 @@ public:
     /** How sure it is that this singer sings in tune, 0 to 1. */
     [[nodiscard]] float calm() const noexcept { return inTune; }
 
+    /** What is worth keeping when the song is over, to begin with the next time: how the singer is on the whole, and the key that was found. */
+    struct Memory
+    {
+        std::array<float, 29> offset {}; // P (offset), sevenths of a semitone from -2 to 2
+        std::array<float, 21> habit {};  // P (interval factor, error)
+        std::array<float, kKeys> key {}; // P (key), with no key set
+        float seconds = 0.0f;            // of singing it comes from: 0 for nothing
+        bool keyFound = false;           // `key` says something
+    };
+    [[nodiscard]] Memory remember() const noexcept;
+    /** The song begins (again), sung by somebody who may be known: reset() with a memory. One of less than five seconds says nothing. */
+    void begin (const Memory& m) noexcept;
+
     struct Heard
     {
         float pitch = 0.0f, seconds = 0.0f, steady = 0.0f;
@@ -152,6 +165,8 @@ private:
     void explain (const Heard& h, bool linked, double scale) noexcept;    // log of how well every state explains it, times how much it counts, added to `sum`
     void keep (float pitch) noexcept;                                     // near, fit -> last
     void forget() noexcept;
+    void beginAs (const Memory& m) noexcept;                              // m -> walks, sum, anchor
+    void noteSinger() noexcept;                                           // post -> how they are on the whole
     void blend (const Heard& h) noexcept;                                 // near, fit: what sounds under a note makes it more usual or less
     [[nodiscard]] bool byTrack() const noexcept { return free && listening; }
     void sayRaw() noexcept;                                               // post -> said
@@ -189,6 +204,11 @@ private:
     std::array<double, 4> strides {};                              // P (so many sevenths of a semitone from one stretch to the next)
     std::array<std::array<float, kFine>, kKeys> byName {};      // with no key set: P (first name of the key, offset)
     std::array<float, kKeys> anchor {}, foundKey {};            // the key as the notes were named last; its logarithm now
+    std::array<double, 29> often {};                            // P (offset) on the whole: sums over the stretches
+    std::array<double, 21> usually_ {};                         // P (factor, error)
+    double noted = 0.0, sangFor = 0.0;                          // their weight, and the seconds of singing
+    Memory kept;                                                // who the song began with
+    std::vector<double> known_;                                 // log of how much likelier than for anybody every state was before the song, for a singer who is remembered
     std::vector<double> sum, post, each;                        // logarithms of hundreds of notes: 32 bits are not enough to compare them
     std::vector<double> prior;                                  // log, for the key and the boldness that are set
     std::vector<float> near, fit, pair, one, share, table;

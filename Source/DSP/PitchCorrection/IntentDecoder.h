@@ -43,6 +43,9 @@ public:
     /** Allocates. model may be null: the filter alone. */
     void prepare (std::shared_ptr<const IntentModel> model = nullptr);
     void reset() noexcept;
+    /** The song begins, sung by somebody who may be known; and what to know of them the next time. */
+    void begin (const SongFilter::Memory& m) noexcept;
+    [[nodiscard]] SongFilter::Memory remember() const noexcept { return filter.remember(); }
     [[nodiscard]] bool ready() const noexcept { return prepared; }
     void setContext (const Context& c) noexcept;
     /** What is heard in a backing track, nullptr when there is none; it must live as long as it is set. rate: input samples a second. */

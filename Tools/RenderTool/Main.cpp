@@ -186,7 +186,8 @@ int checkModel (const std::string& path)
     each and pitch and seconds of a look at it; out, for each: keys, facts, the kind of melody and the
     singer in tune, likelihood of the look, likelihood and belief of the stretch, what was expected of it. */
 /** how: "" as it is sung, "track" with a backing track (48 more numbers a stretch: log P (key), what sounded under the stretch and under the part of it
-    the question had heard), "take" the same read as a whole take, "alone" a whole take without a track. */
+    the question had heard), "take" the same read as a whole take, "alone" a whole take without a track,
+    "again" by a singer who is known: 74 numbers before every song (SongFilter::Memory). */
 int filterFile (const std::string& inPath, const std::string& outPath, const std::string& how)
 {
     std::ifstream in (inPath, std::ios::binary | std::ios::ate);
@@ -205,7 +206,21 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
         filter.reset();
         const auto n = (std::size_t) x[at + 3];
         at += 4;
-        const std::size_t wide = how.empty() || how == "alone" ? 5 : 53;
+        const std::size_t wide = how.empty() || how == "alone" || how == "again" ? 5 : 53;
+        if (how == "again")
+        {
+            SongFilter::Memory m;
+            const auto take = [&x, &at] (auto& to) {
+                std::copy_n (x.begin() + (std::ptrdiff_t) at, to.size(), to.begin());
+                at += to.size();
+            };
+            take (m.offset);
+            take (m.habit);
+            take (m.key);
+            m.seconds = 100.0f;
+            m.keyFound = true;
+            filter.begin (m);
+        }
         const auto chroma = [&x] (std::size_t from) {
             SongFilter::Chroma c {};
             std::copy_n (x.begin() + (std::ptrdiff_t) from, 12, c.begin());
@@ -239,13 +254,13 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
         {
             std::array<float, SongFilter::kWindow> look {}, whole {}, belief {};
             SongFilter::Chroma under {};
-            if (! how.empty())
+            if (wide > 5)
             {
                 const auto keys = keysAt (at + 5);
                 filter.hear (&keys);
                 under = chroma (at + 29);
             }
-            const SongFilter::Chroma* chord = how.empty() ? nullptr : &under;
+            const SongFilter::Chroma* chord = wide > 5 ? &under : nullptr;
             rows.insert (rows.end(), filter.keys().begin(), filter.keys().end());
             rows.insert (rows.end(), filter.singer().begin(), filter.singer().end());
             rows.insert (rows.end(), { filter.kinds()[1], filter.calm() });

@@ -24,6 +24,7 @@ namespace
     constexpr double kMemory = 0.993, kTurn = 6.283185307179586, kSure = 0.25, kKnown = 0.3;
     constexpr double kWalk = 0.07, kAnew[] { 0.01, 0.002 }; // semitones from stretch to stretch; how likely somebody else might as well sing from here on: live, in a take
     constexpr float kFirm = 0.6f;                           // how sure the notes of the key must be to be kept
+    constexpr double kAfterAll = 0.25, kOften = 0.98, kAsFlat = 0.5; // a singer who is remembered: how likely it is somebody else; see filter.py
     constexpr float kLinked = 0.5f; // how much a note follows from the last one that rested; the rest is how usual it is
     constexpr float kRested = 0.06f, kBeyond = 2.0e-5f;
     constexpr double kRepeated = 0.25; // with a key set, how much a note says when it is the last one again
@@ -87,7 +88,7 @@ void SongFilter::prepare()
     }
     const auto most = (std::size_t) std::max (kMelodyKinds * padded (kSet), kMelodies * padded (kFree)), wide = (std::size_t) padded (kSet);
     sum.assign (most, 0.0);
-    post = verdict = walks = onward = anybody = sum;
+    post = verdict = walks = onward = anybody = known_ = sum;
     for (std::size_t d = 0; d < strides.size(); ++d)
         strides[d] = std::exp (-0.5 * (double) (d * d) / (kFine * kFine * kWalk * kWalk));
     prior.assign (wide, 0.0);
@@ -119,6 +120,7 @@ void SongFilter::prepare()
 void SongFilter::forget() noexcept
 {
     std::fill (sum.begin(), sum.end(), 0.0);
+    std::fill (known_.begin(), known_.end(), 0.0);
     walks = anybody; // both have the same size: nothing is allocated
     started = last.known = false;
     pivot = 0.0f;
@@ -127,10 +129,109 @@ void SongFilter::forget() noexcept
     anchor.fill (1.0f / kKeys);
     sungNotes = 0;
     agreed.fill (0.0);
+    often.fill (0.0);
+    usually_.fill (0.0);
+    noted = sangFor = 0.0;
+}
+
+SongFilter::Memory SongFilter::remember() const noexcept
+{
+    if (sangFor < 5.0 || noted <= 0.0) // hardly anything new: who the song began with
+        return kept;
+    Memory m;
+    for (std::size_t k = 0; k < often.size(); ++k)
+        m.offset[k] = (float) (often[k] / noted);
+    for (std::size_t k = 0; k < usually_.size(); ++k)
+        m.habit[k] = (float) (usually_[k] / noted);
+    m.key = key;
+    m.keyFound = free;
+    m.seconds = (float) sangFor;
+    return m;
+}
+
+void SongFilter::begin (const Memory& m) noexcept
+{
+    kept = m.seconds >= 5.0f ? m : Memory {};
+    forget();
+    if (sum.empty())
+        return;
+    beginAs (kept);
+    draw();
+}
+
+void SongFilter::beginAs (const Memory& m) noexcept
+{
+    if (m.seconds <= 0.0f)
+        return;
+    // Who sings alone starts anew every time: how flat they were counts by half.
+    std::array<double, 29> wide {};
+    double all = 0.0, was = 0.0;
+    for (std::size_t k = 0; k < wide.size(); ++k)
+    {
+        const double at = (double) k / kFine - 2.0;
+        for (int who = 0; who < 2; ++who)
+            for (const auto& w : kCrowds[who].offset)
+            {
+                const double sd = std::max (w[2], 0.05), z = (at - w[1]) / sd;
+                wide[k] += (who == 0 ? 1.0 - (double) bold : (double) bold) * w[0] * std::exp (-0.5 * z * z) / sd;
+            }
+        all += wide[k];
+        was += m.offset[k];
+    }
+    for (std::size_t k = 0; k < wide.size(); ++k)
+        wide[k] = kAsFlat * m.offset[k] / std::max (was, 1.0e-9) + (1.0 - kAsFlat) * wide[k] / all;
+    const int S = singers(), P = melodies();
+    double total = 0.0;
+    for (int i = 0; i < P; ++i)
+        for (int k = 0; k < S; ++k)
+        {
+            double place = 0.0;
+            if (free)
+            {
+                for (int u = -2; u <= 2; ++u)
+                    if (const int at = k / kLevel - kFine / 2 + kFine * u + 2 * kFine; at >= 0 && at < (int) wide.size())
+                    {
+                        const int first = i % kKeys, named = first - first % 12 + pitchClass (first - u);
+                        place += (m.keyFound ? (double) m.key[(std::size_t) named] : (named < 12 ? 0.65 : 0.35) / 12.0) * wide[(std::size_t) at];
+                    }
+            }
+            else
+                place = wide[(std::size_t) (k / kLevel)];
+            total += walks[(std::size_t) (i * S + k)] = place * (double) kKindShare[free ? i / kKeys : i] * (double) m.habit[(std::size_t) (k % kLevel)];
+        }
+    if (total <= 0.0)
+    {
+        walks = anybody;
+        return;
+    }
+    for (std::size_t i = 0; i < (std::size_t) (P * S); ++i)
+    {
+        walks[i] = (1.0 - kAfterAll) * walks[i] / total + kAfterAll * anybody[i];
+        known_[i] = std::log (std::max (walks[i], 1.0e-300) / std::max (anybody[i], 1.0e-300));
+    }
+    if (free && m.keyFound)
+        anchor = m.key;
+}
+
+void SongFilter::noteSinger() noexcept
+{
+    for (auto& v : often)
+        v *= kOften;
+    for (auto& v : usually_)
+        v *= kOften;
+    noted = kOften * noted + 1.0;
+    for (int u = 0; u < (free ? kTurns : 1); ++u)
+        for (int k = 0; k < singers(); ++k)
+        {
+            const double p = free ? (double) mass[(std::size_t) u][(std::size_t) k] : each[(std::size_t) k];
+            often[(std::size_t) std::clamp (k / kLevel + (free ? kFine * (u - kTurns / 2) + 2 * kFine - kFine / 2 : 0), 0, 28)] += p;
+            usually_[(std::size_t) (k % kLevel)] += p;
+        }
 }
 
 void SongFilter::reset() noexcept
 {
+    kept = {};
     forget();
     if (! sum.empty())
         draw();
@@ -243,6 +344,8 @@ void SongFilter::expectSinger() noexcept
     }
     for (std::size_t i = 0; i < states; ++i)
         walks[i] /= total;
+    if (! started)
+        beginAs (kept);
     if (free)
     {
         for (std::size_t k = 0; k < (std::size_t) kFree; ++k)
@@ -379,6 +482,8 @@ void SongFilter::learn (float pitch, float seconds, float steady, const Chroma* 
         h.chord = *chord;
     }
     const auto states = (std::size_t) (melodies() * singers());
+    noteSinger();
+    sangFor += seconds;
     std::fill_n (verdict.begin(), states, 0.0);
     const bool rested = steady > kRested;
     if (! started && rested)
@@ -492,7 +597,7 @@ void SongFilter::believe (const double* evidence) noexcept
         for (int k = 0; k < S; ++k)
         {
             const auto i = (std::size_t) (m * S + k);
-            top = std::max (top, post[i] = (double) usual[(std::size_t) m] + prior[(std::size_t) k] + (evidence != nullptr ? evidence[i] : 0.0));
+            top = std::max (top, post[i] = (double) usual[(std::size_t) m] + prior[(std::size_t) k] + (evidence != nullptr ? known_[i] + evidence[i] : 0.0));
         }
     for (int i = 0; i < P * S; ++i)
         post[(std::size_t) i] -= top;

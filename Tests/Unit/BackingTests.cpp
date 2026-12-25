@@ -189,6 +189,55 @@ TEST_CASE ("With a backing track a flat singer gets the notes of the song withou
     CHECK (run (true, true, 0.0, 28.0) > 0.95); // the track is 28 cents sharp of concert pitch, and so are the notes
 }
 
+TEST_CASE ("What was heard is kept in the session", "[backing]")
+{
+    const auto x = band (song (58), 1.0, 20.0);
+    const auto listening = [] (std::unique_ptr<ZviaProcessor>& z) {
+        z = std::make_unique<ZviaProcessor>();
+        ZviaParameters p;
+        p.correction.listenTrack = p.correction.rescue = p.correction.rescueMemory = true;
+        z->setParameters (p);
+        z->prepare (kFs, 512, 1, { QualityMode::Standard, 65.0, 1200.0 });
+    };
+    const auto play = [&x] (ZviaProcessor& z, double from, double to) {
+        for (auto pos = (std::size_t) (from * kFs); pos + 512 <= (std::size_t) (to * kFs); pos += 512)
+        {
+            std::vector<float> voice (512, 0.0f);
+            float* ch[1] { voice.data() };
+            const float* side[2] { x[0].data() + pos, x[1].data() + pos };
+            z.process (ch, 1, 512, side, 2);
+        }
+    };
+    std::unique_ptr<ZviaProcessor> z;
+    listening (z);
+    play (*z, 0.0, 8.0);
+    ZviaStatus s;
+    z->readStatus (s);
+    CHECK (s.trackHeard);
+    CHECK (scaleOf (s.trackKey) == 58 % 12);
+    CHECK (std::abs (s.trackCents - 20.0) < 3.0);
+    SongMemory m;
+    z->readMemory (m);
+    CHECK (m.track.seconds > 5.0f);
+
+    listening (z); // the session is opened again: before anything sounds the key and the tuning are known
+    z->recall (m);
+    play (*z, 0.0, 1.2);
+    z->readStatus (s);
+    CHECK (s.trackHeard);
+    CHECK (scaleOf (s.trackKey) == 58 % 12);
+    CHECK (s.trackKeySure > 0.6);
+    CHECK (std::abs (s.trackCents - 20.0) < 3.0);
+    z->reset(); // playback from the beginning
+    play (*z, 0.0, 0.2);
+    z->readStatus (s);
+    CHECK (s.trackHeard);
+    z->forgetSinger();
+    play (*z, 0.0, 0.2);
+    z->readStatus (s);
+    CHECK_FALSE (s.trackHeard);
+}
+
 TEST_CASE ("Nothing in the side-chain, nothing changes", "[backing]")
 {
     const auto render = [] (bool listen, bool rescue) {

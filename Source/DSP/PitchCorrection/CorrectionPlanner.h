@@ -267,6 +267,9 @@ public:
     void resetKeyDetection() noexcept { keyDetector.reset(); }
     /** For rescueMemory. model may be null: the exact filter alone. Allocates: not for the audio thread. */
     void prepareIntent (std::shared_ptr<const IntentModel> model = nullptr) { intent.prepare (std::move (model)); }
+    /** What is known of the singer and of the song (for the session), and the song beginning with it. */
+    [[nodiscard]] SongFilter::Memory rememberSong() const noexcept { return intent.remember(); }
+    void beginSong (const SongFilter::Memory& m) noexcept { intent.begin (m); }
     [[nodiscard]] const IntentDecoder& getIntent() const noexcept { return intent; }
     /** What is heard in the backing track, nullptr when none is listened to. It must live as long as it is set. */
     void setBacking (const BackingHarmony* harmony, double rate) noexcept

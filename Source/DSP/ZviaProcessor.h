@@ -93,6 +93,14 @@ struct ZviaConfiguration
     std::shared_ptr<const IntentModel> intentModel; // for rescueMemory and smartNotes: the network that reads the song live, or none
 };
 
+/** What is known of the singer, of the key of the song and of its backing track: kept in the session, so that the first notes are read as the last ones were. */
+struct SongMemory
+{
+    SongFilter::Memory singer;
+    BackingHarmony::Memory track;
+    float trackCents = 0.0f;
+};
+
 /** Snapshot for the user interface, published by the audio thread through a triple buffer. */
 struct ZviaStatus
 {
@@ -163,6 +171,13 @@ public:
     void setCaptureEnabled (bool on) noexcept { captureOn.store (on, std::memory_order_relaxed); }
     bool popCapture (CaptureFrame& f) noexcept { return capture->pop (f); }
     void readStatus (ZviaStatus& s) noexcept { status.read (s); }
+    /** Message thread: what to save in the session, and what a session that was opened says. */
+    void readMemory (SongMemory& m) noexcept { memoryOut.read (m); }
+    void recall (const SongMemory& m) noexcept
+    {
+        memoryIn.write (m);
+        recallRequested.store (true, std::memory_order_release);
+    }
     void readFormants (FormantSnapshot& s) noexcept { formantStatus.read (s); }
 
     /** Voice calibration: analyses the next `voicedSeconds` of confident voiced input. */
@@ -253,7 +268,9 @@ private:
     double sumIn = 0.0, sumOut = 0.0;
     int statusCounter = 0, statusInterval = 4800, levelCount = 0;
     bool resetKeyRequested = false;
-    std::atomic<bool> forgetSingerRequested { false };
+    std::atomic<bool> forgetSingerRequested { false }, recallRequested { false };
+    TripleBuffer<SongMemory> memoryOut, memoryIn;
+    void applyMemory() noexcept;
 
     // On the heap: together they are a third of a megabyte.
     const std::unique_ptr<SpscFifo<CorrectionFrame, 512>> frames = std::make_unique<SpscFifo<CorrectionFrame, 512>>(); // 1.3 s of frames for a GUI polling at 30 Hz

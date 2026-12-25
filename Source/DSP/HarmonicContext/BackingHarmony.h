@@ -24,6 +24,15 @@ public:
     void restart() noexcept;
     void push (const BackingFrame& f) noexcept;
 
+    /** What was heard, for the session: as if `seconds` of it had been. */
+    struct Memory
+    {
+        std::array<float, 48> mean {};
+        float seconds = 0.0f;
+    };
+    [[nodiscard]] Memory remember() const noexcept;
+    void recall (const Memory& m) noexcept;
+
     /** Something has been heard, at least half a second of it. */
     [[nodiscard]] bool heard() const noexcept { return weight * hop >= 0.5; }
     /** log P (key | track): major on the twelve roots from C, then minor. */
@@ -41,6 +50,7 @@ public:
     [[nodiscard]] static std::uint16_t scaleOf (int key) noexcept;
 
 private:
+    void conclude() noexcept; // sums, weight -> key, likely, scaleSure, usualHere
     static constexpr int kFeatures = 48, kRing = 512; // half a minute: longer than any note
     struct Past
     {

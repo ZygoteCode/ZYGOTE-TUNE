@@ -118,6 +118,11 @@ void CorrectionPlanner::reset() noexcept
     meant = stretchNote = -1;
     stretchStart = 0;
     stretchSum = stretchFrames = 0.0;
+    stretchBegin = sungAt = 0;
+    lastSung = -1;
+    taughtEnd = -1;
+    if (intent.ready()) // from the beginning, by the same singer
+        intent.begin (intent.remember());
     loud = quiet = -200.0;
     inDip = false;
     trackedRunStart = 0;

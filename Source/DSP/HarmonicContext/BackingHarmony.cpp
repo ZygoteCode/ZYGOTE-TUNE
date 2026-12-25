@@ -90,6 +90,31 @@ void BackingHarmony::push (const BackingFrame& f) noexcept
         sums[36 + n] += triad[12 + n];
     }
 
+    conclude();
+}
+
+BackingHarmony::Memory BackingHarmony::remember() const noexcept
+{
+    Memory m;
+    m.seconds = (float) std::min (weight * hop, 20.0); // the track may be another one by then
+    for (std::size_t k = 0; k < sums.size() && weight > 0.0; ++k)
+        m.mean[k] = (float) (sums[k] / weight);
+    return m;
+}
+
+void BackingHarmony::recall (const Memory& m) noexcept
+{
+    reset();
+    if (! (m.seconds > 0.5f))
+        return;
+    weight = m.seconds / hop;
+    for (std::size_t k = 0; k < sums.size(); ++k)
+        sums[k] = m.mean[k] * weight;
+    conclude();
+}
+
+void BackingHarmony::conclude() noexcept
+{
     // log P (key): a weighted sum of all that, turned to every tonic; believed as much as the seconds heard deserve.
     const double seconds = weight * hop, at = std::log (std::max (seconds, 0.5));
     double gain = kBackingGain[0];
@@ -99,7 +124,7 @@ void BackingHarmony::push (const BackingFrame& f) noexcept
             gain = kBackingGain[k] + std::min (1.0, (at - a) / (b - a)) * (kBackingGain[k + 1] - kBackingGain[k]);
     gain *= std::min (1.0, seconds);
     std::array<double, kKeys> ln {};
-    top = -1.0e9;
+    double top = -1.0e9;
     for (int k = 0; k < kKeys; ++k)
     {
         double s = 0.0;
@@ -108,7 +133,7 @@ void BackingHarmony::push (const BackingFrame& f) noexcept
                 s += kBackingKey[k / 12][12 * part + d] * sums[(std::size_t) (12 * part + (k + d) % 12)];
         top = std::max (top, ln[(std::size_t) k] = gain * s / weight);
     }
-    total = 0.0;
+    double total = 0.0;
     for (const double v : ln)
         total += std::exp (v - top);
     for (std::size_t k = 0; k < key.size(); ++k)

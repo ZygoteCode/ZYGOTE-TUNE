@@ -30,6 +30,15 @@ void IntentDecoder::reset() noexcept
     arrived = false;
 }
 
+void IntentDecoder::begin (const SongFilter::Memory& m) noexcept
+{
+    if (! prepared)
+        return;
+    filter.begin (m);
+    net.begin (context.mask, context.minor);
+    arrived = false;
+}
+
 void IntentDecoder::arrive (double gap) noexcept
 {
     if (! thinks() || (arrived && gap == arrivedAfter))
