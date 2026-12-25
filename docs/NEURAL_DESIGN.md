@@ -277,15 +277,16 @@ aspettano nella memoria del computer (gli ultimi quaranta) e servono sei volte c
 **Si riparte da ciò che si sa.** I pesi di partenza sono quelli del plug-in (`--start`), non il caso: su canzoni mai sentite, sei minuti da zero portano la rete dello studio a 85.2 %, gli stessi sei
 minuti dai pesi del 24 dicembre a 87.2 (il filtro da solo: 84.5).
 
-**Il training ufficiale della 0.8.0** (`python -m zt_ml.run_all --wait`), in attesa dell'ordine del proprietario. A scheda libera **circa 40 minuti in tutto**, dai ritmi misurati nelle prove brevi:
+**Il training ufficiale della 0.8.0** (`python -m zt_ml.run_all --wait`), in attesa dell'ordine del proprietario. A scheda libera **circa 34 minuti in tutto**, dai ritmi delle prove brevi e dalla
+prova generale del 25 dicembre (`--rehearse`: mezzo minuto di training per rete, poi ogni parte per davvero, tutte superate):
 
 | Parte | Minuti |
 |---|---|
-| rete live, nessuna tonalità: 20 milioni di tratti | 6.5 di training, 8.5 in tutto |
-| rete studio: 45 milioni di tratti | 17.5 di training, 20 in tutto |
-| calibrazione, esportazione, controllo in C++ | 2 |
-| quindici esami, con gli intervalli | 5–6 |
-| pianificatore C++ vero | 3 |
+| rete live, nessuna tonalità: 20 milioni di tratti | 6 di training, 8 in tutto |
+| rete studio: 45 milioni di tratti | 17.5 di training, 19.5 in tutto |
+| calibrazione, esportazione, controllo in C++ | 1.5 |
+| quindici esami, con gli intervalli | 1 (ciò che dice il motore esatto si calcola una volta sola: nella prova generale, con la scheda condivisa, erano 29) |
+| pianificatore C++ vero | 4 |
 
 Che cosa può dare: poco. Sulle canzoni tenute da parte le prove brevi salgono ancora di qualche decimo; negli esami veri sei minuti in più non hanno spostato niente (7.3).
 

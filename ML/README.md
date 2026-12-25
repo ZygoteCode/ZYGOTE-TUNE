@@ -38,7 +38,7 @@ python tests/test_card.py
 python tests/test_parity.py ..\build\release\Tools\zygote_tune_render.exe
 python tests/on_card.py                           (speed, memory, half precision on the real card)
 python -m zt_ml.run_all --rehearse                (everything but the training)
-python -m zt_ml.run_all --wait                    (about 40 minutes in all on an RTX 2060 nobody else uses)
+python -m zt_ml.run_all --wait                    (about 34 minutes in all on an RTX 2060 nobody else uses)
 ```
 
 `--rehearse` trains both networks for half a minute and then runs every part that follows for real, so that nothing goes wrong for the first time

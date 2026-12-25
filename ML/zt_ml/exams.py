@@ -113,6 +113,24 @@ def released(x, amount=0.6):
     return (now + torch.log(published.prior_of(x["mask"], x["minor"], known, amount) + 1e-12)[:, None, None]).argmax(-1)
 
 
+ASKED = ("y", "dur", "steady", "count", "mask", "minor", "bold", "heard", "seconds")
+ENGINE = zlib.crc32(b"".join((Path(__file__).parent / f).read_bytes() for f in ("filter.py", "steps.py")))
+
+
+def listened(x, causal, keep=False):
+    """What the exact filter says of these songs. keep: in ML/runs/exams, for the next network: with no key set it takes a minute or two for every exam, and it
+    changes only when the filter does."""
+    if not keep:
+        return filter.listen(*(x[k] for k in ASKED), causal)
+    device = x["y"].device
+    mark = zlib.crc32(b"".join(x[k].cpu().numpy().tobytes() for k in ASKED), ENGINE + causal)
+    path = DATA.parent / "runs" / "exams" / f"listened-{mark:08x}-{len(x['y'])}-{device.type}.pt"
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        torch.save(tuple(v.cpu() for v in filter.listen(*(x[k] for k in ASKED), causal)), path)
+    return tuple(v.to(device) for v in torch.load(path, weights_only=True))
+
+
 class Exact(torch.nn.Module):
     """The plug-in without a network: what the exact filter says (SongFilter::look). Asked like a network."""
 
@@ -145,14 +163,15 @@ def network(path, device="cpu"):
     return net
 
 
-def ask(net, x):
+def ask(net, x, keep=False):
     """Notes, their log p, and how sure it is of a singer in tune: what a network says, and in a whole take the exact filter of the scraps between the notes, of
     which a network knows no more; for the rest a mixture of the two (intent.together)."""
+    filter.HALF = set()
+    known = listened(x, net.causal, keep)
     if isinstance(net, Exact):
-        notes, logp, _, calm = net(**x)
+        notes, logp, _, calm = net(**x, exact=known)
         return notes, logp, calm
     exact = Exact(net.causal).to(next(net.parameters()).device)
-    known = filter.listen(*(x[k] for k in ("y", "dur", "steady", "count", "mask", "minor", "bold", "heard", "seconds")), net.causal)
     notes, logp, _, calm = net(**x, exact=known)
     alone = exact(**x, exact=known)[1]
     both = intent.together(alone, logp, calm)
@@ -160,7 +179,7 @@ def ask(net, x):
 
 
 @torch.no_grad()
-def read(net, x):
+def read(net, x, keep=False):
     """The same for all questions, a part at a time. Songs a network was not made for are read without it, as in the plug-in; a batch is all of
     one case."""
     device, out = next(net.parameters()).device, []
@@ -168,18 +187,18 @@ def read(net, x):
         net = Exact(net.causal).to(device)
     part = 32 if device.type == "cpu" else 256
     for i in range(0, len(x["y"]), part):
-        out.append(tuple(v.cpu() for v in ask(net, {k: v[i:i + part].to(device) for k, v in x.items()})))
+        out.append(tuple(v.cpu() for v in ask(net, {k: v[i:i + part].to(device) for k, v in x.items()}, keep)))
     return tuple(torch.cat(p) for p in zip(*out))
 
 
 def answers(net, x):
     """What the plug-in would play in Rescue."""
-    return intent.choose(*read(net, x), x["heard"], x["mask"], net.guard)
+    return intent.choose(*read(net, x, keep=True), x["heard"], x["mask"], net.guard)
 
 
 def careful(net, x):
     """What it would play in the normal mode, where nobody said anything of the singer."""
-    notes, logp, _ = read(net, x | dict(bold=torch.zeros_like(x["bold"])))
+    notes, logp, _ = read(net, x | dict(bold=torch.zeros_like(x["bold"])), keep=True)
     return intent.overrule(notes, logp, x["seconds"], x["heard"], x["mask"], MARGIN[bool(x["mask"].all())])
 
 
