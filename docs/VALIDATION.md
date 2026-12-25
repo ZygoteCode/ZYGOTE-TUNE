@@ -556,6 +556,18 @@ Il resto delle volte non risponde. Soglia 0.95 con almeno 16 tratti cantati (0.8
 
 #### Qualità e vibrato
 
+Uscita su canto vero (`run_real_output_benchmark.py`, 20 brani vocadito, misuratore fisso della 0.4.1). Il Live è uguale alla 0.7.0 in ogni numero. Standard, 0.7.0 → ora:
+
+| | distanza fra gli inviluppi | centri delle note | voicing perso | periodicità | errore di trasposizione, mediana |
+|---|---|---|---|---|---|
+| naturale | 0.89 → **0.79 dB** | 1.35 → 1.38 cent | 0.11 → 0.11 % | −0.0010 → −0.0013 | |
+| hard | 0.92 → **0.81 dB** | 0.89 → 0.91 cent | 0.10 → 0.13 % | −0.0009 → −0.0012 | |
+| +300 cent | 2.47 → **1.90 dB** | | 0.71 → 0.86 % | −0.0018 → −0.0027 | 0.98 → 1.07 cent |
+| −300 cent | 2.04 → **1.43 dB** | | 0.88 → 0.93 % | −0.0056 → −0.0056 | 0.95 → 1.05 cent |
+
+High uguale entro 0.02 dB. **Il prezzo del timbro**: trasponendo di 300 cent, 0.05–0.15 % di fotogrammi in più al bordo delle note letti come non intonati, e un millesimo di periodicità. L'errore di trasposizione in più è del
+misuratore, che legge un'altezza diversa quando cambia il timbro (8.11): con quello che un timbro non inganna (`run_transposition_meter.py`) l'altezza è la stessa di prima.
+
 - `run_quality_benchmark.py --quick`: rumore, intermodulazione, clic, transitori, stereo come nella 0.7.0; con la voce il timbro è più vicino all'originale ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 7.3). **Sinusoidi
   pure** trasposte di 500 cent in Standard: 2–5 dB in meno in su, 0.1–0.2 in giù (prima 1.3): fra le armoniche di una sinusoide non c'è un inviluppo da conservare, e il filtro rimette quello che misura.
 - **Livello delle voci vere trasposte**, 26 registrazioni femminili da 150 a 750 Hz, Standard, scarto dall'ingresso in pezzi di 50 ms (dal 10 al 90 %): a +500 cent da −3.5…+0.3 dB (0.7.0) a **−0.2…+0.3**; a +300 da

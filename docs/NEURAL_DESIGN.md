@@ -1,11 +1,11 @@
 # ZYGOTE TUNE — Reti neurali: che cosa possono dare, come sono fatte, come si allenano
 
-Stato: filtro esatto, reti, simulatore, motore C++ (dal vivo e su una ripresa intera) pronti; **reti allenate il 24 dicembre 2026** (25 minuti) e promosse
-secondo le regole decise prima (sezione 8), pesi in `ML/weights`. Nel plug-in pubblicato non è cambiato nulla: tutto è ancora dietro interruttori di ricerca.
+Stato, 25 dicembre 2026: il motore esatto, la base ascoltata, READ TAKE e due reti sono **nel plug-in** (0.8.0, non ancora pubblicata). Le reti di adesso sono provvisorie, già promosse dalle regole
+della sezione 8; il training ufficiale parte solo quando lo ordina il proprietario.
 
-**In breve.** Quasi tutto il guadagno viene dalla matematica esatta, che non ha bisogno di training: sulle canzoni intere, dal vivo, +2.1 punti del tempo
-cantato con la tonalità impostata e +11.7 senza, contro la 0.7.0. Le reti aggiungono altri 2 punti in due posti: dal vivo **senza tonalità** (+13.6 in tutto) e
-**a ripresa finita** (+4.6 con la tonalità, +18.1 senza). Dal vivo con la tonalità, e in modalità normale, non aggiungono niente, e lì non si usano (sezione 7.3).
+**In breve.** Quasi tutto il guadagno viene dalla matematica esatta, che non ha bisogno di training: persone vere, due canzoni intere, contro la 0.7.0, dal vivo +1.7 punti del tempo cantato con la tonalità
+impostata e **+16.6 senza**, a ripresa finita +2.9 e **+20.0**. Le reti aggiungono altri 0.2–2 punti in due posti: dal vivo **senza tonalità** e **a ripresa finita**. Dal vivo con la tonalità, e in modalità
+normale, non aggiungono niente, e lì non si usano (7.3).
 
 ## 1. La domanda
 
@@ -267,10 +267,15 @@ cantanti e ascolto sono poche centinaia di operazioni per un gruppo di qualunque
 mai la tabella J × J; il tasso di apprendimento segue l'orologio. Il filtro esatto, che non ha gradiente, tocca più della metà dei byte di un passo: è scritto
 come prodotti di matrici piccole e poche operazioni sul posto (a 16 bit, come sulla scheda, differisce di 0.0009 nat).
 
-**Quanto è veloce davvero** (RTX 2060, 6 GB, misurato il 24 dicembre 2026): **60–80 mila tratti al secondo**, 4–4.5 GB. Il filtro esatto è due quinti di un passo
-e non ha gradiente: ogni gruppo di canzoni si calcola una volta e serve per due passi, a quattro passi di distanza. La prima prova sulla scheda andava a
-21 mila: il programma sceglieva un quarto della misura giusta del passo. (Le stime precedenti, 150–300 mila a occhio e 45–80 mila contando i byte,
-erano sbagliata la prima, appena ottimista la seconda: 43 mila senza riuso.)
+**Quanto è veloce davvero** (RTX 2060, 6 GB). Il 24 dicembre 60–80 mila tratti al secondo. Il filtro nuovo (3.1) ha sette volte gli stati e all'inizio portava il ritmo a 28 mila; ora, con la scheda libera,
+**50 mila dal vivo e 43 mila in studio**: nella finestra seguita ogni scarto ha un nome solo (un giro di conti invece di sette), otto tratti per volta, e i gruppi di canzoni già ascoltati dal filtro
+aspettano nella memoria del computer (gli ultimi quaranta) e servono sei volte ciascuno, in ordine sparso. Una rete di 577 mila pesi che vede decine di migliaia di canzoni non le impara a memoria.
+
+**Il training si conta in dati, non in minuti**, e non lavora mai con passi sotto 24 576 tratti: il 25 dicembre, con la scheda usata anche da altri programmi, una prova di sei minuti a passi di 8 192 ha
+**peggiorato** una rete buona (72.2 → 71.8 % sulle canzoni tenute da parte). Chi usa la scheda insieme ora lo allunga, non lo rovina.
+
+**Si riparte da ciò che si sa.** I pesi di partenza sono quelli del plug-in (`--start`), non il caso: su canzoni mai sentite, sei minuti da zero portano la rete dello studio a 85.2 %, gli stessi sei
+minuti dai pesi del 24 dicembre a 87.2 (il filtro da solo: 84.5).
 
 **Il training del 24 dicembre 2026**, dalle 20:11 alle 20:42: 30.9 minuti in tutto (previsti 31), nessuna interruzione, nessun numero perso.
 
@@ -317,8 +322,10 @@ Restano 33 577 linee di 22 805 melodie, 4.3 milioni di note, 4.8 MB. L'archivio 
 lettore MIDI proprio, controllato con 20 000 file rovinati apposta. La banca resta su questo computer; nel repository c'è il programma che la
 rifà. **Limite**: molta musica sacra e corale, poco pop.
 
-Facoltativo, non scaricato: Belyk, Johnson, Kotz 2018 (CC0, 3.4 GB), persone vere che imitano cantando melodie note, e la tabella pubblica di Dai
-2015 (39 cantanti, tre ripetizioni, 21 762 note): direbbero quanto degli errori si ripete.
+**Persone vere, lette il 25 dicembre.** Dai, Mauch, Dixon 2015 (39 cantanti, due canzoni intere, tre volte ciascuna): non ha una licenza dichiarata, quindi solo misure, mai training. È l'esame «persone vere» di 7.2, e poche
+sue misure su metà dei cantanti (quanto scivola il riferimento, le code dell'errore) hanno regolato il cantante simulato. Belyk, Johnson, Kotz 2018 (CC0): 34 persone comuni imitano 45 melodie di cinque note.
+Mediana e, fra parentesi, dal 10 al 90 % delle persone: scarto −0.27 semitoni (da −1.18 a −0.04), fattore degli intervalli 0.97 (da 0.76 a 1.08), errore di nota 0.94 semitoni (0.35–3.74), 0.60 dentro le cinque note;
+il 36 % delle note oltre un semitono. Sbagliano molto più di chi canta una canzone che conosce, perché la melodia è nuova: misurate, non usate.
 
 ## 7. Risultati
 
@@ -366,7 +373,31 @@ tenuta per costo (3.1), le cui soglie sono state scelte su 150 melodie di traini
 sicurezza.
 
 ### 7.3 Che cosa aggiungono le reti
-Le due reti del 24 dicembre. Differenza **dal plug-in senza rete**, e sotto dalla 0.7.0:
+
+**Sul motore della 0.8.0** (25 dicembre). Le reti del 24 dicembre, allenate sul filtro di allora, sulle persone vere senza tonalità toglievano quasi un punto. Quelle nel plug-in adesso sono la media dei pesi
+di prove brevi che ripartono da loro (6 minuti l'una, dentro la miscela, un terzo di musica moderna); il training ufficiale aspetta l'ordine del proprietario. Quota del tempo sulla nota giusta, senza rete → con la rete:
+
+| | senza rete | con la rete | differenza |
+|---|---|---|---|
+| **live**, nessuna tonalità: 78 registrazioni di persone vere | 84.3 | 85.1 | +0.8 (da −0.2 a +2.0) |
+| 18 canzoni intere | 72.6 | 74.5 | **+1.9** (da +0.8 a +2.9) |
+| 91 registrazioni brevi | 59.4 | 60.8 | **+1.5** (da +1.0 a +2.0) |
+| canzoni moderne mai sentite (simulate) | 68.9 | 70.3 | +1.4 |
+| **studio**, tonalità: persone vere | 96.6 | 97.1 | **+0.6** (da +0.1 a +1.1) |
+| canzoni intere | 86.0 | 87.3 | **+1.3** (da +0.5 a +1.9) |
+| registrazioni brevi | 72.2 | 73.3 | **+1.1** (da +0.1 a +2.0) |
+| canzoni moderne | 79.1 | 80.5 | +1.4 |
+| **studio**, nessuna tonalità: persone vere | 90.9 | 91.1 | +0.2 (da −0.6 a +0.9) |
+| canzoni intere | 78.8 | 80.2 | +1.4 (da −0.2 a +2.8) |
+| registrazioni brevi | 66.5 | 67.8 | **+1.3** (da +0.5 a +2.0) |
+| canzoni moderne | 74.9 | 76.6 | +1.7 |
+
+- **Il guadagno è di 0.2–2 punti, e c'è in tutti gli esami**: più con chi sbaglia molto, quasi niente con chi è preciso, che non perde niente.
+- **Altro training non lo cambia**: altri sei minuti alla rete dello studio, tutti gli esami entro mezzo punto. Il limite è il simulatore, e sulle persone vere con la tonalità (96.6 %) l'esame stesso: il
+  3–7 % delle note che cantano non è quella della melodia.
+- **Dal vivo con la tonalità impostata** una rete non aggiunge niente nemmeno così (−0.3, −0.1, −0.1): terza volta che si prova.
+
+**Le due reti del 24 dicembre, sul filtro di allora.** Differenza **dal plug-in senza rete**, e sotto dalla 0.7.0:
 
 | Rete | registrazioni, tonalità | canzoni, tonalità | registrazioni, nessuna | canzoni, nessuna |
 |---|---|---|---|---|
@@ -448,23 +479,24 @@ Deciso prima del training. Il motore esatto entra comunque: non ha bisogno di re
 
 Vale per ogni rete e per ogni caso (con la tonalità, senza): dove un punto manca, lì si usa il motore esatto da solo, e lo si scrive.
 
-**Verdetto del 24 dicembre 2026:**
+**Verdetto del 25 dicembre 2026**, sul motore della 0.8.0 e con le reti che ci sono ora nel plug-in:
 
 | | 1 esami | 2 pianificatore | 3 intonati | 4 spento = 0.7.0 | 5 costo | |
 |---|---|---|---|---|---|---|
-| live, Rescue, nessuna tonalità | sì, tutti e due | sì, +2.2 in media, ogni cantante sopra la 0.7.0 | sì: .930 contro .924, .965 contro .930 | sì | sì, circa 0.3 % | **entra** |
-| live, Rescue, con la tonalità | no (piloti) | – | – | – | – | motore da solo |
-| live, modalità normale | – | no: −0.4 e −0.8 sulle canzoni | – | – | – | motore da solo |
-| studio, con la tonalità | sì: canzoni sopra lo zero, registrazioni a cavallo | sì, +1.9, nessun cantante peggiora | sì: .979 contro .961, .991 contro .990 | sì | in sottofondo | **entra** |
-| studio, nessuna tonalità | sì, tutti e due | sì, +1.9, nessun cantante peggiora | sì: .944 contro .945 (pari), .988 contro .956 | sì | in sottofondo | **entra** |
+| live, Rescue, nessuna tonalità | sì: due sopra lo zero, il terzo a cavallo | da rifare con le reti definitive | sì: 97.3 contro 97.4 senza rete e 93.0 della 0.7.0 | sì | sì, circa 0.1 %, a rate | **entra** |
+| live, con la tonalità, o in modalità normale | no | – | – | – | – | motore da solo |
+| studio, con la tonalità | sì, tutti e tre | da rifare | sì: 99.1 contro 98.7 | sì | in sottofondo | **entra** |
+| studio, nessuna tonalità | sì: uno sopra lo zero, due a cavallo | da rifare | sì: 94.4 e 99.0, come senza | sì | in sottofondo | **entra** |
 
-La regola dei frammenti (7.3) è stata aggiunta dopo aver visto gli esami: toglie la rete da dove perdeva, non sceglie fra reti diverse.
+Il 24 dicembre, sul filtro di allora, il verdetto era lo stesso: live solo in Rescue senza tonalità, studio in tutti e due i casi. La regola dei frammenti (7.3) è stata aggiunta dopo aver visto gli esami:
+toglie la rete da dove perdeva, non sceglie fra reti diverse. Lo stesso vale per la parte fissa del filtro (3.2).
 
 ## 9. Limiti
 
 - Il simulatore è il limite delle reti: più training le avvicina a lui, non alle voci vere.
 - Note sbagliate di più di due semitoni: con la tonalità pari alla 0.7.0; senza tonalità pari con la rete, 0.6 punti del tempo in più senza (7.2, 7.3).
-- Cantanti **simulati**: il canto vero di persone stonate con la melodia nota è stato cercato e, libero, quasi non esiste.
+- Il canto vero di persone comuni con la melodia nota è poco: due canzoni di 39 persone (solo per misurare: la raccolta non ha una licenza) e frasi di cinque note mai sentite prima, imitate da 34 persone (CC0).
+- **Senza tonalità e senza base** chi canta molto fuori e stringe gli intervalli può essere letto un semitono più in là per tutta la canzone; e chi è molto fuori resta mal seguito dopo un cambio di tonalità.
 - «Sbaglia in modo diverso ogni volta» è vero in media; chi sbaglia sempre uguale non verrà corretto dalla memoria (e nemmeno peggiorato).
 - La prima volta che una frase viene cantata non c'è nulla da ricordare: lì contano solo cantante e tonalità.
 - Oltre un semitono e mezzo di errore casuale nessun metodo indovina: serve la guida, che resta la strada migliore quando c'è.
