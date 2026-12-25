@@ -9,10 +9,13 @@ Architecture (ZVIA)**.
 ZYGOTE TUNE covers the whole range of vocal tuning — from inaudible correction that keeps vibrato,
 slides and the singer's identity intact, to hard-tuned, robotic and electronic effects, plus a
 **Pitch Editing Studio** for note-by-note work on the host timeline — with every control
-mathematically defined, documented and measured. No machine learning, no cloud, no hidden latency.
+mathematically defined, documented and measured. No cloud, no hidden latency, and no network ever touches the sound: two small
+ones, inside the plug-in, only help to decide *which note was meant*.
 
 - **It follows notes, not pitch.** Flat, sharp, slurred or scooped: the voice ends up on the note. A vibrato, however
   wide or high, never changes the target; switched off, it is really off.
+- **It reads the song.** From everything sung so far, and from the backing track when it is in the side-chain, it finds who is
+  singing, in which key and where the melody goes - also when nobody sets a key.
 - **It works for singers who cannot sing.** *Rescue* corrects to the note that was *meant*, not to the nearest one, and
   can follow a guide melody.
 - **You can understand it.** A *Simple* view in plain words, an *Advanced* view with everything else.
@@ -39,13 +42,22 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
   the pitch into centre, vibrato and jitter without looking ahead. The centre is corrected; vibrato and jitter have
   their own gains, **independent of the retune speed**. A quick glide to another note stays a glide, but leaves and
   lands cleanly; a slur goes from note to note.
+- **Smart Notes: the song is read, not only the pitch.** An exact Bayesian engine keeps some 50,000 hypotheses of singer, key
+  and melody at once: how flat or sharp the singer is, how much the intervals are squeezed, how large the errors are, where
+  their reference drifts, which of 24 keys the song is in and when it changes, how melodies move, which phrases come back. In
+  the normal mode it leaves the nearest note only when another is far more likely; in Rescue it says which note was meant. It
+  adds no latency, costs a fraction of a per cent of a core and is remembered with the session.
+- **It listens to the backing track.** In the side-chain it hears notes, chords, key, key changes and tuning. No key to set,
+  the chords help to tell the notes, and the note grid moves to a track that is not at 440 Hz.
+- **READ TAKE.** In the Pitch Editing Studio one button reads the whole take from both ends and finds the note every captured
+  note was meant to be; the ones it is unsure of are marked.
 - **Rescue, for singers who are far off key.** The nearest note is often not the one they meant. A Bayesian decoder learns, note by
   note, how flat or sharp the singer is, how much the intervals are squeezed and how large the errors are, and reads
   every syllable through those habits and the key. When the voice alone is not enough, a **guide** is: any voice or
   instrument on the side-chain input tells the melody, in any octave, and is never heard. **Auto** lets Rescue wait while
   the singer shows to be in tune, and the Rescue card tells in words how sharp or flat they sing, even with Rescue off.
-- **Old sessions stay as they were.** A session saved before 0.5.0 plays with the engine it was made with, sample for
-  sample, until you move it to the new core with one click.
+- **Old sessions stay as they were.** A session saved before 0.5.0 plays with the engine it was made with, one of 0.5.0 - 0.7.0
+  with the sound of 0.7.0, sample for sample, until you move it to the new one with one click.
 - **A vibrato worth adding.** It opens up, wanders from swing to swing as much as that of trained singers, hurries at the
   end of the note, and deepens the singer's own instead of beating against it.
 - **Retune Speed with a definition.** `R > 0` is the time to reach 90 % of the note (exponential,
@@ -93,15 +105,17 @@ sustains, vibrato and melismas compete for the same time constant. ZVIA separate
 
 **Simple** has what a take needs, with a caption under every control: six ways to sound, the key, Retune, Strength, Vibrato (with
 its switch), Formant, Humanize, Rescue and Out Of Control. **Advanced** keeps them in place and adds the analysis, the
-note editor and one page per question: Correction, Vibrato, Rescue, Naturalness, Formant, MIDI & Chords, Output, Voice
-Range. The line at the bottom explains the control under the mouse.
+note editor and one page per question: Correction, Vibrato, Rescue, Song, Naturalness, Formant, MIDI & Chords, Harmony,
+Output, Voice Range. The line at the bottom explains the control under the mouse.
+
+![The SONG page: what is known of the singer, the key and the backing track](docs/images/zygote_tune_song.png)
 
 ## Pitch Editing Studio
 
 ![Pitch Editing Studio](docs/images/zygote_tune_studio.png)
 
 Open it with **EDIT NOTES** (Advanced view), press **CAPTURE** and play the host: the pitch of the track is recorded on the host timeline and
-segmented into notes while you play. Then drag targets (semitone grid, or free cents with Alt),
+segmented into notes while you play. **READ TAKE** finds the note each of them was meant to be. Then drag targets (semitone grid, or free cents with Alt),
 apply **selective quantisation**, change drift correction, vibrato, transition time and onset
 handling per note, bypass notes, split and merge them, or **draw pitch curves** that the output
 follows exactly. Unedited notes stay with the real-time engine; edits are stored in the host project,
@@ -129,6 +143,11 @@ tests have **not** been done, and comparisons with commercial products are run i
 | Real vibrato (±68 ct, 25 VocalSet singers) with Vibrato at 0 %: what is left in Live / Standard / High | 51 / 22 / 28 ct | **3.5 / 2.4 / 2.2 ct** |
 | Same notes, wrong changes of target per second | 3.7 / 2.7 / 1.1 | **0.34 / 0.21 / 0.14** |
 
+| Time on the note that was meant: 78 recordings of 39 people, singers and not, two whole songs | nearest note | Rescue of 0.7.0 | 0.8.0 |
+|---|---|---|---|
+| live, key set / no key set | 0.85 / 0.68 | 0.92 / 0.68 | **0.94 / 0.85** |
+| whole take (READ TAKE), key set / no key set | 0.87 / 0.71 | 0.94 / 0.71 | **0.97 / 0.92** |
+
 | Rescue: time on the note that was meant (91 real melodies, sung badly on purpose; Standard) | 0.4.1 | Rescue | with a guide |
 |---|---|---|---|
 | in tune / always flat / poor / hopeless singer | 0.95 / 0.70 / 0.50 / 0.32 | 0.94 / **0.86** / **0.59** / **0.38** | 0.96 / **0.96** / **0.96** / **0.96** |
@@ -145,7 +164,8 @@ tests have **not** been done, and comparisons with commercial products are run i
 | Strength 0 (transparency) | identical to the latency-aligned input in every quality, on real singing too (residual below −260 dB) |
 | Chords | intervals, triads, seventh chords and pure-tone dyads left uncorrected (C4 + E4 sines: IMD+N −153 dB, 0.3.0: −12 dB); a detuned unison choir is flagged as an ensemble and still corrected |
 | True-peak limiter, ceiling −1 dB | an fs/4 sine with samples at −3 dBFS and a 0 dBFS true peak comes out at −1.002 dBFS |
-| CPU, stereo, 48 kHz, one core (`zygote_tune_perf`, busy machine) | Live 6.4 % (7.9 % while it transposes), Standard, High and Ultra with the Auto hybrid 10.9–11.4 %; 0.6.0 on the same machine: 9.5, 11.2 and 13.7–15.2 % |
+| Colour of the voice after a correction of up to a semitone (distance between harmonic envelopes, Standard) | 1.3–1.5 dB; an ideal shift: 1.1–1.3; 0.7.0: 1.6–2.0 |
+| CPU, real singing, stereo, 48 kHz, one core of a Ryzen 5 3600 | Live 3.5 %, Standard 5.7 %; 0.7.0: 4.4 and 8.0 % |
 
 ### Latency (48 kHz, reported to the host)
 
@@ -168,7 +188,7 @@ limiter off so that toggling it never shifts the timing.
 - 97 parameters: Retune Speed (−200…+1000 ms, fine and super-fine drag, typed values), retune curve,
   strength, Flex Tune with soft knee and Dynamic Flex, confidence gate, Note Stabilizer with its own
   hysteresis and persistence, Hold Note, transitions (Natural, Quantize, Glide, Steps), vibrato switch, vibrato and
-  micro-variation gains, natural vibrato rate, Rescue (amount, syllable hold, learning, guide, auto), Out Of Control, short/long note response, duration
+  micro-variation gains, natural vibrato rate, Rescue (amount, syllable hold, learning, guide, auto), Smart Notes, Listen To Track, Follow Track Tuning, Out Of Control, short/long note response, duration
   sensitivity, Natural Sustain, Pitch Sustain, Humanize and its four components, release
   preservation, artificial vibrato (depth, rate or tempo sync, shape, delay, attack, release, seeded
   variation), formant shift, preservation, contrast and freeze, engine choice, true-peak safety limiter, chord context and gravity, MIDI
@@ -187,7 +207,7 @@ limiter off so that toggling it never shifts the timing.
 
 ## Installation (Windows 10/11 x64)
 
-Download `ZYGOTE-TUNE-v0.7.0-windows-x64-VST3.zip` from the
+Download `ZYGOTE-TUNE-v0.8.0-windows-x64-VST3.zip` from the
 [Releases](https://github.com/ZygoteCode/ZYGOTE-TUNE/releases) page and copy the whole
 `ZYGOTE TUNE.vst3` folder to `C:\Program Files\Common Files\VST3\` (administrator rights needed),
 then rescan plug-ins in your host. The Standalone build is in the `-Standalone.zip` archive. The
@@ -215,6 +235,8 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 .venv\Scripts\python.exe -I Research\Python\run_real_output_benchmark.py <renderer.exe> ...   # audio output on real singing
 .venv\Scripts\python.exe -I Research\Python\run_vibrato_benchmark.py <renderer.exe> ...
 .venv\Scripts\python.exe -I Research\Python\run_rescue_benchmark.py <renderer.exe> ...
+.venv\Scripts\python.exe -I Research\Python\run_song_benchmark.py <renderer.exe> ...          # whole songs
+.venv\Scripts\python.exe -I Research\Python\run_period_meter.py <renderer.exe> ...            # how clean the tuned voice is
 ```
 
 ## Documentation (Italian)
@@ -225,10 +247,10 @@ by `scripts\fetch_datasets.ps1` into the git-ignored `Research\Datasets`):
 
 ## Status and known limitations
 
-Version 0.7.0 is validated on synthetic signals, public datasets, pluginval (strictness 10, GUI tests skipped) and a VST3
-host test (bit-identical output with blocks of 32, 333, 512 and 4096 samples). Listening tests are still to be done, and
-Rescue has been measured on real voices with simulated errors, not yet with singers who are really off key. Sessions saved
-before 0.5.0 open with the engine of 0.4.1 (identical sample for sample) until they are moved to the new core. The engine
+Version 0.8.0 is validated on synthetic signals, public datasets, 78 recordings of 39 real people who sing as well as they can,
+pluginval (strictness 10, GUI tests skipped) and a VST3 host test (bit-identical output whatever the block size). Listening
+tests are still to be done. With no key set and no backing track, a singer who is far off key and squeezes the intervals may be
+read a semitone away for the whole song: setting the key, or sending the track to the side-chain, removes the doubt. The engine
 corrects one voice; chords are detected and left uncorrected, unison choirs are corrected as an
 ensemble, but a detuned choir singing a chord is recognised on part of its frames only. In Live
 quality a delay between the stereo channels scales with the pitch shift (inherent to its

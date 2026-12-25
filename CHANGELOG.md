@@ -4,17 +4,17 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-25
 
 ZYGOTE TUNE now reads the song. It finds which note every note was meant to be from everything sung so far - who is singing, in which key, where the
-melody goes, what the backing track plays - also when nobody sets a key. The voice keeps its colour better, and all of it takes a quarter less processor than 0.7.0.
+melody goes, what the backing track plays - also when nobody sets a key. The voice keeps its colour better, and all of it takes about a quarter less processor than 0.7.0.
 
 ### Added
 - **SMART NOTES** (on in new instances). An exact engine finds the singer's habits, the key of the song and the way the melody moves together. In the normal
   mode it leaves the nearest note only when another one is far more likely; in Rescue it takes Rescue Amount as what is known of the singer, and when it is
   unsure it plays a note where a mistake would be small. With no key set it finds the key by itself, keeps one name for every note, follows a singer whose
-  reference drifts by semitones in a song, and a song that changes key. Two small networks, trained on public-domain melodies and simulated singers, add what
-  the engine cannot see, only where they were shown to help: Rescue with no key set, and whole takes.
+  reference drifts by semitones in a song, and a song that changes key. Two small networks, trained on public-domain melodies and simulated singers, add 0.6 to 2.2
+  points of the sung time, only where they were shown to help: Rescue with no key set, and whole takes. They are inside the plug-in and never touch the sound.
 - **A SONG page**: SMART NOTES, LISTEN TO TRACK and FOLLOW ITS TUNING, with the key that was found, what is known of the singer and what is heard of
   the backing track. Off in sessions saved before, which sound as they did. A preset never changes them.
 - **Listening to the backing track.** With the track in the side-chain ZYGOTE TUNE hears which
@@ -27,14 +27,14 @@ melody goes, what the backing track plays - also when nobody sets a key. The voi
 - **What is known of the song is saved with the session**: the singer, the key and the backing track are known before the first note when it is
   opened again. START AFRESH forgets them.
 
-Share of the sung time on the note that was meant, 0.7.0 and now, without any network:
+Share of the sung time on the note that was meant, 0.7.0 and now (the exact engine without its networks: 93.9, 84.3, 96.6 and 90.9 %):
 
 | 78 recordings of 39 people, singers and not, two whole songs | nearest note | Rescue of 0.7.0 | now |
 |---|---|---|---|
 | live, key set | 85.1 % | 92.2 % | **93.9 %** |
-| live, no key set | 68.3 % | 67.6 % | **84.3 %** |
-| whole take (READ TAKE), key set | 86.6 % | 93.6 % | **96.6 %** |
-| whole take, no key set | 71.2 % | 70.8 % | **90.9 %** |
+| live, no key set | 68.3 % | 67.6 % | **85.4 %** |
+| whole take (READ TAKE), key set | 86.6 % | 93.6 % | **97.1 %** |
+| whole take, no key set | 71.2 % | 70.8 % | **91.6 %** |
 
 | Backing track, simulated singers over accompaniments played by synthetic instruments | right |
 |---|---|
@@ -48,10 +48,11 @@ Share of the sung time on the note that was meant, 0.7.0 and now, without any ne
   nothing in pitch accuracy. Distance between the harmonic envelopes of input and output, median over real singing: 1.6 - 2.0 dB
   before, 1.3 - 1.5 dB now for corrections up to a semitone, where an ideal shift measures 1.1 - 1.3; an octave down 2.0 and 1.6. No added latency.
 - **Live keeps the colour of the voice in small corrections too.** The formants are put back in place from corrections of 20 cents on, and fully from 50
-  (before: 40 and 100). For a correction of 50 cents the same distance goes from 1.85 to 1.15 dB; the pitch pays less than a tenth of a cent for it.
-- **Cleaner note edges** in the same modes: the tuned voice fades into the dry signal outside the note, not on its edge, where two
+  (before: 40 and 100), with gains worked out at the harmonics themselves. For a correction of 50 cents the same distance goes from 1.85 to 1.15 dB, and
+  the tuned voice is as clean as before or cleaner. Transpositions sound as in 0.7.0.
+- **Cleaner note edges** in Standard, High and Ultra: the tuned voice fades into the dry signal outside the note, not on its edge, where two
   pitches used to beat.
-- **Less processor**: a minute of stereo singing at 48 kHz takes 29 % fewer cycles in Standard and 25 % fewer in Live than in 0.7.0, as the plug-in opens, Smart Notes
+- **Less processor**: a minute of stereo singing at 48 kHz takes 29 % fewer cycles in Standard and 21 % fewer in Live than in 0.7.0, as the plug-in opens, Smart Notes
   and the new voice engine included. The transforms and the loops of the pitch analysis use vector instructions, doing the same operations in the same order.
   Reading the song never fills an audio block: its work is done in small pieces between two frames of the analysis, and the longest block is as long as before.
 - **FIND KEY** asks the engine that reads the song, and the backing track when there is one. On the same 78 recordings the key it sets is right to a
@@ -64,6 +65,8 @@ Share of the sung time on the note that was meant, 0.7.0 and now, without any ne
 - With no key set and no backing track, a singer who is far off key and squeezes the intervals may be read a semitone away for the whole song: from the voice alone
   it is the same song in another key. Setting the key, or sending the track to the side-chain, removes the doubt.
 - A singer who is far off key is followed badly for the rest of a song that goes up by a semitone, unless the track is heard.
+- In Live Rescue with a key set, a singer whose errors change from note to note is half a point worse than in 0.7.0 on short phrases (61.8 -> 61.3 %), and better on whole songs.
+- Transposing by 300 cents in Standard, about 0.1 % more frames at the edges of the notes are read as unvoiced: the price of the colour given back.
 - No listening test yet.
 
 ## [0.7.0] - 2026-12-22

@@ -23,6 +23,8 @@ struct LiveFormants
     double fromCents = 20.0;       // pitch shift below which the formants are left where the engine puts them ...
     double fullCents = 50.0;       // ... and above which they are fully put back (up to 0.7.0: 40 and 100)
     double trim = 1.0;             // share of the pitch drift of the moving filter that the engine takes back
+    double exactCents = 50.0;      // formants to be moved back by up to this: the gain is worked out for the harmonics that come out, straight in between ...
+    double wholeCents = 150.0;     // ... and from here on at every frequency, as always up to 0.7.0 (0: only so)
 };
 
 /** Constants of what the voice engine gives back to its grains (GrainEqualiser). */
@@ -124,7 +126,7 @@ private:
     bool shape (double beta, double engineBeta, bool voiced, double f0Hz) noexcept; // ln gain of contrast, freeze and the Live formants
     void build (double f0Hz, double engineBeta) noexcept;                           // the FIR of logGain
     bool lpcEnvelope() noexcept;                  // fills logEnv; false: not enough input or silence
-    bool harmonicEnvelope (double f0Hz) noexcept; // same, and sets envWeight
+    bool harmonicEnvelope (double f0Hz, bool draw) noexcept; // same, and sets envWeight; draw: also between the harmonics, in logEnv
     [[nodiscard]] double warped (const std::array<double, kMaxGrid / 2 + 1>& env, int k, double inverseBeta) const noexcept;
 
     double fs = 48000.0;
@@ -157,8 +159,11 @@ private:
     LiveFormants tuning;
     bool liveMode = false;    // prepared by prepareLive
     bool envHarmonic = false; // logEnv holds a harmonic envelope (smoothed over time)
+    bool envDrawn = false;    // ... of the last design
     double envWeight = 1.0;   // 0 for a tone without harmonics
     std::array<double, kMaxHarmonics + 1> harmonicLevel {}, harmonicPhase {}; // input level (ln), phase of the current design
+    std::array<double, kMaxHarmonics + 2> lineLevel {};                       // the same, dips filled, smoothed over the designs
+    int lineCount = 0;
     std::array<double, kMaxHarmonics + 1> harmonicPower {};                    // exp (2 harmonicLevel)
     std::array<double, 32> tailTaper {};                                       // raised cosine over the last 32 taps
     int harmonicCount = 0;

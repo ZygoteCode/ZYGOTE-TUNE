@@ -369,3 +369,20 @@ Le risposte arrivano 2.5–5 ms dopo. Provati tre modi di riempire l'attesa in R
 più), tenere la nota di prima (cambi come prima, precisione media −0.15 punti con la rete, 0 senza). Si tiene la nota di prima. Nota giusta e cambi sulle canzoni intere: [NEURAL_DESIGN](NEURAL_DESIGN.md) 7.
 
 Errore preso dal confronto con il laboratorio: un valore nuovo chiamato `kWalk` nascondeva la costante `kWalk`, e il riferimento di chi canta camminava trenta volte troppo.
+
+## 2026-12-25, sera — Il training ufficiale, il timbro in Live, un misuratore che non si lascia ingannare
+
+- **Training ufficiale**, su ordine del proprietario: 22.8 minuti di training, 31.6 in tutto, ogni controllo superato. Le reti nuove da sole sono alla pari con quelle provvisorie; la media dei pesi fra le due è un po'
+  meglio, e nel plug-in c'è quella ([NEURAL_DESIGN](NEURAL_DESIGN.md) 6 e 7.3). Più training non serve: il limite è il simulatore.
+- **Timbro in Live** (sì del proprietario): i formanti tornano al loro posto già con le correzioni da 20 a 50 cent, non più da 40 a 100. Le sessioni della 0.7.0 tengono le soglie di allora.
+- **Quei salti d'ottava dicevano una cosa vera.** Il misuratore sbagliava, ma perché il filtro alzava di 2.5 dB la terza armonica di un basso, 45 dB sopra la quarta: la differenza fra i due inviluppi salta entro 30 Hz e un
+  filtro così corto non la segue. Nelle piccole correzioni il guadagno ora si calcola sulle armoniche che escono, con una curva tonda in cima ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 8.4). Il Live è diventato più
+  pulito della 0.7.0 (163 registrazioni) e il prezzo in precisione è sceso da 0.03 a 0.01 cent. Nelle trasposizioni larghe era peggio, e lì resta il calcolo di sempre: da 150 cent in su ogni numero è quello della 0.7.0.
+- **Un controllo che ha trovato altro.** Il banco del vibrato contava più scatti nel Live nuovo (0.36 → 0.68 al secondo). In parte erano salti d'ottava del misuratore su un basso (vedi sopra); il resto una nota al limite,
+  decisa in un altro modo perché il ritardo del motore cambia di poco e con lui l'istante in cui si legge l'altezza. Su 322 registrazioni note e salti sono gli stessi. Per distinguere: `run_period_meter.py`.
+- Quello strumento ha mostrato che **il motore voce della 0.8.0 era un po' meno periodico della 0.7.0**: i guadagni ballavano da un disegno all'altro. Lisciati su 12 ms invece di 3, stesso timbro entro 0.03 dB e circa metà
+  della differenza sparita (e sui 126 brani del controllo finale non se ne vede più: 1.33 → 1.32 % con vibrato, 1.03 → 1.05 senza, 1.22 → 1.26 su vocadito).
+- **Provato e non tenuto**: la stessa lisciatura nel Live (meno scatti, ma 0.05–0.15 dB di timbro in meno da 100 cent in su); soglie 0/50, 10/50, 10/70 e 20/70 (tutte entro 0.05 dB); il guadagno sulle armoniche anche nelle
+  trasposizioni (−300 cent: fotogrammi irregolari 7.3 → 8.2 %); l'inviluppo a segmenti fra le armoniche (a +50 cent 3 dB di squilibrio dove la terza sovrasta la quarta, contro 1).
+- **Errori trovati**: nella tabella del timbro il numero a −1200 cent era sbagliato (1.31 scritto, 1.65 vero, 1.63 ora); «fino a un tono» valeva solo fino a un semitono; tre prove e lo strumento della CPU tenevano il motore
+  (870 kB) sullo stack da 1 MB, e una non ci stava più. Il motore per sé usa poco stack: 12 kB per prepararsi, 26 per lavorare, e ora c'è una prova che lo controlla.

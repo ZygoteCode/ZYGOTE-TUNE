@@ -41,12 +41,14 @@ struct Rendered
     std::size_t allocations = 0;
 };
 
-Rendered renderLive (std::vector<float> x, const ZviaParameters& p, bool formants = true, double fs = kFs, bool sound070 = false)
+Rendered renderLive (std::vector<float> x, const ZviaParameters& p, bool formants = true, double fs = kFs, bool sound070 = false,
+                     double wholeCents = LiveFormants {}.wholeCents)
 {
     auto z = std::make_unique<ZviaProcessor>();
     ZviaConfiguration cfg { QualityMode::Live, 65.0, 1100.0 };
     cfg.liveFormants.enabled = formants;
     cfg.sound070 = sound070;
+    cfg.liveFormants.wholeCents = wholeCents;
     z->setParameters (p);
     z->prepare (fs, 512, 1, cfg);
     Rendered r;
@@ -267,6 +269,35 @@ TEST_CASE ("The Live formant filter leaves tones without harmonics and small cor
     x = voice (1.0, 220.0 * centsToRatio (30.0));
     CHECK (largestDifference (renderLive (x, p).out, renderLive (x, p, false).out) > 1.0e-3);
     CHECK (largestDifference (renderLive (x, p, true, kFs, true).out, renderLive (x, p, false, kFs, true).out) < 1.0e-5);
+}
+
+TEST_CASE ("A small correction in Live keeps the balance of a voice whose loudest harmonic towers over the next one", "[live][formant]")
+{
+    // A sung vowel of a bass with a resonance on the third harmonic and 45 dB less on the fourth (VocalSet, m9). Up to 0.7.0 the filter lifted the
+    // third by 2 dB against the first two; a tracker then heard it as the note.
+    std::vector<double> amps;
+    for (double db : { -16.5, -9.1, -0.7, -46.6, -42.2, -39.7, -42.2, -24.2, -51.8, -52.7, -55.7, -65.1 })
+        amps.push_back (std::pow (10.0, db / 20.0));
+    const double f0 = 345.0;
+    const auto x = harmonicTone (kFs, 1.2, [f0] (double) { return f0; }, amps, 0.2);
+    for (double cents : { -50.0, 50.0 })
+    {
+        auto p = neutral();
+        p.correction.transposeCents = cents;
+        const double g = f0 * centsToRatio (cents);
+        const auto balance = [&] (const std::vector<float>& y, double f, int h) { return levelAt (y, 3.0 * f, 0.6) - levelAt (y, h * f, 0.6); };
+        const auto moved = [&] (const std::vector<float>& y) {
+            double worst = 0.0;
+            for (int h : { 1, 2 })
+                worst = std::max (worst, std::abs (balance (y, g, h) - balance (x, f0, h)));
+            return worst;
+        };
+        const double now = moved (renderLive (x, p).out), before = moved (renderLive (x, p, true, kFs, false, 0.0).out);
+        INFO (cents << " cents: the third harmonic against the first two moved by " << now << " dB, with a gain at every frequency by " << before);
+        CHECK (now < 1.3); // the envelope itself moves it by up to 1.1
+        if (cents < 0.0)
+            CHECK (before > 1.5);
+    }
 }
 
 TEST_CASE ("Live passes DC, and a sudden silence leaves no tail", "[live][formant][dc]")

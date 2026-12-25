@@ -186,7 +186,7 @@ double EnvelopeFilter::warped (const std::array<double, kMaxGrid / 2 + 1>& env, 
     return env[(std::size_t) i] + fr * (env[(std::size_t) i + 1] - env[(std::size_t) i]);
 }
 
-bool EnvelopeFilter::harmonicEnvelope (double f0Hz) noexcept
+bool EnvelopeFilter::harmonicEnvelope (double f0Hz, bool draw) noexcept
 {
     // The newest two periods, resampled to kHarmonicFft points: harmonic h falls exactly on bin 2h and the
     // Hann window reaches only the two bins next to it, so a steady voice gives the same levels wherever the
@@ -247,7 +247,14 @@ bool EnvelopeFilter::harmonicEnvelope (double f0Hz) noexcept
     }
 
     // Drawn through the harmonics on the grid; smoothed over the designs while the voice goes on.
-    const double keep = envHarmonic ? std::exp (-hop / (std::max (tuning.smoothSeconds, 1.0e-4) * fs)) : 0.0;
+    const double same = std::exp (-hop / (std::max (tuning.smoothSeconds, 1.0e-4) * fs)), keep = envHarmonic && envDrawn ? same : 0.0;
+    for (int h = 1; h <= count; ++h)
+        lineLevel[(std::size_t) h] = level[(std::size_t) h] + (envHarmonic && h <= lineCount ? same : 0.0) * (lineLevel[(std::size_t) h] - level[(std::size_t) h]);
+    lineCount = count;
+    envHarmonic = true;
+    envDrawn = draw;
+    if (! draw)
+        return true;
     const double binHz = fs / grid;
     for (int k = 0; k <= grid / 2; ++k)
     {
@@ -256,7 +263,6 @@ bool EnvelopeFilter::harmonicEnvelope (double f0Hz) noexcept
         const double v = count > 1 ? level[(std::size_t) h] + (p - h) * (level[(std::size_t) h + 1] - level[(std::size_t) h]) : level[1];
         logEnv[(std::size_t) k] = v + keep * (logEnv[(std::size_t) k] - v);
     }
-    envHarmonic = true;
     return true;
 }
 
@@ -325,7 +331,12 @@ void EnvelopeFilter::designVoice (double beta, bool voiced, bool wanted) noexcep
 
 bool EnvelopeFilter::shape (double beta, double engineBeta, bool voiced, double f0Hz) noexcept
 {
-    if (! (f0Hz > 0.0 ? harmonicEnvelope (f0Hz) : lpcEnvelope()))
+    // Live, small corrections: what has to be undone matters only at the harmonics that come out, and is known only there. Drawn straight between them it
+    // is a curve that so short a filter can follow, also where a harmonic towers over the next one: there the difference of the two envelopes jumps.
+    const double move = engineBeta / std::max (beta, 1.0e-3);
+    const double lines = f0Hz > 0.0 && tuning.wholeCents > 0.0 ? 1.0 - smoothstep (std::abs (std::log2 (move)) * 1200.0, tuning.exactCents, tuning.wholeCents) : 0.0;
+    const bool shaping = envContrast != 0.0 || envFreeze, whole = lines < 1.0;
+    if (! (f0Hz > 0.0 ? harmonicEnvelope (f0Hz, shaping || whole) : lpcEnvelope()))
         return false;
     const double binHz = fs / grid;
     if (envFreeze)
@@ -338,15 +349,43 @@ bool EnvelopeFilter::shape (double beta, double engineBeta, bool voiced, double 
         }
     }
 
+    std::array<double, kMaxHarmonics + 2> undo {};
+    const int last = std::max (1, harmonicCount - 1);
+    if (lines > 0.0 && harmonicCount > 1)
+    {
+        // The envelope read a little beside every harmonic: a curve through their levels that rises and falls only where they do (Fritsch, Carlson 1980).
+        // Round on top, as a resonance is: straight lines would drop by 4 dB within 30 Hz of a harmonic that stands 45 dB above the next one.
+        const auto rise = [this] (int h) { return lineLevel[(std::size_t) h + 1] - lineLevel[(std::size_t) h]; };
+        const auto slope = [&] (int h) {
+            if (h <= 1 || h >= harmonicCount)
+                return rise (h <= 1 ? 1 : harmonicCount - 1);
+            const double a = rise (h - 1), b = rise (h);
+            return a * b > 0.0 ? 2.0 * a * b / (a + b) : 0.0;
+        };
+        for (int h = 1; h <= harmonicCount; ++h)
+        {
+            const double p = std::clamp (h * move, 1.0, (double) harmonicCount);
+            const int i = std::min ((int) p, last);
+            const double t = p - i, u = 1.0 - t, up = t * t * (3.0 - 2.0 * t);
+            undo[(std::size_t) h] = lineLevel[(std::size_t) i] + up * rise (i) + t * u * (u * slope (i) - t * slope (i + 1)) - lineLevel[(std::size_t) h];
+        }
+    }
+    const double perHarmonic = lines > 0.0 ? binHz / (f0Hz * engineBeta) : 0.0;
+    const auto undone = [&] (int k) {
+        const double p = std::clamp (k * perHarmonic, 1.0, (double) harmonicCount);
+        const int h = std::min ((int) p, last);
+        return undo[(std::size_t) h] + (p - h) * (undo[(std::size_t) h + 1] - undo[(std::size_t) h]);
+    };
+
     // 3. Target and gain.
     std::array<double, kMaxGrid / 2 + 1> target {}, out {}, base {}; // base: E(f / beta), out: what the engine made
     const double inverseBeta = 1.0 / std::max (beta, 1.0e-3), inverseEngine = 1.0 / std::max (engineBeta, 1.0e-3);
     double sx = 0.0, sy = 0.0, sxx = 0.0, sxy = 0.0;
     int n = 0;
-    for (int k = 0; k <= grid / 2; ++k)
+    for (int k = 0; k <= grid / 2 && (shaping || whole); ++k)
     {
         base[(std::size_t) k] = warped (logEnv, k, inverseBeta);
-        out[(std::size_t) k] = beta == engineBeta ? base[(std::size_t) k] : warped (logEnv, k, inverseEngine);
+        out[(std::size_t) k] = beta == engineBeta || ! whole ? base[(std::size_t) k] : warped (logEnv, k, inverseEngine);
         target[(std::size_t) k] = (envFreeze && frozenValid) ? warped (logFrozen, k, inverseBeta) : base[(std::size_t) k];
         const double f = k * binHz;
         if (envContrast != 0.0 && f >= 150.0 && f <= 6000.0)
@@ -364,7 +403,9 @@ bool EnvelopeFilter::shape (double beta, double engineBeta, bool voiced, double 
     const double icept = n > 0 ? (sy - slope * sx) / n : 0.0;
     double mean = 0.0;
     int m = 0;
-    for (int k = 0; k <= grid / 2; ++k)
+    if (! shaping && ! whole)
+        logGain.fill (0.0);
+    for (int k = 0; k <= grid / 2 && (shaping || whole); ++k)
     {
         const double f = std::max (k * binHz, 1.0);
         double t = target[(std::size_t) k];
@@ -383,7 +424,10 @@ bool EnvelopeFilter::shape (double beta, double engineBeta, bool voiced, double 
     mean = m > 0 ? mean / m : 0.0; // energy-neutral over the speech band
     for (int k = 0; k <= grid / 2; ++k)
     {
-        const double back = envWeight * (base[(std::size_t) k] - out[(std::size_t) k]); // undoes the engine's displacement
+        double back = base[(std::size_t) k] - out[(std::size_t) k]; // undoes the engine's displacement
+        if (lines > 0.0)
+            back = whole ? back + lines * (undone (k) - back) : undone (k);
+        back *= envWeight;
         logGain[(std::size_t) k] = std::clamp ((logGain[(std::size_t) k] - mean + back) * gainBand[(std::size_t) k], kMinGainLn, kMaxGainLn);
     }
 

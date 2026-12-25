@@ -115,6 +115,6 @@ blocchi. Finché non è finito (uno o due frame, 2.5–5 ms; con la base fino a 
 impara subito, così alla nota dopo è già tutto pronto.
 
 Blocco più lungo su un minuto di canto vero, Live, 32 campioni a 48 kHz (0.67 ms), tempo minimo di cinque prove per ogni blocco: 0.7.0 0.30 ms; prima delle rate 0.80 ms, con la rete 1.04, con la base
-1.06; ora 0.26, 0.27 e 0.37.
+1.06; ora 0.26, 0.27 e 0.37. Sulla build definitiva, con il computer meno fermo (0.7.0 fra 0.24 e 0.42): 0.27, 0.32 e 0.42.
 
 **Stato**: 97 parametri. Il cantante, la tonalità e la base conosciuti sono la proprietà `songMemory` dello stato (base64, con versione); `olderSound` dice quale suono tiene una sessione salvata prima.

@@ -494,7 +494,7 @@ l'arrotondamento delle FFT nuove dell'analizzatore. Confronto con il renderer de
   voce reale in Live e Standard, voci spente).
 - Ancora da fare: prove d'ascolto, cantanti stonati veri, armonie e accordature in sessioni vere.
 
-### 8.13 v0.8.0 — la canzone letta, la base ascoltata, il timbro (in corso: mancano le reti riallenate)
+### 8.13 v0.8.0 — la canzone letta, la base ascoltata, il timbro
 
 Tutto con il motore esatto, senza reti, tranne dove è scritto. Esami e metodo: [NEURAL_DESIGN](NEURAL_DESIGN.md) 7; che cosa aggiungono le reti: 7.3.
 
@@ -551,8 +551,9 @@ Il resto delle volte non risponde. Soglia 0.95 con almeno 16 tratti cantati (0.8
 #### Tempo reale
 
 - Uscita identica campione per campione con blocchi da 1, 32, 333, 512 e 4096: Live, Standard e High, con e senza tonalità, con la rete, con la base, con Rescue Learn al 50 %.
-- Blocco più lungo e costo medio: [ARCHITECTURE](ARCHITECTURE.md) 8. Un minuto di canto stereo a 48 kHz, cicli del processo (Ryzen 5 3600): Standard 16.5 → 11.8 miliardi (7.5 → 5.3 % di un core), Live 9.4 → 7.1 (4.2 → 3.2 %).
-- pluginval 1.0.4, strictness 10, senza finestre: SUCCESS, 21 gruppi. Prove: 199 di unità, 15 del plug-in.
+- Blocco più lungo e costo medio: [ARCHITECTURE](ARCHITECTURE.md) 8. Un minuto di canto stereo a 48 kHz, cicli del processo (Ryzen 5 3600), build definitiva: Standard 17.8 → 12.8 miliardi (8.0 → 5.7 % di un core,
+  −29 %), Live 9.7 → 7.7 (4.4 → 3.5 %, −21 %; i formanti rimessi già da 20 cent ne costano 0.14).
+- pluginval 1.0.4, strictness 10, senza finestre: SUCCESS, 21 gruppi. Prove: 201 di unità, 15 del plug-in.
 
 #### Qualità e vibrato
 
@@ -560,19 +561,31 @@ Uscita su canto vero (`run_real_output_benchmark.py`, 20 brani vocadito, misurat
 
 | | distanza fra gli inviluppi | centri delle note | voicing perso | periodicità | errore di trasposizione, mediana |
 |---|---|---|---|---|---|
-| naturale | 0.89 → **0.79 dB** | 1.35 → 1.38 cent | 0.11 → 0.11 % | −0.0010 → −0.0013 | |
-| hard | 0.92 → **0.81 dB** | 0.89 → 0.91 cent | 0.10 → 0.13 % | −0.0009 → −0.0012 | |
-| +300 cent | 2.47 → **1.90 dB** | | 0.71 → 0.86 % | −0.0018 → −0.0027 | 0.98 → 1.07 cent |
-| −300 cent | 2.04 → **1.43 dB** | | 0.88 → 0.93 % | −0.0056 → −0.0056 | 0.95 → 1.05 cent |
+| naturale | 0.89 → **0.80 dB** | 1.35 → 1.38 cent | 0.11 → 0.12 % | −0.0010 → −0.0012 | |
+| hard | 0.92 → **0.83 dB** | 0.89 → 0.90 cent | 0.10 → 0.12 % | −0.0009 → −0.0011 | |
+| +300 cent | 2.47 → **1.93 dB** | | 0.71 → 0.84 % | −0.0018 → −0.0026 | 0.98 → 1.06 cent |
+| −300 cent | 2.04 → **1.45 dB** | | 0.88 → 0.94 % | −0.0056 → −0.0055 | 0.95 → 1.04 cent |
 
-**Live**, dove i formanti ora tornano al loro posto già con le correzioni da 20 a 50 cent (prima da 40 a 100): distanza fra gli inviluppi 0.98 → **0.84 dB** (naturale e hard), a ±50 cent 1.86 → **1.14** e 1.83 → **1.17**;
-centri delle note 2.66 → 2.62 cent, hard tune 0.80 → 0.83 cent mediani, frame oltre 25 cent 2.43 → 2.39 %, livello uguale. Errore di altezza vero (misuratore a rapporti) a ±50 cent 0.17 → 0.26 cent, a ±30 e ±100 lo stesso.
+**Live**, dove i formanti ora tornano al loro posto già con le correzioni da 20 a 50 cent (prima da 40 a 100), con il guadagno calcolato sulle armoniche: distanza fra gli inviluppi 0.98 → **0.85 dB** (naturale e hard), a
+−50 cent 1.86 → **1.11**, a +50 1.83 → **1.18**, a ±100 1.59 e 1.65 → 1.59 e 1.62; centri delle note 2.66 → 2.69 cent, hard tune 0.80 → 0.81 cent mediani, frame oltre 25 cent 2.43 → 2.43 %, livello uguale. Errore di altezza
+vero (misuratore a rapporti) a ±50 cent 0.17 → 0.19 cent, a ±100 0.37 → 0.28. Trasposizioni di 150 cent e oltre: ogni numero uguale alla 0.7.0.
 
-High uguale entro 0.02 dB. **Il prezzo del timbro**: trasponendo di 300 cent, 0.05–0.15 % di fotogrammi in più al bordo delle note letti come non intonati, e un millesimo di periodicità. L'errore di trasposizione in più è del
+High uguale entro 0.02 dB. **Il prezzo del timbro**: trasponendo di 300 cent, 0.06–0.13 % di fotogrammi in più al bordo delle note letti come non intonati, e meno di un millesimo di periodicità. L'errore di trasposizione in più è del
 misuratore, che legge un'altezza diversa quando cambia il timbro (8.11): con quello che un timbro non inganna (`run_transposition_meter.py`) l'altezza è la stessa di prima.
+
+**Quanto è pulita la voce corretta**, con un misuratore che né un salto d'ottava né un timbro ingannano (`run_period_meter.py`: l'uscita contro se stessa un periodo prima, cercato solo attorno a quello atteso).
+Fotogrammi che somigliano per meno del 97 % al periodo prima, e quante volte al secondo comincia un tratto così, 0.7.0 → ora; salti d'altezza e cambi di nota sono gli stessi:
+
+| impostazioni naturali | Standard | Live |
+|---|---|---|
+| VocalSet, con vibrato (25 e 50 registrazioni) | 1.33 → 1.32 %, 2.10 → 2.08 /s | 2.15 → 2.12 %, 3.09 → 3.00 /s |
+| VocalSet, senza (61 e 73) | 1.03 → 1.05 %, 1.66 → 1.68 /s | 1.96 → 1.94 %, 2.73 → 2.68 /s |
+| vocadito (40) | 1.22 → 1.26 %, 2.13 → 2.20 /s | 1.71 → 1.70 %, 2.73 → 2.69 /s |
+
+Trasponendo in Standard: di −1200 cent 16.8 → 15.3 %, −700 6.6 → 6.0, −300 1.64 → 1.66, +300 0.44 → 0.58, +700 2.8 → 2.2. In Live le trasposizioni sono quelle della 0.7.0.
 
 - `run_quality_benchmark.py --quick`: rumore, intermodulazione, clic, transitori, stereo come nella 0.7.0; con la voce il timbro è più vicino all'originale ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 7.3). **Sinusoidi
   pure** trasposte di 500 cent in Standard: 2–5 dB in meno in su, 0.1–0.2 in giù (prima 1.3): fra le armoniche di una sinusoide non c'è un inviluppo da conservare, e il filtro rimette quello che misura.
-- **Livello delle voci vere trasposte**, 26 registrazioni femminili da 150 a 750 Hz, Standard, scarto dall'ingresso in pezzi di 50 ms (dal 10 al 90 %): a +500 cent da −3.5…+0.3 dB (0.7.0) a **−0.2…+0.3**; a +300 da
-  −1.3…+0.3 a −0.2…+0.3; a ±100 e a −500 uguale (±0.2).
-- `run_vibrato_benchmark.py`, 50 registrazioni: ampiezza conservata, centro e scatti come nella 0.7.0. Con le note intelligenti, su dodici note liriche larghissime (±96 cent), 0.4 scatti al secondo invece di 0 in Standard.
+- **Livello delle voci vere trasposte**, 26 registrazioni femminili da 150 a 750 Hz, Standard, scarto dall'ingresso in pezzi di 50 ms (dal 10 al 90 %): a +500 cent da −3.5…+0.3 dB (0.7.0) a **−0.3…+0.3** (−0.5 sopra i 450 Hz); a +300 da
+  −1.3…+0.3 a −0.3…+0.3; a ±100 e a −500 uguale (±0.2).
+- `run_vibrato_benchmark.py`, 50 registrazioni: ampiezza conservata, centro e scatti come nella 0.7.0 (Live, vibrato tenuto: 0.36 → 0.42 scatti al secondo, due in più su 104 note). Con le note intelligenti, su dodici note liriche larghissime (±96 cent), 0.4 scatti al secondo invece di 0 in Standard.

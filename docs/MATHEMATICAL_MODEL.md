@@ -583,8 +583,13 @@ minima della 8.3 lo riporta dove chiede il rapporto formantico `β`, senza laten
   pura linea di ritardo; da 20 a 50 cent entra con uno smoothstep. Lo spostamento residuo dei formanti è al più di
   23 cent (1.4 %), sotto la soglia di percezione. I tratti non vocalizzati non sono mai filtrati. Fino alla 0.7.0 (e nelle
   sessioni salvate allora) le soglie erano 40 e 100 cent, il residuo 46 cent (2.7 %): una correzione di 50 cent, la più comune su un
-  cantante così così, lasciava i formanti quasi dove li portava l'altezza. Distanza fra gli inviluppi a ±50 cent 1.85 → 1.15 dB,
-  errore di altezza vero (misuratore a rapporti, sotto) 0.17 → 0.26 cent; a ±30 e a ±100 cent uguale.
+  cantante così così, lasciava i formanti quasi dove li portava l'altezza. Distanza fra gli inviluppi a ±50 cent 1.85 → 1.15 dB.
+- **Nelle piccole correzioni il guadagno si calcola sulle armoniche** (v0.8.0). Quello che il ricampionamento ha spostato conta, e si conosce, solo alle armoniche che escono, `h r f₀`:
+  `g_h = L(h r/β) − L(h)`, con `L` il logaritmo del livello delle armoniche; fra l'una e l'altra `ln G` è una retta. La differenza fra i due inviluppi a ogni frequenza, usata fino alla 0.7.0, salta di molti dB
+  entro 30 Hz dove un'armonica sovrasta la successiva, e 256 tappi non la seguono: su un basso con la terza armonica 45 dB sopra la quarta (VocalSet), −50 cent alzavano la terza di 2.5 dB rispetto alle prime
+  due (ora 0.4), e un tracker la prendeva per la nota. `L(p)` fra due armoniche è una cubica monotona (Fritsch, Carlson 1980): sale e scende solo dove salgono e scendono i livelli, ed è tonda in cima, come una
+  risonanza; a segmenti crederebbe che la voce cada di 4 dB a 30 Hz dalla cima. Vale per spostamenti da rimettere fino a 50 cent, a 150 è di nuovo il calcolo di sempre, che nelle trasposizioni larghe è più
+  pulito (−300 cent, fotogrammi irregolari 7.3 % contro 8.2). Errore di altezza vero (misuratore a rapporti, sotto) a ±50 cent 0.17 → 0.19 cent, a ±100 0.37 → 0.28.
 - **Intonazione.** Un filtro che cambia ruota la fase di ogni armonica: `Δφ_h` in un hop `T` sposta la sua frequenza di
   `Δφ_h/(2π h f T)`. La media pesata con `a_h² h²` (il peso con cui le armoniche fissano il periodo della forma d'onda)
   è lo scarto d'altezza che il filtro introdurrebbe: il rapporto di lettura viene moltiplicato per il suo inverso.

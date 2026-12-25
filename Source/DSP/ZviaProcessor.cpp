@@ -83,6 +83,7 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     {
         config.liveFormants.fromCents = 40.0;
         config.liveFormants.fullCents = 100.0;
+        config.liveFormants.wholeCents = 0.0;
     }
 
     PitchAnalyzerSettings a;

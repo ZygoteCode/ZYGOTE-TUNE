@@ -51,7 +51,8 @@ difetti trovati corretti; 199 preset.
     provati ne fanno meno). Una regola sulle scivolate nette accorciava l'attesa ma faceva tornare i cambi sbagliati sul
     vibrato: da studiare.
 11. Aperto dal confronto (0.6.0): con le impostazioni naturali un altro correttore conserva meglio la periodicità della voce e
-    perde meno voicing nell'uscita. Da studiare dove si perde (giunzioni del Live, grani del PSOLA, attacchi).
+    perde meno voicing nell'uscita. Da studiare dove si perde (giunzioni del Live, grani del PSOLA, attacchi). Dalla 0.8.0 c'è lo
+    strumento per farlo: `run_period_meter.py`.
 12. Legati lenti in Standard: il 4.1 % delle note arriva oltre 50 ms dopo (0.4.1: 2.5 %). Ogni regola provata nella 0.6.0
     seguiva anche chi scivola dentro una nota: serve una prova che distingua un legato da una deriva.
 13. ~~Latenza minima nel Live~~ (0.7.0, 2.4 ms a 48 kHz), ~~MIDI in uscita~~, ~~accordature e Scala~~, ~~armonie~~ (0.7.0).

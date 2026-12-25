@@ -4,7 +4,7 @@ Control-rate networks that decide which note a singer meant. The DSP does everyt
 [docs/NEURAL_DESIGN.md](../docs/NEURAL_DESIGN.md) (Italian).
 
 Nothing in this folder ships in the plug-in but the exported weights in `weights/`. Both networks there passed the tests of section 8 of that document: trained on
-24 December 2026 (25 minutes on an RTX 2060), then for some minutes on the engine of 0.8.0. A new training starts from them.
+24 December 2026 (25 minutes on an RTX 2060), then on the engine of 0.8.0 (25 December: short trials and the official 23 minutes), means of the weights along the way. A new training starts from them.
 
 | File | What it is |
 |---|---|

@@ -128,7 +128,8 @@ void AnalysisPanel::paint (juce::Graphics& g)
     g.setFont (font (12.0f));
     g.setColour (k.confident ? colours::targetNote : colours::textMuted);
     g.drawText (k.confident ? "sure (" + juce::String (k.notes) + " notes): FIND KEY sets it"
-                            : "ambiguous - keep listening or set the key (" + juce::String (k.notes) + " notes)",
+                            : juce::String (k.notes < tune::KeyDetector::kMinNotes ? "few notes so far - keep listening (" : "ambiguous - keep listening or set the key (")
+                                  + juce::String (k.notes) + " notes)",
                 c.removeFromTop (18.0f), juce::Justification::centredLeft);
 }
 

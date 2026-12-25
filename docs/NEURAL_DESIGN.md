@@ -1,7 +1,7 @@
 # ZYGOTE TUNE — Reti neurali: che cosa possono dare, come sono fatte, come si allenano
 
-Stato, 25 dicembre 2026: il motore esatto, la base ascoltata, READ TAKE e due reti sono **nel plug-in** (0.8.0, non ancora pubblicata). Le reti di adesso sono provvisorie, già promosse dalle regole
-della sezione 8; il training ufficiale parte solo quando lo ordina il proprietario.
+Stato, 25 dicembre 2026: il motore esatto, la base ascoltata, READ TAKE e due reti sono **nel plug-in** (0.8.0). Il training ufficiale è stato fatto la sera del 25 dicembre, su ordine del
+proprietario: 22.8 minuti di training, 31.6 in tutto (sezione 6). Le reti nel plug-in passano le regole della sezione 8.
 
 **In breve.** Quasi tutto il guadagno viene dalla matematica esatta, che non ha bisogno di training: persone vere, due canzoni intere, contro la 0.7.0, dal vivo +1.7 punti del tempo cantato con la tonalità
 impostata e **+16.6 senza**, a ripresa finita +2.9 e **+20.0**. Le reti aggiungono altri 0.2–2 punti in due posti: dal vivo **senza tonalità** e **a ripresa finita**. Dal vivo con la tonalità, e in modalità
@@ -277,18 +277,26 @@ aspettano nella memoria del computer (gli ultimi quaranta) e servono sei volte c
 **Si riparte da ciò che si sa.** I pesi di partenza sono quelli del plug-in (`--start`), non il caso: su canzoni mai sentite, sei minuti da zero portano la rete dello studio a 85.2 %, gli stessi sei
 minuti dai pesi del 24 dicembre a 87.2 (il filtro da solo: 84.5).
 
-**Il training ufficiale della 0.8.0** (`python -m zt_ml.run_all --wait`), in attesa dell'ordine del proprietario. A scheda libera **circa 34 minuti in tutto**, dai ritmi delle prove brevi e dalla
-prova generale del 25 dicembre (`--rehearse`: mezzo minuto di training per rete, poi ogni parte per davvero, tutte superate):
+**Il training ufficiale della 0.8.0** (`python -m zt_ml.run_all --wait`), 25 dicembre 2026, dalle 20:33: **31.6 minuti in tutto** (previsti 34), nessuna interruzione, ogni controllo superato. Prima, una prova
+generale (`--rehearse`: mezzo minuto di training per rete, poi ogni parte per davvero).
 
 | Parte | Minuti |
 |---|---|
-| rete live, nessuna tonalità: 20 milioni di tratti | 6 di training, 8 in tutto |
-| rete studio: 45 milioni di tratti | 17.5 di training, 19.5 in tutto |
+| rete live, nessuna tonalità: 20.0 milioni di tratti, 489 passi | **6.0** di training, 8.1 in tutto |
+| rete studio: 45.0 milioni di tratti, 1832 passi | **16.8** di training, 18.7 in tutto |
 | calibrazione, esportazione, controllo in C++ | 1.5 |
-| quindici esami, con gli intervalli | 1 (ciò che dice il motore esatto si calcola una volta sola: nella prova generale, con la scheda condivisa, erano 29) |
-| pianificatore C++ vero | 4 |
+| quindici esami, con gli intervalli | 0.5 |
+| pianificatore C++ vero | 3.0 |
 
-Che cosa può dare: poco. Sulle canzoni tenute da parte le prove brevi salgono ancora di qualche decimo; negli esami veri sei minuti in più non hanno spostato niente (7.3).
+**Che cosa ha dato: quasi niente, come previsto.** Sulle canzoni tenute da parte l'entropia incrociata passa da 0.8759 a 0.8582 dal vivo e da 0.4475 a 0.4500 nello studio, la nota giusta da 72.1 a 71.9 % e da 87.2 a
+87.1. Negli esami le reti nuove da sole sono alla pari con quelle da cui erano partite: fra −0.4 e +0.3 punti dal vivo, fra −1.3 e +1.3 nello studio (meglio sulle canzoni senza tonalità, peggio sulle
+registrazioni brevi). Più dati non servono: il limite è il simulatore.
+
+**La media dei pesi** fra la rete di partenza e quella d'arrivo è una candidata sola, decisa prima di vederne gli esami: due reti che partono dagli stessi pesi stanno nella stessa valle, e il loro mezzo sbaglia
+di solito meno di tutte e due. Su canzoni nuove, mai usate per scegliere (cantanti simulati su melodie tenute da parte), dà più note giuste della rete di partenza: +0.22 ± 0.09 punti dal vivo, +0.34 ± 0.14 e +0.18 ± 0.14 nello
+studio con la tonalità e senza, da +0.4 a +0.7 sulle canzoni lunghe. Negli esami è la migliore delle tre in media: dal vivo +1.43 punti sul motore senza rete (quella di partenza +1.39, la nuova +1.33), nello
+studio +1.46 (+1.35 e +1.37), e non sta mai più di 0.3 punti sotto quella di partenza.
+Nel plug-in entra la media, per tutte e due le reti.
 
 **Il training del 24 dicembre 2026**, dalle 20:11 alle 20:42: 30.9 minuti in tutto (previsti 31), nessuna interruzione, nessun numero perso.
 
@@ -387,35 +395,35 @@ sicurezza.
 
 ### 7.3 Che cosa aggiungono le reti
 
-**Sul motore della 0.8.0** (25 dicembre). Le reti del 24 dicembre, allenate sul filtro di allora, sulle persone vere senza tonalità toglievano quasi un punto. Quelle nel plug-in adesso sono la media dei pesi
-di prove brevi che ripartono da loro (6 minuti l'una, dentro la miscela, un terzo di musica moderna); il training ufficiale aspetta l'ordine del proprietario. Quota del tempo sulla nota giusta, senza rete → con la rete:
+**Sul motore della 0.8.0** (25 dicembre). Le reti del 24 dicembre, allenate sul filtro di allora, sulle persone vere senza tonalità toglievano quasi un punto. Quelle nel plug-in ripartono da loro, dentro la miscela
+e con un terzo di musica moderna: medie dei pesi di prove brevi e del training ufficiale (sezione 6). Quota del tempo sulla nota giusta, senza rete → con la rete:
 
 | | senza rete | con la rete | differenza |
 |---|---|---|---|
-| **live**, nessuna tonalità: 78 registrazioni di persone vere | 84.3 | 85.1 | +0.8 (da −0.2 a +2.0) |
-| 18 canzoni intere | 72.6 | 74.5 | **+1.9** (da +0.8 a +2.9) |
-| 91 registrazioni brevi | 59.4 | 60.8 | **+1.5** (da +1.0 a +2.0) |
-| canzoni moderne mai sentite (simulate) | 68.9 | 70.3 | +1.4 |
-| **studio**, tonalità: persone vere | 96.6 | 97.1 | **+0.6** (da +0.1 a +1.1) |
-| canzoni intere | 86.0 | 87.3 | **+1.3** (da +0.5 a +1.9) |
-| registrazioni brevi | 72.2 | 73.3 | **+1.1** (da +0.1 a +2.0) |
-| canzoni moderne | 79.1 | 80.5 | +1.4 |
-| **studio**, nessuna tonalità: persone vere | 90.9 | 91.1 | +0.2 (da −0.6 a +0.9) |
-| canzoni intere | 78.8 | 80.2 | +1.4 (da −0.2 a +2.8) |
-| registrazioni brevi | 66.5 | 67.8 | **+1.3** (da +0.5 a +2.0) |
+| **live**, nessuna tonalità: 78 registrazioni di persone vere | 84.3 | 85.4 | +1.1 (da −0.2 a +2.4) |
+| 18 canzoni intere | 72.6 | 74.5 | **+1.8** (da +0.6 a +3.0) |
+| 91 registrazioni brevi | 59.4 | 61.0 | **+1.7** (da +1.2 a +2.1) |
+| canzoni moderne mai sentite (simulate) | 68.9 | 70.2 | +1.4 |
+| **studio**, tonalità: persone vere | 96.6 | 97.1 | **+0.6** (da +0.1 a +1.2) |
+| canzoni intere | 86.0 | 87.3 | **+1.3** (da +0.5 a +2.0) |
+| registrazioni brevi | 72.2 | 73.0 | +0.8 (da −0.1 a +1.7) |
+| canzoni moderne | 79.1 | 80.7 | +1.6 |
+| **studio**, nessuna tonalità: persone vere | 90.9 | 91.6 | +0.7 (da −0.1 a +1.6) |
+| canzoni intere | 78.8 | 81.0 | **+2.2** (da +0.8 a +3.5) |
+| registrazioni brevi | 66.5 | 67.5 | **+1.0** (da +0.2 a +1.9) |
 | canzoni moderne | 74.9 | 76.6 | +1.7 |
 
 **Nel pianificatore C++ vero**, 18 canzoni intere, senza rete → con la rete (da preciso, calante, intervalli stretti, dilettante, scarso, perso):
 
 | | senza | con |
 |---|---|---|
-| Live, Rescue, nessuna tonalità | .973 .911 .804 .813 .507 .362 | .972 .917 .802 **.830 .563 .391** |
-| Standard, Rescue, nessuna tonalità | .984 .911 .807 .822 .507 .366 | .983 **.928** .806 **.833 .563 .399** |
-| ripresa riletta, tonalità | .973 .964 .959 .914 .758 .509 | .973 .964 .959 **.933 .797 .544** |
-| ripresa riletta, nessuna tonalità | .986 .961 .899 .849 .594 .391 | .986 **.970** .892 **.877 .620 .446** |
+| Live, Rescue, nessuna tonalità | .973 .911 .804 .813 .507 .362 | .972 .916 .799 **.829 .565 .391** |
+| Standard, Rescue, nessuna tonalità | .984 .911 .807 .822 .507 .366 | .983 **.927** .802 **.836 .568 .397** |
+| ripresa riletta, tonalità | .973 .964 .959 .914 .758 .509 | .973 .965 .961 **.932 .797 .550** |
+| ripresa riletta, nessuna tonalità | .986 .961 .899 .849 .594 .391 | .986 **.971 .914 .882 .636 .450** |
 
-- **Il guadagno è di 0.2–2 punti, e c'è in tutti gli esami**: più con chi sbaglia molto, quasi niente con chi è preciso, che non perde niente.
-- **Altro training non lo cambia**: altri sei minuti alla rete dello studio, tutti gli esami entro mezzo punto. Il limite è il simulatore, e sulle persone vere con la tonalità (96.6 %) l'esame stesso: il
+- **Il guadagno è di 0.6–2.2 punti, e c'è in tutti gli esami**: più con chi sbaglia molto, quasi niente con chi è preciso, che non perde niente.
+- **Altro training non lo cambia**: i 22.8 minuti di quello ufficiale hanno spostato gli esami di qualche decimo in su e in giù. Il limite è il simulatore, e sulle persone vere con la tonalità (96.6 %) l'esame stesso: il
   3–7 % delle note che cantano non è quella della melodia.
 - **Dal vivo con la tonalità impostata** una rete non aggiunge niente nemmeno così (−0.3, −0.1, −0.1): terza volta che si prova.
 
@@ -501,14 +509,14 @@ Deciso prima del training. Il motore esatto entra comunque: non ha bisogno di re
 
 Vale per ogni rete e per ogni caso (con la tonalità, senza): dove un punto manca, lì si usa il motore esatto da solo, e lo si scrive.
 
-**Verdetto del 25 dicembre 2026**, sul motore della 0.8.0 e con le reti che ci sono ora nel plug-in:
+**Verdetto del 25 dicembre 2026**, sul motore della 0.8.0 e con le reti nel plug-in, dopo il training ufficiale:
 
 | | 1 esami | 2 pianificatore | 3 intonati | 4 spento = 0.7.0 | 5 costo | |
 |---|---|---|---|---|---|---|
-| live, Rescue, nessuna tonalità | sì: due sopra lo zero, il terzo a cavallo | sì: +1.8 in Live, +1.9 in Standard; nessun cantante oltre 0.2 punti sotto, tutti sopra la 0.7.0 | sì: 97.3 contro 97.4 senza rete e 93.0 della 0.7.0 | sì | sì, circa 0.1 %, a rate | **entra** |
+| live, Rescue, nessuna tonalità | sì: due sopra lo zero, il terzo a cavallo | sì: +1.7 in Live, +1.9 in Standard; nessun cantante oltre mezzo punto sotto, tutti sopra la 0.7.0 | sì: 97.3 contro 97.4 senza rete e 93.0 della 0.7.0 | sì | sì, circa 0.1 %, a rate | **entra** |
 | live, con la tonalità, o in modalità normale | no | – | – | – | – | motore da solo |
-| studio, con la tonalità | sì, tutti e tre | sì: +1.6, nessuno peggiora | sì: 99.1 contro 98.7 | sì | in sottofondo | **entra** |
-| studio, nessuna tonalità | sì: uno sopra lo zero, due a cavallo | sì: +1.9; intervalli stretti −0.7 | sì: 94.4 e 99.0, come senza | sì | in sottofondo | **entra** |
+| studio, con la tonalità | sì: due sopra lo zero, il terzo a cavallo | sì: +1.7, nessuno peggiora | sì: 99.2 contro 98.7 | sì | in sottofondo | **entra** |
+| studio, nessuna tonalità | sì: due sopra lo zero, il terzo a cavallo | sì: +2.7, nessuno peggiora | sì: 95.2 e 99.0, contro 94.4 e 99.0 | sì | in sottofondo | **entra** |
 
 Il 24 dicembre, sul filtro di allora, il verdetto era lo stesso: live solo in Rescue senza tonalità, studio in tutti e due i casi. La regola dei frammenti (7.3) è stata aggiunta dopo aver visto gli esami:
 toglie la rete da dove perdeva, non sceglie fra reti diverse. Lo stesso vale per la parte fissa del filtro (3.2).
