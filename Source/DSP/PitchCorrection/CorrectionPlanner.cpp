@@ -1620,6 +1620,14 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
         out.singerOffsetCents = decoder.getOffset();
         out.singerIntervals = decoder.getSqueeze();
         out.singerErrorCents = decoder.getError();
+        if (readsSong()) // who reads the notes knows the singer better
+        {
+            const auto& filter = intent.getFilter();
+            const bool known = filter.sungSeconds() > 3.0;
+            out.singerOffsetCents = known ? 100.0 * (double) filter.singer()[0] : 0.0;
+            out.singerIntervals = known ? 1.0 + (double) filter.singer()[1] : 1.0;
+            out.singerErrorCents = known ? 100.0 * std::exp ((double) filter.singer()[2]) : 0.0;
+        }
         out.rescueNeed = rescueNeed();
         if (settings.rescueGuide && slot (i).guide >= 0)
             out.guideNote = slot (i).guide + 12 * octave;

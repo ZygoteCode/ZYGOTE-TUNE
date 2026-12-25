@@ -78,6 +78,8 @@ public:
     [[nodiscard]] const std::array<float, kMelodyKinds>& kinds() const noexcept { return kind; }
     /** Offset, interval factor - 1, log error (semitones): what is believed, then how unsure it is. */
     [[nodiscard]] const std::array<float, kFacts>& singer() const noexcept { return facts; }
+    /** Seconds of singing what is said of the singer comes from, those of a memory too. */
+    [[nodiscard]] double sungSeconds() const noexcept { return std::max ((double) kept.seconds, sangFor); }
     /** How sure it is that this singer sings in tune, 0 to 1. */
     [[nodiscard]] float calm() const noexcept { return inTune; }
 

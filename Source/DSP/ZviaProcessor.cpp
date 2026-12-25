@@ -305,13 +305,19 @@ void ZviaProcessor::applyMemory() noexcept
     memoryIn.read (m);
     planner.beginSong (m.singer);
     backing.recall (m.track);
-    trackGoal = std::abs (m.trackCents) <= 50.0f ? (double) m.trackCents : 0.0;
+    const bool known = m.track.seconds > 1.0f && std::abs (m.trackCents) <= 50.0f;
+    trackGoal = known ? (double) m.trackCents : 0.0;
+    listener.assumeTuning (trackGoal + 1200.0 * std::log2 (std::clamp (params.correction.referenceHz, 380.0, 500.0) / 440.0), known);
 }
 
 void ZviaProcessor::followTuning (const BackingFrame& f) noexcept
 {
     // The nearest way from Reference to the tuning of the track, once that is sure; the grid goes there at 20 cents a second.
-    if (f.sounding && f.tuningSure > 0.9)
+    if (! params.correction.trackTuning)
+    {
+        trackGoal = 0.0;
+    }
+    else if (f.sounding && f.tuningSure > 0.9)
     {
         double apart = f.tuningCents - 1200.0 * std::log2 (std::clamp (params.correction.referenceHz, 380.0, 500.0) / 440.0);
         apart -= 100.0 * std::nearbyint (apart / 100.0);
@@ -369,6 +375,8 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
     {
         planner.forgetSinger();
         backing.reset();
+        listener.assumeTuning (0.0, false);
+        trackGoal = 0.0;
     }
     const bool guided = guide != nullptr && guideChannels > 0 && params.correction.rescue && params.correction.rescueGuide;
     if (guided && ! guideRunning)
@@ -795,6 +803,13 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             s.trackKey = backing.best();
             s.trackKeySure = backing.sure();
             s.trackCents = trackCents;
+            s.songRead = planner.readsSong();
+            s.songKeyFree = (params.correction.scaleMask & 0xFFF) == 0xFFF;
+            if (const auto& k = planner.getIntent().getFilter().keys(); s.songRead)
+            {
+                s.songKey = (int) std::distance (k.begin(), std::max_element (k.begin(), k.end()));
+                s.songKeySure = k[(std::size_t) s.songKey] + k[(std::size_t) (s.songKey < 12 ? 12 + (s.songKey + 9) % 12 : (s.songKey + 3) % 12)];
+            }
             s.inputLevelDb = powerToDb (sumIn / std::max (1, levelCount * C));
             s.outputLevelDb = powerToDb (sumOut / std::max (1, levelCount * C));
             s.limiterDb = 20.0 * std::log10 (std::max (limiterMinGain, 1.0e-6));

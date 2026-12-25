@@ -118,9 +118,10 @@ struct CorrectionSettings
     double rescueHold = 0.6;              // 0..1: one note per syllable, however much the voice wanders in it
     bool rescueGuide = false;             // the melody is the one of the guide input (setGuide), in the singer's octave
     bool rescueAuto = false;              // Rescue steps back while the singer shows to be in tune (rescueNeed)
-    bool rescueMemory = false;            // research: the note is read by IntentDecoder; needs prepareIntent
-    bool listenTrack = false;             // the side-chain is a backing track: its key counts when none is set, its chords and its tuning always
-    bool smartNotes = false;              // research: the same in the normal mode, where it may only overrule the nearest note when it is sure
+    bool rescueMemory = false;            // the note is read from the whole song (IntentDecoder; needs prepareIntent)
+    bool smartNotes = false;              // the same in the normal mode, where it may only overrule the nearest note when it is sure
+    bool listenTrack = false;             // the side-chain is a backing track (unless rescueGuide): its key counts when none is set, its chords always
+    bool trackTuning = true;              // and the note grid follows its tuning
 
     // Speed, strength, tolerance
     double retuneMs = 20.0;               // > 0 lag (90 % time), 0 instant, < 0 anticipation (needs lookahead)
@@ -282,6 +283,8 @@ public:
     /** The track plays on: the scale it is in counts as the one to sing in, once it is sure and as long as no other is surer. */
     void followTrack() noexcept;
     [[nodiscard]] int getTrackKey() const noexcept { return trackKey; }
+    /** Notes are read from the whole song: rescueMemory or smartNotes, whichever the mode is. */
+    [[nodiscard]] bool readsSong() const noexcept;
     /** Rescue: forgets what it has learned about the singer. */
     void forgetSinger() noexcept
     {
@@ -328,7 +331,6 @@ private:
     [[nodiscard]] double windowMean (long long i, int back, int fwd, double limit) const noexcept;
     [[nodiscard]] bool fitVibrato (long long i, int back, int fwd, double& centre, double& vib) const noexcept;
     [[nodiscard]] std::uint16_t allowedMask() const noexcept;
-    [[nodiscard]] bool readsSong() const noexcept; // notes are decided by IntentDecoder
     [[nodiscard]] double flex (double error, double tolerance) const noexcept;
     [[nodiscard]] double targetAt (long long i, double fallback) const noexcept;
     [[nodiscard]] double stableOnsetPitch (long long i) const noexcept;

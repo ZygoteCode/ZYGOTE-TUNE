@@ -5,17 +5,88 @@
 
 #include "DSP/HarmonicContext/Scales.h"
 
+#include <ZygoteTuneModels.h>
+
 namespace zygote
 {
+namespace
+{
+    /** What is known of the song as text for the state, and back. The numbers in the order they are declared in; anything odd is left out whole. */
+    template <typename Visit>
+    void visitMemory (tune::SongMemory& m, Visit&& visit)
+    {
+        for (auto& v : m.singer.offset)
+            visit (v);
+        for (auto& v : m.singer.habit)
+            visit (v);
+        for (auto& v : m.singer.key)
+            visit (v);
+        visit (m.singer.seconds);
+        for (auto& v : m.track.mean)
+            visit (v);
+        visit (m.track.seconds);
+        visit (m.trackCents);
+    }
+
+    juce::String writeMemory (tune::SongMemory m)
+    {
+        juce::MemoryBlock block;
+        juce::MemoryOutputStream out (block, false);
+        out.writeByte (1); // the layout of what follows
+        out.writeByte (m.singer.keyFound ? 1 : 0);
+        visitMemory (m, [&out] (float v) { out.writeFloat (v); });
+        out.flush();
+        return block.toBase64Encoding();
+    }
+
+    bool readMemory (const juce::String& text, tune::SongMemory& m)
+    {
+        juce::MemoryBlock block;
+        if (text.isEmpty() || ! block.fromBase64Encoding (text))
+            return false;
+        juce::MemoryInputStream in (block, false);
+        if (in.readByte() != 1)
+            return false;
+        m.singer.keyFound = in.readByte() == 1;
+        bool good = true;
+        visitMemory (m, [&] (float& v) {
+            good = good && in.getNumBytesRemaining() >= 4;
+            v = good ? in.readFloat() : 0.0f;
+            good = good && std::isfinite (v) && std::abs (v) < 1.0e6f;
+        });
+        const auto shares = [] (const auto& p) { return std::all_of (p.begin(), p.end(), [] (float v) { return v >= 0.0f && v <= 1.001f; }); };
+        return good && in.getNumBytesRemaining() == 0 && shares (m.singer.offset) && shares (m.singer.habit) && shares (m.singer.key) && shares (m.track.mean)
+               && m.singer.seconds >= 0.0f && m.track.seconds >= 0.0f && std::abs (m.trackCents) <= 50.0f;
+    }
+
+    /** The network for live singing, read from the plug-in's own data once for all instances. */
+    std::shared_ptr<const tune::IntentModel> sharedModel()
+    {
+        static std::weak_ptr<const tune::IntentModel> shared;
+        static juce::CriticalSection lock;
+        const juce::ScopedLock sl (lock);
+        auto model = shared.lock();
+        if (model == nullptr)
+        {
+            std::string error;
+            model = tune::IntentModel::load (reinterpret_cast<const unsigned char*> (ZygoteTuneModels::intentlive_ztn), (std::size_t) ZygoteTuneModels::intentlive_ztnSize, error);
+            jassert (model != nullptr); // without it the exact filter reads alone
+            shared = model;
+        }
+        return model;
+    }
+} // namespace
+
 ZygoteTuneProcessor::ZygoteTuneProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                          .withInput ("Guide", juce::AudioChannelSet::stereo(), false) // Rescue: the melody to follow
+                          .withInput ("Guide / Track", juce::AudioChannelSet::stereo(), false) // the melody to follow in Rescue, or the backing track
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       state (*this, &undoManager, "ZYGOTE_TUNE", params::createLayout()),
       reader (state)
 {
-    activeConfig = reader.configuration();
+    liveModel = sharedModel();
+    activeConfig = wantedConfiguration();
     studioPlans = std::make_unique<tune::SnapshotBuffer<tune::StudioPlan>>();
     zvia.setStudioPlans (studioPlans.get());
     captureScratch.reserve (16384);
@@ -39,21 +110,26 @@ juce::AudioProcessorParameter* ZygoteTuneProcessor::getBypassParameter() const
     return state.getParameter (params::id::bypass);
 }
 
-bool ZygoteTuneProcessor::isBefore050 (const juce::String& version)
+bool ZygoteTuneProcessor::isBefore (const juce::String& version, int minor)
 {
     const auto parts = juce::StringArray::fromTokens (version.trim(), ".", {});
-    if (parts.size() < 2)
-        return true;
-    const int major = parts[0].getIntValue(), minor = parts[1].getIntValue();
-    return major == 0 && minor < 5;
+    return parts.size() < 2 || (parts[0].getIntValue() == 0 && parts[1].getIntValue() < minor);
+}
+
+tune::ZviaConfiguration ZygoteTuneProcessor::wantedConfiguration() const
+{
+    auto c = reader.configuration();
+    c.legacy041 = legacyCore.load (std::memory_order_relaxed);
+    c.sound070 = olderSound.load (std::memory_order_relaxed) && ! c.legacy041;
+    c.intentModel = liveModel;
+    return c;
 }
 
 void ZygoteTuneProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     currentRate = sampleRate;
     currentBlock = samplesPerBlock;
-    activeConfig = reader.configuration();
-    activeConfig.legacy041 = legacyCore.load (std::memory_order_relaxed);
+    activeConfig = wantedConfiguration();
     zvia.setParameters (reader.read());
     zvia.prepare (sampleRate, samplesPerBlock, std::max (1, getMainBusNumInputChannels()), activeConfig);
     setLatencySamples (zvia.getLatencySamples());
@@ -100,10 +176,9 @@ void ZygoteTuneProcessor::timerCallback()
     pollKeySearch();
     if (! preparedOnce)
         return;
-    auto c = reader.configuration();
-    c.legacy041 = legacyCore.load (std::memory_order_relaxed);
+    const auto c = wantedConfiguration();
     if (c.quality != activeConfig.quality || c.minHz != activeConfig.minHz || c.maxHz != activeConfig.maxHz || c.engine != activeConfig.engine
-        || c.legacy041 != activeConfig.legacy041 || c.lowestLatency != activeConfig.lowestLatency)
+        || c.legacy041 != activeConfig.legacy041 || c.sound070 != activeConfig.sound070 || c.lowestLatency != activeConfig.lowestLatency)
         reconfigure (c);
 }
 
@@ -264,6 +339,14 @@ void ZygoteTuneProcessor::getStateInformation (juce::MemoryBlock& destData)
     copy.setProperty ("stateVersion", params::kStateVersion, nullptr);
     copy.setProperty ("pluginVersion", ZYGOTE_VERSION_STRING, nullptr);
     copy.setProperty ("legacyCore", legacyCore.load (std::memory_order_relaxed), nullptr);
+    copy.setProperty ("olderSound", olderSound.load (std::memory_order_relaxed), nullptr);
+    {
+        const juce::ScopedLock sl (memoryLock); // hosts ask from any thread
+        tune::SongMemory m;
+        zvia.readMemory (m);
+        if (m.singer.seconds > 0.0f || m.track.seconds > 0.0f)
+            copy.setProperty ("songMemory", writeMemory (m), nullptr);
+    }
     {
         juce::StringArray cents;
         for (const auto& c : customTuning)
@@ -271,7 +354,7 @@ void ZygoteTuneProcessor::getStateInformation (juce::MemoryBlock& destData)
         copy.setProperty ("customTuning", cents.joinIntoString (","), nullptr);
         copy.setProperty ("customTuningName", customTuningName, nullptr);
     }
-    if (legacyCore.load (std::memory_order_relaxed))
+    if (legacyCore.load (std::memory_order_relaxed) || olderSound.load (std::memory_order_relaxed))
         copy.setProperty ("legacyVersion", legacyVersion, nullptr);
     if (juce::MessageManager::existsAndIsCurrentThread())
         refreshStudioCache (true);
@@ -307,15 +390,27 @@ void ZygoteTuneProcessor::setStateInformation (const void* data, int sizeInBytes
             // since then says which engine it uses.
             const auto version = tree.getProperty ("pluginVersion").toString();
             const bool legacy = tree.hasProperty ("legacyCore") ? (bool) tree.getProperty ("legacyCore") : isBefore050 (version);
-            legacyVersion = legacy ? (tree.hasProperty ("legacyVersion") ? tree.getProperty ("legacyVersion").toString() : version) : juce::String();
+            const bool older = ! legacy && (tree.hasProperty ("olderSound") ? (bool) tree.getProperty ("olderSound") : isBefore080 (version));
+            legacyVersion = legacy || older ? (tree.hasProperty ("legacyVersion") ? tree.getProperty ("legacyVersion").toString() : version) : juce::String();
             legacyCore.store (legacy, std::memory_order_relaxed);
+            olderSound.store (older, std::memory_order_relaxed);
+            // What came with 0.8.0 and changes what is played was not there: off.
+            if (isBefore080 (version))
+                for (const char* id : params::kSince080)
+                    if (! tree.getChildWithProperty ("id", id).isValid())
+                        tree.appendChild (juce::ValueTree ("PARAM", { { "id", id }, { "value", 0.0f } }), nullptr);
+            // Who sang, in which key and over which track: known before the first note.
+            tune::SongMemory known;
+            if (! readMemory (tree.getProperty ("songMemory").toString(), known))
+                known = {};
+            zvia.recall (known);
             {
                 const auto cents = juce::StringArray::fromTokens (tree.getProperty ("customTuning").toString(), ",", {});
                 for (int k = 0; k < 12; ++k)
                     customTuning[(std::size_t) k].store (k < cents.size() ? cents[k].getFloatValue() : 0.0f, std::memory_order_relaxed);
                 customTuningName = tree.getProperty ("customTuningName").toString();
             }
-            for (const char* key : { "legacyCore", "legacyVersion", "pluginVersion", "stateVersion", "customTuning", "customTuningName" })
+            for (const char* key : { "legacyCore", "olderSound", "songMemory", "legacyVersion", "pluginVersion", "stateVersion", "customTuning", "customTuningName" })
                 tree.removeProperty (key, nullptr);
             state.replaceState (tree);
             if (juce::MessageManager::existsAndIsCurrentThread())

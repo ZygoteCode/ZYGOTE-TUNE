@@ -30,8 +30,10 @@ class BackingListener
 {
 public:
     void prepare (double sampleRate);
-    /** at: the input sample the next push() stands for. */
+    /** at: the input sample the next push() stands for. The tuning of the track stays known. */
     void reset (long long at = 0) noexcept;
+    /** The tuning begins from what is known already (cents against A = 440 Hz), or from nothing: concert pitch, give or take. */
+    void assumeTuning (double cents, bool known) noexcept;
 
     /** One sample of the side-chain (the same twice for mono). */
     void push (double left, double right) noexcept;
@@ -63,6 +65,7 @@ private:
     std::array<Pick, kBins> picks {};
     std::array<double, kBins> lines {}, standing {};
     std::array<double, 20> tunings {};                   // P (tuning), 5 cents apart, from -50
+    int tunedFrames = 0;                                 // frames it was heard in: what one begins with is no evidence
     BackingFrame newest;
     bool ready = false;
 };

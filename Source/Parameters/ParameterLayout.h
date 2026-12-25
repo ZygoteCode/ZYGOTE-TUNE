@@ -93,11 +93,17 @@ namespace id
     inline constexpr const char* rescueLearn = "rescueLearn";
     inline constexpr const char* rescueGuide = "rescueGuide";
     inline constexpr const char* rescueAuto = "rescueAuto";
+    inline constexpr const char* smartNotes = "smartNotes";
+    inline constexpr const char* listenTrack = "listenTrack";
+    inline constexpr const char* trackTuning = "trackTuning";
     inline constexpr std::array<const char*, 12> notes { "note0", "note1", "note2", "note3", "note4", "note5",
                                                          "note6", "note7", "note8", "note9", "note10", "note11" };
 } // namespace id
 
 inline constexpr int kStateVersion = 1;
+
+/** Parameters that came with 0.8.0 and change what is played: off in a session saved before. */
+inline constexpr std::array<const char*, 3> kSince080 { id::smartNotes, id::listenTrack, id::trackTuning };
 
 /** Operating modes: documented strategies applied as recommended settings (docs/USER_MANUAL.md). */
 enum class Mode : int
@@ -172,7 +178,7 @@ private:
         *holdNote, *vibratoRateScale, *longNoteResponse, *durationSensitivity, *naturalness, *expressiveness,
         *pitchVariation, *transitionHumanize, *vibRelease, *vibSync, *chordMode, *chordRoot, *chordType, *chordGravity,
         *midiVelocity, *midiChannelValue, *customMinHz, *customMaxHz, *engineChoice, *formantContrast, *formantFreeze, *limiterOn, *limiterCeiling,
-        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide, *rescueAuto, *lowLatency, *midiOut, *tuning, *harmony1, *harmony2, *harmonyLevel1, *harmonyLevel2,
+        *vibratoOn, *outOfControl, *rescue, *rescueAmount, *rescueHold, *rescueLearn, *rescueGuide, *rescueAuto, *smartNotes, *listenTrack, *trackTuning, *lowLatency, *midiOut, *tuning, *harmony1, *harmony2, *harmonyLevel1, *harmonyLevel2,
         *harmonyPan1, *harmonyPan2, *harmonyHumanize;
     std::array<std::atomic<float>*, 12> notes {};
 };

@@ -59,15 +59,16 @@ double renderVowel (ZygoteTuneProcessor& p, double seconds = 1.0, double* inRms 
 }
 } // namespace
 
-TEST_CASE ("The plug-in exposes 94 parameters with stable identifiers", "[plugin]")
+TEST_CASE ("The plug-in exposes 97 parameters with stable identifiers", "[plugin]")
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
     ZygoteTuneProcessor p;
-    CHECK (p.getParameters().size() == 94);
+    CHECK (p.getParameters().size() == 97);
     for (const char* id : { params::id::mode, params::id::quality, params::id::voice, params::id::retune, params::id::flex,
                             params::id::stabilizer, params::id::vibrato, params::id::formantShift, params::id::midiMode, params::id::bypass,
                             params::id::vibratoOn, params::id::outOfControl, params::id::rescue, params::id::rescueAmount, params::id::rescueHold,
-                            params::id::rescueLearn, params::id::rescueGuide, params::id::rescueAuto })
+                            params::id::rescueLearn, params::id::rescueGuide, params::id::rescueAuto, params::id::smartNotes, params::id::listenTrack,
+                            params::id::trackTuning })
         CHECK (p.getState().getParameter (id) != nullptr);
     CHECK (p.getBypassParameter() == p.getState().getParameter (params::id::bypass));
 }
@@ -171,6 +172,143 @@ TEST_CASE ("A session saved before 0.5.0 keeps the engine of 0.4.1 until it is m
     CHECK (ZygoteTuneProcessor::isBefore050 ("0.4.9"));
     CHECK (ZygoteTuneProcessor::isBefore050 (""));
     CHECK (! ZygoteTuneProcessor::isBefore050 ("0.10.0"));
+}
+
+TEST_CASE ("A session saved by 0.5.0 - 0.7.0 keeps its sound and gets nothing new by itself", "[plugin][state][legacy]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    auto freshOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& fresh = *freshOwner;
+    const auto isOn = [] (ZygoteTuneProcessor& p, const char* id) { return p.getState().getRawParameterValue (id)->load() > 0.5f; };
+    for (const char* id : params::kSince080)
+        CHECK (isOn (fresh, id));
+    CHECK (! fresh.isOlderSound());
+
+    // The chunk as 0.7.0 wrote it: its version, the core it says, none of what came later.
+    juce::MemoryBlock chunk, old;
+    setParam (fresh, params::id::retune, 33.0f);
+    fresh.getStateInformation (chunk);
+    auto xml = juce::AudioProcessor::getXmlFromBinary (chunk.getData(), (int) chunk.getSize());
+    REQUIRE (xml != nullptr);
+    xml->setAttribute ("pluginVersion", "0.7.0");
+    for (const char* a : { "olderSound", "songMemory", "legacyVersion" })
+        xml->removeAttribute (a);
+    for (const char* id : params::kSince080)
+        xml->removeChildElement (xml->getChildByAttribute ("id", id), true);
+    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+
+    auto aOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& a = *aOwner;
+    a.setStateInformation (old.getData(), (int) old.getSize());
+    CHECK (a.isOlderSound());
+    CHECK (! a.isLegacyCore());
+    CHECK (a.getLegacyVersion() == "0.7.0");
+    CHECK (std::abs (a.getState().getRawParameterValue (params::id::retune)->load() - 33.0f) < 0.01f);
+    for (const char* id : params::kSince080)
+        CHECK (! isOn (a, id));
+    a.setPlayConfigDetails (2, 2, 48000.0, 512);
+    a.prepareToPlay (48000.0, 512);
+    CHECK (a.getEngine().getConfiguration().sound070);
+    CHECK (std::isfinite (renderVowel (a)));
+
+    // Saved again by this version it is still the same; moved to the new sound it stays there.
+    juce::MemoryBlock again;
+    a.getStateInformation (again);
+    auto bOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& b = *bOwner;
+    b.setStateInformation (again.getData(), (int) again.getSize());
+    CHECK (b.isOlderSound());
+    CHECK (b.getLegacyVersion() == "0.7.0");
+    b.useNewCore();
+    CHECK (! b.isOlderSound());
+    b.getStateInformation (again);
+    a.setStateInformation (again.getData(), (int) again.getSize());
+    CHECK (! a.isOlderSound());
+
+    // A preset is a way to sound: how the song is read belongs to the session.
+    REQUIRE (! b.getPresetManager().getPresets().empty());
+    CHECK (b.getPresetManager().load (0));
+    for (const char* id : params::kSince080)
+        CHECK (! isOn (b, id));
+}
+
+TEST_CASE ("The backing track is heard through the side-chain, and what is known of the song is saved", "[plugin][state][track]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    // Chords of A minor, 14 cents sharp, in the second input; a voice in the first.
+    const auto play = [] (ZygoteTuneProcessor& p, double seconds) {
+        juce::AudioBuffer<float> buf (4, 512);
+        juce::MidiBuffer midi;
+        static constexpr int kChords[4][4] { { 45, 57, 60, 64 }, { 41, 53, 57, 60 }, { 40, 52, 56, 59 }, { 45, 57, 60, 64 } };
+        double phase = 0.0;
+        long long n = 0;
+        for (int b = 0; b < (int) (seconds * 48000.0 / 512.0); ++b)
+        {
+            for (int i = 0; i < 512; ++i, ++n)
+            {
+                const double t = (double) n / 48000.0, inside = std::fmod (t, 1.0);
+                double x = 0.0;
+                for (int note : kChords[(int) t % 4])
+                    for (int h = 1; h <= 5; ++h)
+                        x += 0.05 / h * std::sin (2.0 * juce::MathConstants<double>::pi * h * 440.0 * std::exp2 ((note - 69 + 0.14) / 12.0) * inside) * std::min (1.0, 50.0 * inside) * std::min (1.0, 50.0 * (1.0 - inside));
+                phase += 2.0 * juce::MathConstants<double>::pi * 220.0 * std::exp2 (((int) (2.0 * t) % 3 * 2 + 0.14) / 12.0) / 48000.0;
+                double v = 0.0;
+                for (int k = 1; k < 12; ++k)
+                    v += std::sin (k * phase) / k;
+                buf.setSample (0, i, (float) (0.1 * v));
+                buf.setSample (1, i, (float) (0.1 * v));
+                buf.setSample (2, i, (float) x);
+                buf.setSample (3, i, (float) x);
+            }
+            p.processBlock (buf, midi);
+        }
+    };
+    const auto connected = [] (ZygoteTuneProcessor& p) {
+        auto layout = p.getBusesLayout();
+        layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+        REQUIRE (p.setBusesLayout (layout));
+        p.setRateAndBufferSizeDetails (48000.0, 512);
+        p.prepareToPlay (48000.0, 512);
+    };
+    auto aOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& a = *aOwner;
+    connected (a);
+    play (a, 12.0);
+    tune::ZviaStatus s;
+    a.getEngine().readStatus (s);
+    CHECK (a.isGuideConnected());
+    CHECK (s.trackHeard);
+    CHECK ((s.trackKey == 12 + 9 || s.trackKey == 0)); // A minor, or C major with the same notes
+    CHECK (std::abs (s.trackCents - 14.0) < 3.0);
+    CHECK (s.songRead);
+
+    juce::MemoryBlock chunk;
+    a.getStateInformation (chunk);
+    const auto xml = juce::AudioProcessor::getXmlFromBinary (chunk.getData(), (int) chunk.getSize());
+    REQUIRE (xml != nullptr);
+    CHECK (xml->getStringAttribute ("songMemory").isNotEmpty());
+    auto bOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& b = *bOwner;
+    b.setStateInformation (chunk.getData(), (int) chunk.getSize());
+    connected (b);
+    play (b, 0.8);
+    b.getEngine().readStatus (s);
+    CHECK (s.trackHeard);
+    CHECK (std::abs (s.trackCents - 14.0) < 3.0);
+
+    // A memory that makes no sense is as good as none.
+    for (const char* broken : { "xx", "4.AQAA", "" })
+    {
+        auto bad = std::make_unique<juce::XmlElement> (*xml);
+        bad->setAttribute ("songMemory", broken);
+        juce::MemoryBlock out;
+        juce::AudioProcessor::copyXmlToBinary (*bad, out);
+        auto cOwner = std::make_unique<ZygoteTuneProcessor>();
+        cOwner->setStateInformation (out.getData(), (int) out.getSize());
+        cOwner->setPlayConfigDetails (2, 2, 48000.0, 512);
+        cOwner->prepareToPlay (48000.0, 512);
+        CHECK (std::isfinite (renderVowel (*cOwner, 0.3)));
+    }
 }
 
 TEST_CASE ("MIDI notes are tracked as held notes", "[plugin][midi]")

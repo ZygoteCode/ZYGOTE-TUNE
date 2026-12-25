@@ -112,6 +112,10 @@ struct ZviaStatus
     int trackKey = 0;              // its likeliest key, major from C and then minor,
     double trackKeySure = 0.0;     // how likely the notes of that key are the right ones,
     double trackCents = 0.0;       // and how far the note grid was moved to be in tune with it
+    bool songRead = false;         // the notes are read from the whole song (Smart Notes):
+    bool songKeyFree = false;      // nobody set a key, and
+    int songKey = 0;               // this is the likeliest one so far, major from C and then minor;
+    double songKeySure = 0.0;      // how likely its notes are the right ones
 };
 
 /** ZYGOTE Vocal Intelligence Architecture — top-level processor.

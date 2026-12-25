@@ -18,7 +18,11 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 - Sessions saved with 0.5.0 - 0.7.0 keep the sound of 0.7.0, byte for byte.
 
 ### Added
-- **Listening to the backing track** (engine; its switch in the plug-in follows). With the track in the side-chain ZYGOTE TUNE hears which
+- **A SONG page**: SMART NOTES, LISTEN TO TRACK and FOLLOW ITS TUNING, with the key that was found, what is known of the singer and what is heard of
+  the backing track. On in new instances; off in sessions saved before, which sound as they did. A preset never changes them.
+- **What is known of the song is saved with the session**: the singer, the key and the backing track are known before the first note when it is
+  opened again. START AFRESH forgets them.
+- **Listening to the backing track.** With the track in the side-chain ZYGOTE TUNE hears which
   notes and chords it plays, in which key, and how it is tuned. With no key set, the notes of the song are named by that key, never taken for
   certain; the chord under every note says which notes are likelier; and the note grid follows a track that is not at A = 440 Hz. No
   network: exact probabilities, with a few hundred numbers learned from public-domain accompaniments. Share of the sung time on the right note
@@ -39,8 +43,7 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
   +9.7 for a whole take; with a key set +4.6 and +2.8 for a whole take. Weights in `ML/weights`; design, maths, results and
   limits: `docs/NEURAL_DESIGN.md`; training lab: `ML/`.
 
-Everything is behind research switches without a parameter, until it has its place in the plug-in. No listening test yet, and the
-errors of the singers are simulated.
+No listening test yet.
 
 ## [0.7.0] - 2026-12-22
 

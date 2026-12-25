@@ -77,6 +77,7 @@ private:
     void showStudio (bool on);
     void updateHint();
     void updateKeySearch (const tune::ZviaStatus& status);
+    void updateSongPage (const tune::ZviaStatus& status);
     static bool loadViewPreference();
     static void saveViewPreference (bool advanced);
 
@@ -122,15 +123,15 @@ private:
     ui::AnalysisPanel analysis;
     std::unique_ptr<ui::Toggle> holdToggle;
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
-    Page correctionPage, vibratoPage, rescuePage, naturalPage, formantPage, midiPage, harmonyPage, outputPage, voicePage;
+    Page correctionPage, vibratoPage, rescuePage, songPage, naturalPage, formantPage, midiPage, harmonyPage, outputPage, voicePage;
     std::vector<std::unique_ptr<ui::Knob>> correctionKnobs, vibratoKnobs, rescueKnobs, naturalKnobs, formantKnobs, midiKnobs, harmonyKnobs, outputKnobs;
     juce::ComboBox *harmonyBox1 = nullptr, *harmonyBox2 = nullptr;
-    std::unique_ptr<ui::Toggle> velocityToggle, freezeToggle, limiterToggle, lowLatencyToggle, midiOutToggle, rescueToggle, guideToggle, autoToggle, vibratoPageSwitch;
-    juce::TextButton forgetSinger { "FORGET SINGER" };
+    std::unique_ptr<ui::Toggle> velocityToggle, freezeToggle, limiterToggle, lowLatencyToggle, midiOutToggle, rescueToggle, guideToggle, autoToggle, vibratoPageSwitch, smartToggle, trackToggle, tuningToggle;
+    juce::TextButton forgetSinger { "FORGET SINGER" }, forgetSong { "START AFRESH" };
     juce::TextButton loadScala { "LOAD .SCL" };
     juce::ComboBox* tuningBox = nullptr;
     std::unique_ptr<juce::FileChooser> scalaChooser;
-    juce::Label rescueStatus;
+    juce::Label rescueStatus, trackStatus, songStatus;
     ui::FormantView formantView;
     ui::VoicePanel voicePanel;
 

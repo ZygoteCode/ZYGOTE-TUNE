@@ -11,6 +11,7 @@ namespace
     constexpr double kTuningSpread = 10.0;     // cents: how far a partial lies from its note
     constexpr double kTuningTrust = 0.2;       // what a frame counts (neighbouring frames hear the same notes)
     constexpr double kTuningMemory = 60.0;     // seconds
+    constexpr int kTuningFrames = 20;          // a second of it before the tuning is said to be known
 } // namespace
 
 void BackingListener::prepare (double sampleRate)
@@ -44,6 +45,7 @@ void BackingListener::prepare (double sampleRate)
         const int i = std::min ((int) x, kSize / 2 - 1);
         picks[(std::size_t) b] = { i, (float) (1.0 - (x - i)), (float) (x - i) };
     }
+    assumeTuning (0.0, false);
     reset();
 }
 
@@ -55,17 +57,23 @@ void BackingListener::reset (long long at) noexcept
         std::fill (r.begin(), r.end(), 0.0);
     writePos = sinceHop = stage = 0;
     inputCount = hopEnd = at;
-    // Before anything is heard: concert pitch, give or take; one track in ten is somewhere else.
+    newest = {};
+    ready = false;
+}
+
+void BackingListener::assumeTuning (double cents, bool known) noexcept
+{
+    // One track in ten is somewhere else after all.
     double sum = 0.0;
     for (std::size_t k = 0; k < tunings.size(); ++k)
     {
-        const double c = -50.0 + 5.0 * (double) k;
+        double c = -50.0 + 5.0 * (double) k - cents;
+        c -= 100.0 * std::nearbyint (c / 100.0);
         sum += tunings[k] = 0.9 * std::exp (-0.5 * c * c / 36.0) / 3.0 + 0.1 / (double) tunings.size();
     }
     for (auto& p : tunings)
         p /= sum;
-    newest = {};
-    ready = false;
+    tunedFrames = known ? kTuningFrames : 0;
 }
 
 void BackingListener::push (double left, double right) noexcept
@@ -163,7 +171,8 @@ void BackingListener::tune() noexcept
         mean += tunings[t] * std::polar (1.0, kTwoPi * (-50.0 + 5.0 * (double) t) / 100.0);
     }
     newest.tuningCents = std::arg (mean) * 100.0 / kTwoPi;
-    newest.tuningSure = std::abs (mean);
+    tunedFrames = std::min (tunedFrames + 1, kTuningFrames);
+    newest.tuningSure = std::abs (mean) * tunedFrames / kTuningFrames;
 }
 
 void BackingListener::finish() noexcept

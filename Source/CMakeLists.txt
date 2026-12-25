@@ -16,6 +16,14 @@ if (ZYGOTE_FACTORY_PRESET_FILES)
     target_link_libraries(zygote_tune_plugin_shared INTERFACE zygote_tune_factory_presets)
 endif()
 
+# The network that reads the song live (docs/NEURAL_DESIGN.md), inside the plug-in.
+juce_add_binary_data(zygote_tune_models
+    HEADER_NAME ZygoteTuneModels.h
+    NAMESPACE ZygoteTuneModels
+    SOURCES "${CMAKE_SOURCE_DIR}/ML/weights/intent-live.ztn")
+set_target_properties(zygote_tune_models PROPERTIES FOLDER "ZYGOTE")
+target_link_libraries(zygote_tune_plugin_shared INTERFACE zygote_tune_models)
+
 target_sources(zygote_tune_plugin_shared INTERFACE
     "${CMAKE_CURRENT_SOURCE_DIR}/PluginProcessor/PluginProcessor.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/PluginEditor/PluginEditor.cpp"

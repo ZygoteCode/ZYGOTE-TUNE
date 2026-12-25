@@ -88,11 +88,18 @@ public:
     /** A session saved before 0.5.0 plays with the engine of 0.4.1 until the user moves it to the new core
         (message thread; the engine is prepared again by the timer). */
     [[nodiscard]] bool isLegacyCore() const noexcept { return legacyCore.load (std::memory_order_relaxed); }
+    /** A session saved by 0.5.0 - 0.7.0 keeps the sound of 0.7.0 in the same way. */
+    [[nodiscard]] bool isOlderSound() const noexcept { return olderSound.load (std::memory_order_relaxed); }
     [[nodiscard]] juce::String getLegacyVersion() const { return legacyVersion; }
-    void useNewCore() noexcept { legacyCore.store (false, std::memory_order_relaxed); }
+    void useNewCore() noexcept
+    {
+        legacyCore.store (false, std::memory_order_relaxed);
+        olderSound.store (false, std::memory_order_relaxed);
+    }
 
-    /** True when a state saved by this plug-in version predates 0.5.0 (an empty version is older still). */
-    static bool isBefore050 (const juce::String& version);
+    /** True when a state saved by this plug-in version predates 0.5.0 (an empty version is older still), or 0.8.0. */
+    static bool isBefore050 (const juce::String& version) { return isBefore (version, 5); }
+    static bool isBefore080 (const juce::String& version) { return isBefore (version, 8); }
     /** Drains the capture, segments and publishes (the 10 Hz timer; public for tools and tests). */
     void pollStudio();
 
@@ -101,6 +108,8 @@ public:
     [[nodiscard]] juce::String getCustomTuningName() const { return customTuningName; }
 
 private:
+    static bool isBefore (const juce::String& version, int minor);
+    [[nodiscard]] tune::ZviaConfiguration wantedConfiguration() const;
     juce::AudioProcessorEditor* createEditor() override;
     void timerCallback() override;
     void reconfigure (const tune::ZviaConfiguration& c);
@@ -129,13 +138,15 @@ private:
     bool studioEnabled = true, captureArmed = false, publishedEnabled = true;
     std::uint64_t publishedRevision = 0, cachedRevision = 0;
     int cacheCountdown = 0;
+    juce::CriticalSection memoryLock;        // one reader of the engine's memory at a time
     juce::CriticalSection studioCacheLock;   // guards the cached blob and the pending state below
     juce::MemoryBlock studioCache;            // gzip of the serialised model (host state requests)
     juce::MemoryBlock pendingStudio;          // state restored off the message thread, applied by the timer
     bool pendingStudioValid = false, pendingStudioEnabled = true;
     std::atomic<double> hostSeconds { 0.0 };
     std::atomic<bool> hostPlaying { false }, guideConnected { false };
-    std::atomic<bool> legacyCore { false };
+    std::atomic<bool> legacyCore { false }, olderSound { false };
+    std::shared_ptr<const tune::IntentModel> liveModel; // the network that reads the song, shared by all instances
     juce::String legacyVersion;
 
     std::bitset<128> held;

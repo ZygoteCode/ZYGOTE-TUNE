@@ -184,6 +184,23 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     rescueStatus.setColour (juce::Label::textColourId, col::textPrimary);
     rescuePage.addAndMakeVisible (rescueStatus);
 
+    // SONG
+    smartToggle = std::make_unique<ui::Toggle> (s, pid::smartNotes, "SMART NOTES", "Reads every note from the whole song: the habits of the singer, the key, how the melody moves and the phrases that come back. In Rescue it decides the note; otherwise the nearest one stays unless another is far more likely. Off: as up to version 0.7.");
+    trackToggle = std::make_unique<ui::Toggle> (s, pid::listenTrack, "LISTEN TO TRACK", "Send the backing track to the plug-in's side-chain input: its key is found by itself when none is set, and the chord under every note says which notes are likelier. The track is never heard here.");
+    tuningToggle = std::make_unique<ui::Toggle> (s, pid::trackTuning, "FOLLOW ITS TUNING", "The notes move to be in tune with the backing track when it is not at A = 440 Hz (old recordings, sped-up or slowed-down tracks). Off: the notes stay where Ref A4 puts them.");
+    for (auto* t : { smartToggle.get(), trackToggle.get(), tuningToggle.get() })
+        songPage.addAndMakeVisible (*t);
+    forgetSong.setTooltip ("Forgets the singer, the key that was found and the backing track: press it for another song or another voice. They are saved with the session.");
+    forgetSong.onClick = [this] { processor.getEngine().forgetSinger(); };
+    songPage.addAndMakeVisible (forgetSong);
+    for (auto* l : { &trackStatus, &songStatus })
+    {
+        l->setFont (ui::font (14.0f));
+        l->setJustificationType (juce::Justification::topLeft);
+        l->setColour (juce::Label::textColourId, col::textSecondary);
+        songPage.addAndMakeVisible (*l);
+    }
+
     // NATURALNESS
     addKnob (naturalKnobs, naturalPage, pid::micro, "Micro", col::vibrato, "Fine fluctuation of the voice: 100 % keeps it, 0 % irons it out");
     addKnob (naturalKnobs, naturalPage, pid::pitchSustain, "Pitch Sustain", col::vibrato, "Locks the centre of sustained notes to the target (less drift) without touching the vibrato");
@@ -275,7 +292,8 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     canvas.addChildComponent (*holdToggle);
 
     for (auto [name, page] : { std::pair<const char*, Page*> { "CORRECTION", &correctionPage }, std::pair<const char*, Page*> { "VIBRATO", &vibratoPage },
-                               std::pair<const char*, Page*> { "RESCUE", &rescuePage }, std::pair<const char*, Page*> { "NATURALNESS", &naturalPage },
+                               std::pair<const char*, Page*> { "RESCUE", &rescuePage }, std::pair<const char*, Page*> { "SONG", &songPage },
+                               std::pair<const char*, Page*> { "NATURALNESS", &naturalPage },
                                std::pair<const char*, Page*> { "FORMANT", &formantPage }, std::pair<const char*, Page*> { "MIDI & CHORDS", &midiPage }, std::pair<const char*, Page*> { "HARMONY", &harmonyPage },
                                std::pair<const char*, Page*> { "OUTPUT", &outputPage }, std::pair<const char*, Page*> { "VOICE RANGE", &voicePage } })
         tabs.addTab (name, col::panel, page, false);
@@ -499,6 +517,14 @@ void ZygoteTuneEditor::layoutPages()
     row (rescueKnobs, 0, 3, 160, 104);
     rescueStatus.setBounds (490, 10, 650, 124);
     rescuePage.groups = { { "FOR SINGERS WHO ARE FAR OFF KEY", { 0, 0, 470, h } }, { {}, { 486, 0, 660, h } } };
+    // Song
+    smartToggle->setBounds (8, 14, 150, 24);
+    songStatus.setBounds (174, 10, 330, 124);
+    forgetSong.setBounds (8, 104, 132, 26);
+    trackToggle->setBounds (524, 14, 170, 24);
+    tuningToggle->setBounds (524, 46, 170, 24);
+    trackStatus.setBounds (706, 10, 440, 124);
+    songPage.groups = { { "WHAT WAS MEANT", { 0, 0, 500, h } }, { "THE BACKING TRACK", { 516, 0, 630, h } } };
     // Naturalness
     row (naturalKnobs, 0, 3, 4, 122);
     row (naturalKnobs, 3, 2, 386, 122);
@@ -628,12 +654,63 @@ void ZygoteTuneEditor::updateKeySearch (const tune::ZviaStatus& status)
     }
     else
     {
-        help = value (pid::scale) == 0 ? "Every note is allowed. Choose the key of the song, or let FIND KEY do it: the correction gets much surer."
-                                       : "The bright notes are allowed. Click one to add or remove it.";
+        const auto keyName = [] (int k) { return juce::String (tune::kNoteNames[(std::size_t) (k % 12)]) + (k < 12 ? " major" : " minor"); };
+        if (value (pid::scale) != 0)
+            help = "The bright notes are allowed. Click one to add or remove it.";
+        else if (status.trackHeard && status.trackKeySure > 0.6)
+            help = "The backing track is in " + keyName (status.trackKey) + ": it counts as the key, there is nothing to set.";
+        else if (status.songRead && status.songKeySure > 0.6)
+            help = "The song sounds like " + keyName (status.songKey) + ", and is read in it. FIND KEY sets the key for good.";
+        else
+            help = "Every note is allowed. Choose the key of the song, or let FIND KEY do it: the correction gets much surer.";
     }
     findKey.setButtonText (text);
     findKey.setToggleState (searching || found, juce::dontSendNotification);
     keyHelp.setText (help, juce::dontSendNotification);
+}
+
+void ZygoteTuneEditor::updateSongPage (const tune::ZviaStatus& st)
+{
+    const auto on = [this] (const char* id) { return processor.getState().getRawParameterValue (id)->load() > 0.5f; };
+    const auto keyName = [] (int k) { return juce::String (tune::kNoteNames[(std::size_t) (k % 12)]) + (k < 12 ? " major" : " minor"); };
+    juce::String song, track;
+    bool warning = false;
+    if (! on (pid::smartNotes))
+        song = "Off: every note goes to the nearest one, or in Rescue to the one that fits the singer and the key, as up to version 0.7.";
+    else if (st.trackHeard)
+        song = "The key comes from the backing track.";
+    else if (! st.songKeyFree)
+        song = "The key is the one you set.";
+    else if (st.songKeySure > 0.6)
+        song = "Key found: " + keyName (st.songKey) + " (" + juce::String (juce::roundToInt (100.0 * st.songKeySure)) + " % sure of its notes).";
+    else
+        song = "Finding the key: sing on, or set it above.";
+    if (on (pid::smartNotes))
+        song += lastFrame.singerErrorCents > 0.0 ? "\n\nThis singer: " + ui::RescueCard::singer (lastFrame) : juce::String ("\n\nLearning the singer...");
+
+    const bool guide = on (pid::rescueGuide) && on (pid::rescue);
+    if (! on (pid::listenTrack))
+        track = "Not listening.";
+    else if (guide)
+    {
+        track = "The side-chain input is the Guide of Rescue: it is followed as a melody, not heard as a track.";
+        warning = true;
+    }
+    else if (! processor.isGuideConnected())
+        track = "Send the backing track to the plug-in's side-chain input. Its key is then found by itself, its chords help to tell the notes, and the notes move to its tuning. No other setting is needed.";
+    else if (! st.trackHeard)
+        track = "Connected. Play the song...";
+    else
+    {
+        track = "Heard: " + keyName (st.trackKey) + " (" + juce::String (juce::roundToInt (100.0 * st.trackKeySure)) + " % sure of its notes)";
+        track += st.songKeyFree ? ". It counts as the key." : ". You set the key yourself: yours counts.";
+        if (on (pid::trackTuning))
+            track += std::abs (st.trackCents) < 0.5 ? juce::String ("\n\nIn tune with A = 440 Hz.")
+                                                    : "\n\nThe track is " + juce::String (std::abs (st.trackCents), 0) + (st.trackCents > 0.0 ? " cents sharp: the notes too." : " cents flat: the notes too.");
+    }
+    songStatus.setText (song, juce::dontSendNotification);
+    trackStatus.setText (track, juce::dontSendNotification);
+    trackStatus.setColour (juce::Label::textColourId, warning ? col::confidence : col::textSecondary);
 }
 
 void ZygoteTuneEditor::timerCallback()
@@ -658,14 +735,16 @@ void ZygoteTuneEditor::timerCallback()
         analysis.setFrame (lastFrame);
         noteReadout.setFrame (lastFrame);
     }
-    if (const bool legacy = processor.isLegacyCore(); legacy != legacyBanner.isVisible())
+    if (const bool legacy = processor.isLegacyCore() || processor.isOlderSound(); legacy != legacyBanner.isVisible())
     {
         if (legacy)
         {
             const auto made = processor.getLegacyVersion();
+            const bool core = processor.isLegacyCore();
             legacyBanner.text.setText ("Saved with ZYGOTE TUNE " + (made.isNotEmpty() ? made : juce::String ("0.4 or older"))
-                                           + ": it plays as it did then (the old note logic, no formants in Live).",
+                                           + (core ? ": it plays as it did then (the old note logic, no formants in Live)." : ": it keeps the sound it had. The new one keeps the colour of the voice better."),
                                        juce::dontSendNotification);
+            legacyBanner.button.setButtonText (core ? "USE THE NEW CORE" : "USE THE NEW SOUND");
         }
         legacyBanner.setVisible (legacy);
         if (legacy)
@@ -684,7 +763,7 @@ void ZygoteTuneEditor::timerCallback()
                       processor.getHeldNotes() | processor.getVirtualNotes());
     display.setContext (keyboard.effectiveMask(), offset, state.getRawParameterValue (pid::flex)->load());
 
-    const bool vibrato = state.getRawParameterValue (pid::vibratoOn)->load() > 0.5f, keyIsSet = juce::roundToInt (state.getRawParameterValue (pid::scale)->load()) != 0;
+    const bool vibrato = state.getRawParameterValue (pid::vibratoOn)->load() > 0.5f, keyIsSet = juce::roundToInt (state.getRawParameterValue (pid::scale)->load()) != 0 || st.songRead;
     mainKnobs[2]->slider.setAlpha (vibrato ? 1.0f : 0.4f);
     for (auto* b : { &vibratoSwitch.button, &vibratoPageSwitch->button })
         b->setButtonText (vibrato ? "VIBRATO ON" : "VIBRATO OFF");
@@ -703,6 +782,10 @@ void ZygoteTuneEditor::timerCallback()
                                         " When the voice alone is not enough, a guide is: sing or play the melody once on another track and send it to the plug-in's side-chain input.",
                                   juce::dontSendNotification);
             rescueStatus.setColour (juce::Label::textColourId, warning ? col::confidence : col::textSecondary);
+        }
+        else if (page == &songPage)
+        {
+            updateSongPage (st);
         }
         else if (page == &voicePage)
         {
