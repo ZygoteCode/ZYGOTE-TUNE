@@ -5,9 +5,11 @@ from __future__ import annotations
 import torch
 
 from . import hearing, melody, singer
+from .filter import UP
 
 
 EXERCISES = 0.10   # share of scales and arpeggios
+CHANGING = 0.20    # share of the songs without a key set that change key on the way
 
 
 def minor_of(mask):
@@ -50,6 +52,12 @@ def make(size, length, gen, device, studio=False, tries=4, bank=None, real=0.65,
     split = round(unset * size)
     minor = minor_of(mask)
     note, mask, up = settings(note, mask, gen, split)
+    # Now and then the song goes a semitone or two up on the way, more often late than soon. With a key set the user says so.
+    order, r = torch.arange(note.shape[1], device=device)[None], lambda: torch.rand(size, 1, generator=gen, device=device)
+    begins = (note.shape[1] * (0.25 + 0.65 * r().sqrt())).long().clamp(max=note.shape[1] - 1)
+    ways, share = torch.tensor(list(UP), device=device), torch.tensor(list(UP.values()), device=device)
+    moved = ways[torch.multinomial(share, size, replacement=True, generator=gen)][:, None] * ((r() < CHANGING) & (torch.arange(size, device=device)[:, None] < split))
+    note = note + moved * (order >= begins)
     # Singing is quicker than scores: half of the sung notes last less than 0.2 s (hearing.py). Every song has its own pace.
     pace = torch.exp(-0.25 + 0.45 * torch.randn(size, 1, generator=gen, device=device)).clamp(0.3, 1.8)
     # Rescue Amount: one song in four in the normal mode, where nobody said anything of the singer; otherwise anywhere.
@@ -64,4 +72,6 @@ def make(size, length, gen, device, studio=False, tries=4, bank=None, real=0.65,
     # whole melody stays in one, the nearest to the voice.
     down = torch.where(torch.arange(size, device=device) < split, torch.round(who["offset"][:, 0]), 0.0).long()
     x = hearing.hear(note + down[:, None], y, dur, gap, mask, who, gen, length, tries, studio, live, aim, place)
-    return x | dict(mask=mask, minor=minor_of(mask), bold=bold, split=split, key=12 * minor + (up + down) % 12, error=who["error"][:, 0])
+    since = (torch.cumsum(gap + dur, 1) - dur).gather(1, begins)                 # when the first note in the new key begins
+    key = 12 * minor[:, None] + (up[:, None] + down[:, None] + moved * (x["at"] >= since - 0.02)) % 12
+    return x | dict(mask=mask, minor=minor_of(mask), bold=bold, split=split, key=key, error=who["error"][:, 0])

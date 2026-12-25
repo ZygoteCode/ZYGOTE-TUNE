@@ -95,15 +95,22 @@ E_k(n) = ½ s D_k(n) + ½ √s Σ_m P(m | y_l, stato) T_k(n | m)          m: la 
   0.9 semitoni nel corso di una canzone (mediana; oltre 2.3 in una su dieci). Lo scarto non è più una costante dimenticata piano piano, ma **cammina**: da un tratto al
   prossimo si allarga di 0.07 semitoni, e con probabilità 0.01 (0.002 a ripresa finita) tutto ricomincia. La somma progressiva diventa un passo di filtro di Markov, avanti
   dal vivo e avanti-indietro in studio. Tonalità impostata, persone vere: 91.3 → 94.2 % dal vivo (0.7.0: 92.2), 93.3 → 96.9 in studio (93.7);
-- **senza tonalità la cerca chi sta fermo, le note le legge chi cammina.** Un cantante libero di camminare spiegherebbe qualunque tonalità (provato: −8 punti). Si tengono due
-  posteriori sugli stessi tratti: quella di chi sta fermo dà P(tonalità), quella di chi cammina, data la tonalità, dà le note, con lo stesso calcolo di una base
-  ascoltata (MATHEMATICAL_MODEL, 4.4). **Trovata la tonalità la canzone la tiene**: appena le sue note sono credute oltre 0.6, dei nomi un semitono sotto, uguali e un
-  semitono sopra si tengono quelli con cui la canzone resta dov'era, ovunque vada il cantante. Persone vere senza tonalità: 80.3 → 84.5 % dal vivo, 86.0 → 89.4 in studio
-  (0.7.0: 67.3 e 70.5). Sulle canzoni e voci simulate, che si muovono poco, fra −0.2 e +0.4;
-- **senza tonalità ogni nota tiene un nome solo.** Lo scarto si conosce solo su un cerchio: chi canta 55 cent sotto è anche 45 sopra nella tonalità
-  accanto, e i nomi delle note saltavano dall'una all'altra. Entro 25 cent, e finché del cantante si sa poco, vale il nome più vicino; oltre, si tiene il
-  lato da cui il cantante ci è arrivato, fino a 75 cent. Chi è a metà fra due semitoni guadagna fino a 19 punti; nessuna canzone su 240 di cantanti
-  intonati viene chiamata un semitono più in là (con la prima regola provata, senza la seconda condizione, erano 6);
+- **senza tonalità: la tonalità ha un nome che resta, il cantante un riferimento che cammina** (`_wandering`; 25 dicembre, al posto di due filtri e tre regole scritte a mano).
+  Lo stato è (tipo di melodia, nome della tonalità, distanza `x` del riferimento dalla tonalità da −3.4 a +3.4 semitoni, abitudini): 48 × 49 × 21. Che cosa un tratto dice di uno stato
+  dipende solo dalla tonalità *come viene cantata* (un semitono più su per ogni semitono di `x`) e dallo scarto entro mezzo semitono: gli stessi 7 056 numeri di prima, letti sette volte.
+  Fra un tratto e il prossimo `x` cammina (0.07 semitoni; 0.04 per chi sbaglia poco, che scivola piano); con probabilità 0.01 (0.002 in una ripresa; un decimo per chi è preciso) il
+  cantante riprende da un'altra parte, nella stessa tonalità; con 0.002 (0.0007) **la canzone cambia tonalità e il cantante resta dov'è**;
+- **chi trova la tonalità è chi sta fermo** (`_standing`): un cantante libero di camminare spiegherebbe qualunque tonalità. È la vecchia somma con memoria 0.993, con la stessa probabilità di
+  cambio; i suoi nomi si danno per dove il riferimento è stato, in media, nel tempo che ricorda. Il prodotto dei due decide le note;
+- **un nome solo per ogni nota.** Chi canta 55 cent sotto è anche 45 sopra nella tonalità accanto. Si segue il riferimento entro mezzo semitono dal punto più probabile, e lo si lascia solo per
+  un altro quattro volte più probabile (`_kept`). Dentro quella finestra ogni scarto ha un nome solo: sette giri di conti diventano uno;
+- **la canzone che cambia tonalità** è la prova che ha dato forma al modello: nell'ultimo ritornello molte canzoni salgono di un semitono o di un tono, e chi canta resta intonato. Senza il
+  cambio fra gli stati il motore lo prendeva per un cantante diventato crescente e lo riportava nella tonalità vecchia: modo normale, cantanti intonati, ultima parte un semitono più su: 57 % sulla nota giusta, dove la nota più
+  vicina ne dà 85. Ora 85 (e 88 contro 85 se la canzone non cambia); in Rescue 80. Nel modo normale, dove del cantante nessuno ha detto niente, una distanza grande conta anche come insolita (`LEASH`), e
+  fra «la canzone è salita» e «il cantante è un semitono sopra» vince la prima;
+- **quanto vale**, quota del tempo sulla nota giusta senza tonalità, prima e dopo: 39 persone vere che cantano da sole 84.5 → 84.3 % dal vivo, 88.6 → 90.9 in studio; 18 canzoni simulate 71.7 → 72.6 e
+  77.9 → 78.8. Senza cambi di tonalità fra gli stati le persone vere arriverebbero a 86 e 92.5: chi canta senza musica scivola di due o tre semitoni, e qualche volta sembra una canzone che
+  cambia. Si è scelto di non sbagliare le canzoni che cambiano davvero;
 - **le canzoni si ripetono**: dove le ultime sei note che hanno riposato erano già andate allo stesso modo, in altezza e ritmo, ci si aspetta di nuovo ciò
   che venne allora (in studio tre prima e tre dopo, contro tutto il resto della ripresa). In forma chiusa: su 100 melodie di training +0.5 punti (da +0.3
   a +0.8) con la tonalità e +0.3 senza; sulle canzoni intere +1.1 dal vivo e +1.3 in studio, per ogni tipo di cantante. Una rete pilota, dopo 1.75
@@ -115,8 +122,8 @@ E_k(n) = ½ s D_k(n) + ½ √s Σ_m P(m | y_l, stato) T_k(n | m)          m: la 
 - **la stessa nota venti volte non sono venti prove**: con la tonalità impostata una nota ripetuta conta un quarto (un salmo su un tono solo faceva
   sembrare calante chi cantava giusto). Senza tonalità conta per intero: è lei a dire la tonalità;
 - **chi pesa la nota in corso**: con la tonalità, 32 stati estratti a passi regolari della cumulata bastano (sommarli tutti non cambia niente); senza,
-  48 melodie si dividono quei 32 e sulle registrazioni si perdono 1.5 punti: lì si sommano tutti i 147 cantanti, a ognuno dei cinque spostamenti da −2 a +2 semitoni,
-  con le note che ci si aspetta da loro in tutte le tonalità insieme. Ciò che si sa del cantante (scarto, intervalli, errore, quanto è intonato) è sempre esatto.
+  48 melodie si dividono quei 32 e sulle registrazioni si perdono 1.5 punti: lì si sommano tutti i 147 cantanti (con una base ascoltata, a ognuno dei sette
+  spostamenti da −3 a +3 semitoni), con le note che ci si aspetta da loro in tutte le tonalità insieme. Ciò che si sa del cantante (scarto, intervalli, errore, quanto è intonato) è sempre esatto.
 
 Non impara niente e non ha bisogno di training: **è il motore che il plug-in usa anche senza rete**. A ripresa finita la somma si fa dai due lati
 (`SongFilter::readTake`, che tiene lo stato di un tratto ogni 32 e rifà gli altri), e ciò che viene dopo un tratto conta senza il legame con lui, altrimenti la sua stessa altezza tornerebbe indietro per quella

@@ -411,6 +411,12 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             calibration.stop();
         calibrationStatus.write (calibration.get());
     }
+    if (formantsAsked.exchange (false, std::memory_order_relaxed) || calibration.get().running)
+    {
+        if (formantHold == 0)
+            formants.reset(); // what it remembers is long ago
+        formantHold = (int) fs;
+    }
     const double hopSeconds = analyzer.getHopInputSamples() / fs;
     timeline.addBlock (sampleIndex, numSamples, transportPlaying, transportSeconds, fs);
     const StudioPlan* plan = studioPlans != nullptr ? &studioPlans->acquire() : nullptr;
@@ -798,11 +804,12 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             }
         }
         {
-            if (formants.push (dryMono / C, tunedMono / C, f0Out[0], f0Out[1]))
+            if (formantHold > 0 && formants.push (dryMono / C, tunedMono / C, f0Out[0], f0Out[1]))
             {
                 formantStatus.write (formants.snapshot());
                 calibration.addFormants (formants.snapshot());
             }
+            formantHold = std::max (0, formantHold - 1);
         }
         ++sampleIndex;
         ++levelCount;

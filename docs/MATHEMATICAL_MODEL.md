@@ -146,6 +146,11 @@ Aarden–Essen, valori come in music21); punteggio = media; posteriore = softmax
 tonalità **non imparentata** (quinta, relativa, parallela escluse) e almeno 16 note; altrimenti la
 GUI mostra le tre alternative come ambigue.
 
+**FIND KEY dalla 0.8.0** (`PitchCorrection/KeyFinder`): ogni tratto cantato finisce in un motore suo, fuori dal thread audio, che cerca la tonalità come `SongFilter` senza tonalità impostata, qualunque sia
+quella scelta adesso; la risposta di chi sta fermo (NEURAL_DESIGN, 3.1) moltiplicata per quella della base. La imposta quando le sue note sono credute oltre 0.95 dopo almeno 16 tratti, o oltre 0.85 dopo 10 s di
+base. Su 78 canzoni cantate senza musica da 39 persone non professioniste, giusta entro un semitono: 87 e 74 % (sbagliata 8 e 13) dopo mezzo minuto; con l'istogramma qui sopra 74 e 54 % (26 e 46) dopo
+12 s. Chi canta intonato: 100 % dopo 11 s contro 78. Resta l'istogramma solo per il motore della 0.4.
+
 ### 4.3 La base nel side-chain (v0.8.0) — `HarmonicContext/BackingListener`
 
 Che cosa suona, ogni 50 ms. I due canali si analizzano separati e si sommano le potenze (i sintetizzatori larghi non si annullano). A circa 12 kHz, FFT di 4096 punti con una
@@ -162,21 +167,27 @@ griglia delle note ci va a 20 cent al secondo, solo se la sicurezza supera 0.9. 
 **Tonalità.** log P(k | base) = g(T) · w<sub>modo</sub>·x<sub>k</sub> + cost.: x<sub>k</sub> sono 48 numeri girati sulla tonica k (quanto suona ogni grado, quanto nel basso, quanto porta una triade maggiore o minore), media
 di tutto il sentito con memoria 90 s; g cresce con i secondi sentiti. Pesi e g sono di massima verosimiglianza (regressione logistica a 24 classi con pesi condivisi per rotazione).
 
+**La base che cambia tonalità.** Gli stessi 48 numeri degli ultimi 3, 5 e 10 secondi si confrontano con quelli di tutto ciò che c'era prima, girati di d semitoni: correlazione di croma, basso e triadi (pesi 0.20,
+0.53, 0.10, 0.17). Se la canzone è salita di d, gli ultimi secondi sono la canzone di prima, spostata: log P(d) = log(0.004 · secondi · quanto d è usuale) + 6.7, 7.5 o 9 volte la differenza di
+correlazione fra d e 0 (pesi imparati su 260 canzoni di training). Oltre 0.8 la memoria si gira di d e la tonalità resta sicura com'era; prima si tengono tutte e due le ipotesi. Un cambio di un semitono al ventesimo
+secondo: seguito nell'87–93 % delle canzoni, con le note giuste dopo 3–6 secondi; canzoni che non cambiano: 0–0.02 cambi inventati a canzone. Quando si riparte da capo si torna alla prima
+tonalità (o no: decidono i primi tre secondi). In Rescue, ultima parte un semitono più su, cantanti intonati: 66 → 87 % sulla nota giusta.
+
 **Note.** log P(n | tonalità, che cosa suona) = log P(n | tonalità) + u(t) · Σ<sub>i</sub> [ a<sub>i</sub> c(n+i) + b<sub>i</sub> M(n−i) + d<sub>i</sub> m(n−i) ] − norma: c le classi che suonano sotto la nota, M e m le triadi; u(t) = 1.8 (1 − e<sup>−t/0.29</sup>)
 perché più la nota dura più va d'accordo con l'accordo, per 0.7 perché la stessa nota viene chiesta più volte sullo stesso accordo.
 
 **Nel filtro esatto** (NEURAL_DESIGN, sezione 3). Senza tonalità scelta il filtro sa la canzone a meno di una trasposizione: cantata un semitono sotto è la stessa canzone in un'altra tonalità. La base
-toglie il dubbio. Per ogni spostamento u da −2 a +2 semitoni: P(u, stato) ∝ P(stato | voce) · P(scarto + u | cantanti) · P(tonalità − u | base) · Π<sub>j</sub> A<sub>j</sub>(u)<sup>0.25</sup>, con A<sub>j</sub>(u) quanto la nota j, chiamata
-così, va d'accordo con ciò che suonava. Nessuna tonalità è data per certa e nessuna nota è vietata. Con la tonalità scelta dall'utente contano solo gli accordi e l'accordatura.
+toglie il dubbio. Il modello è quello senza base (il nome della tonalità, la distanza del riferimento da essa, da −3 a +3 semitoni): ogni nota j moltiplica gli stati per A<sub>j</sub>(u)<sup>0.25</sup>, quanto
+va d'accordo con ciò che suonava se il riferimento è u semitoni sopra, e al momento di decidere conta P(tonalità | base) al posto di quella trovata dalla voce. Nessuna tonalità è data per certa e nessuna nota è vietata. Con la tonalità scelta dall'utente contano solo gli accordi e l'accordatura.
 
 **Quanto vale** (`ML/zt_ml/backing_exam.py`; canzoni d'esame, sei tipi di cantante simulati, punteggio assoluto: quota del tempo sulla nota giusta). 90 canzoni comuni (45 usate) e 54 moderne (45):
 
 | | comuni | moderne |
 |---|---|---|
-| nessuna tonalità | 55.0 | 51.5 |
-| tonalità giusta impostata | 77.2 | 77.6 |
-| base ascoltata, nessuna tonalità | **80.0** | **76.7** |
-| base ascoltata e tonalità giusta | **80.7** | **79.1** |
+| nessuna tonalità | 55.2 | 53.4 |
+| tonalità giusta impostata | 76.8 | 77.3 |
+| base ascoltata, nessuna tonalità | **80.0** | **76.8** |
+| base ascoltata e tonalità giusta | **80.4** | **79.0** |
 
 Chi canta intonato non perde nelle canzoni comuni (91.4 → 91.5) e perde 2 punti in quelle moderne senza tonalità (91.2 → 89.2): la tonalità sentita è giusta nel 78 % dei brani dopo 40 secondi, le note della
 scala nell'83 %; dopo 4 secondi 59–69 % e 67–73 %. Limiti: basi suonate da strumenti sintetici, cantanti simulati; nessuna prova d'ascolto.
@@ -805,7 +816,11 @@ ritornano sono raddoppi veri per il laringografo). Bit di ablazione 1024 (`check
   stesso semitono (|Δ mediana| < 50 cent) uniti; altezza originale = mediana del corpo (15 % tagliato ai bordi).
 - **Edit per nota**: target, strength (quantizzazione selettiva), drift, vibrato (−1…2), tempo di transizione,
   onset, bypass; split, merge, curve disegnate che sostituiscono il loro intervallo; 200 passi di undo/redo.
-- **Piano**: solo le note editate e le curve, in un `SnapshotBuffer` (triplo buffer senza copia per il lettore).
+- **READ TAKE** (v0.8.0, `Studio/StudioReader`): in un thread a parte la griglia ripassa nel motore dal vivo, che la taglia in tratti come fa mentre si canta (`CorrectionPlanner::setStretchLog`): sono i tratti su cui
+  le reti sono state allenate. `TakeReader` li legge tutti insieme, prima e dopo, con la base se era stata catturata (croma e basso ogni 50 ms, `StudioModel::TrackCell`). Una nota dello
+  Studio si divide solo dove i suoi tratti volevano essere note diverse, di almeno 60 ms. Nel piano una nota letta non è una modifica: dice al motore quale nota è (`NoteOverride::meantBy`) e tutto il
+  resto resta alle manopole. Il motore cambia nota un po' prima o dopo il taglio dello Studio: attorno ai tagli (60 ms) decide l'altezza che sente. Una canzone di quattro minuti: circa un secondo;
+- **Piano**: solo le note editate, quelle lette e le curve, in un `SnapshotBuffer` (triplo buffer senza copia per il lettore).
   Per ogni frame il motore chiede `query(t_host)`: curva (vince) → uscita = curva; nota → target forzato,
   tolleranza 0, `s' = s + drift·body·(1 − s)`, retune = transizione, vibrato = gain della nota, onset per nota;
   bypass → correzione 0. Le note non editate restano al motore in tempo reale.

@@ -189,7 +189,12 @@ public:
         memoryIn.write (m);
         recallRequested.store (true, std::memory_order_release);
     }
-    void readFormants (FormantSnapshot& s) noexcept { formantStatus.read (s); }
+    /** They are measured only while somebody asks, and a second longer; the first ones come a moment after the first question. */
+    void readFormants (FormantSnapshot& s) noexcept
+    {
+        formantsAsked.store (true, std::memory_order_relaxed);
+        formantStatus.read (s);
+    }
 
     /** Voice calibration: analyses the next `voicedSeconds` of confident voiced input. */
     void requestCalibration (double voicedSeconds) noexcept { calibrationRequest.store (voicedSeconds); }
@@ -297,6 +302,8 @@ private:
     TripleBuffer<ZviaStatus> status;
     FormantAnalyzer formants;
     TripleBuffer<FormantSnapshot> formantStatus;
+    std::atomic<bool> formantsAsked { false };
+    int formantHold = 0; // samples for which they are still measured
     VoiceCalibration calibration;
     TripleBuffer<CalibrationResult> calibrationStatus;
     std::atomic<double> calibrationRequest { 0.0 };

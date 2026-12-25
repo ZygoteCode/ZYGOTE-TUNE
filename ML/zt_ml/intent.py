@@ -406,7 +406,7 @@ def inner_loss(hidden, x, causal=True):
     note = (x["spot"] >= 0).float()
     mean = lambda v, w: (v * w).sum() / w.sum().clamp(min=1.0)
     out = dict(gate=mean(F.binary_cross_entropy_with_logits(hidden["gate"], note, reduction="none"), there))
-    out["key"] = mean(-torch.log(hidden["key"].gather(2, x["key"][:, None, None].expand(-1, J, 1))[..., 0] + 1e-6), there)
+    out["key"] = mean(-torch.log(hidden["key"].gather(2, x["key"][..., None])[..., 0] + 1e-6), there)
     sung = hidden["centre"] + hidden["at"] + hidden["slope"] * (x["whole"][..., None] - hidden["centre"])
     off = (sung - torch.nan_to_num(x["aimed"])[..., None]) / 0.3
     known = note * hidden["known"] * (x["whole"] >= 0)
@@ -443,7 +443,7 @@ def loss_of(net, x, help=0.25):
         label = label + up[:, None, None]
         x = x | dict(whole=torch.where(x["whole"] >= 0, x["whole"] + up[:, None], -1))
         if "key" in x:
-            x = x | dict(key=x["key"] // 12 * 12 + (x["key"] + up) % 12)
+            x = x | dict(key=x["key"] // 12 * 12 + (x["key"] + up[:, None]) % 12)
     ce, known, k = cost(label)
     v = (0.05 + w.clamp(max=1.5)) * (w > 0) * known
     main = (v * ce.clamp(max=30)).sum() / v.sum().clamp(min=1e-6)
