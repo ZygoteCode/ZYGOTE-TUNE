@@ -152,6 +152,10 @@ log q(n) = a·log[ Σ_k K(k) ( v₀ D_k(n) + v₁ Σ_i G(i) Σ_m q'_i(m) T_k(n |
 - La domanda porta con sé l'altezza sentita **finora**, da quanti secondi e quanto ha riposato: la rete sa quanto fidarsi di 20 ms.
 - **Prima di qualunque training risponde come il filtro**: si parte da lì e si impara solo la differenza.
 - Versione studio: gli stessi giri, prima e dopo ogni nota.
+- **Filtro e rete rispondono insieme** (25 dicembre): `log p = c·log p_filtro + (1 − c)·log p_rete`, con `c = 0.3 + 0.7·P(chi canta è intonato)`. Da sola la rete, senza tonalità, ogni tanto faceva
+  saltare di un semitono il nome di tutte le note a metà canzone (83 % → 54 % su una registrazione vera): il filtro, che i nomi li tiene, conta sempre almeno per 0.3, e quando è sicuro che chi canta è
+  intonato conta tutto. La rete impara **dentro** la miscela. Provati `c` da 0.2 a 0.7, con la precisione del cantante al posto dell'intonazione, e senza parte fissa: fra 0.2 e 0.4 non cambia niente,
+  fuori si perde.
 
 ### 3.3 Che cosa si insegna
 Entropia incrociata della nota che si sta cantando, pesata col tempo cantato, in momenti qualunque di ogni tratto: il minimo è la posteriore vera
@@ -183,7 +187,8 @@ di ogni tratto, in fila, e una nota presa al posto della più vicina che si lasc
 
 ## 4. Simulatore
 
-**Melodie** (`songs.py`): 65 % vere, dalla banca della sezione 6; 25 % generate (`melody.py`: canzoni molto ripetitive, pentatoniche); 10 % **esercizi**
+**Melodie** (`songs.py`): 65 % vere, dalla banca della sezione 6, di cui **un terzo di musica moderna** (pop, rock, colonne sonore, soul, jazz …: nella raccolta è il 4 %, e chi usa un correttore canta quella;
+le melodie moderne ripetono di più la stessa nota, 29 contro 24 %, e corrono di più, 2.5 note al secondo contro 2.1); una canzone su cinque **cambia tonalità**; 25 % generate (`melody.py`: canzoni molto ripetitive, pentatoniche); 10 % **esercizi**
 (scale, arpeggi, terze, ottave: è ciò che si canta per provare un plug-in).
 
 **Che cosa ha impostato l'utente**: la tonalità giusta; niente (Chromatic, 35 % delle canzoni); la relativa, o una scala con altre note (13 %).
@@ -191,7 +196,8 @@ di ogni tratto, in fila, e una nota presa al posto della più vicina che si lasc
 **Cantanti** (`singer.py`), da due folle mescolate da Rescue Amount: chiunque (due su cinque precisi) e chi ha bisogno di Rescue (uno su sette). Una canzone
 su quattro è in modalità normale, le altre a un Amount qualunque. Scarto, fattore degli intervalli, errore per nota (*t* di Student, 7 gradi), riferimento che vaga, errori che
 tornano con la frase (20–90 % della varianza) e, in chi è impreciso, si trascinano; prime note di frase basse; estremi attirati verso il centro; note
-sbagliate. Metà canta su una base: scarto piccolo, niente deriva. Misure nostre su 40 canzoni di 29 cantanti veri (vocadito, note scritte da
+sbagliate. Metà canta su una base: scarto piccolo, niente deriva. Chi canta da solo scivola quanto le persone vere (metà dei 39 cantanti di Dai 2015 per regolarlo, l'altra metà per controllare).
+ Misure nostre su 40 canzoni di 29 cantanti veri (vocadito, note scritte da
 due musicisti):
 
 | durata della nota | < 0.15 s | 0.15–0.3 | 0.3–0.6 | > 0.6 |
@@ -240,8 +246,8 @@ Quanto spesso l'altezza sentita dista più di mezzo semitono dalla nota, dopo ta
 Ogni file di rete dice per quali canzoni è stata fatta (con la tonalità, senza); altrove il motore fa da sé. Nella ripresa intera i tratti sotto 0.1 s, che non
 sono quasi mai note, li legge il filtro: la rete non ne sa di più (7.3).
 
-Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura. Misurato nel motore C++ con le reti
-vere, da 577 mila pesi: 0.4 ms per tratto e 10 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la
+Dal vivo la rete avanza di un passo quando un tratto comincia (si sa già quanto silenzio c'è stato) e risponde finché dura, un giro per volta fra un frame di analisi e l'altro
+([ARCHITECTURE](ARCHITECTURE.md) 8). Misurato nel motore C++ con le reti vere, da 577 mila pesi: 0.16 ms per tratto e 3 µs per sguardo. Ricorda 512 tratti. C++ e PyTorch danno la
 stessa nota in 56 836 tratti su 56 849 (480 canzoni simulate, le due reti allenate) e il filtro da solo in 319 260 su 319 265. Gli altri tredici, guardati uno per
 uno, sono pareggi: fra le due note (0.46291 contro 0.46283) o fra le due «ultime note vere» da cui la rete conta gli intervalli (0.2253 contro 0.2250). File
 `ZTN3`, con pesi, canzoni di prova con le risposte (una con un suono più alto di ogni voce) e firma; un file rovinato viene rifiutato.
@@ -322,32 +328,27 @@ intere, sei tipi di cantante. Differenze in punti del tempo cantato, appaiate pe
 confronto che conta per una rete è con **il plug-in senza rete**, non con la 0.7.0.
 
 ### 7.2 Il motore esatto, nessun training
+Rifatti il 25 dicembre con il motore della 0.8.0. Quota del tempo sulla nota intesa; fra parentesi l'intervallo al 95 %.
 
-| Dal vivo | nota più vicina | 0.7.0 | adesso | differenza dalla 0.7.0 |
+| | nota più vicina | 0.7.0 | ora | differenza dalla 0.7.0 |
 |---|---|---|---|---|
-| tonalità impostata, registrazioni | 63.5 | 70.1 | 70.0 | −0.2 (da −1.2 a +0.8): pari |
-| tonalità impostata, canzoni intere | 73.2 | 81.4 | 83.5 | **+2.1** (da +1.3 a +2.8) |
-| nessuna tonalità, registrazioni | 54.5 | 55.1 | 58.3 | **+3.2** (da +2.3 a +4.1) |
-| nessuna tonalità, canzoni intere | 56.5 | 59.8 | 71.5 | **+11.7** (da +9.6 a +13.9) |
+| **78 registrazioni di 39 persone vere**, dal vivo, tonalità | 85.1 | 92.2 | 93.9 | **+1.7** (da +1.1 a +2.4) |
+| dal vivo, nessuna tonalità | 68.3 | 67.6 | 84.3 | **+16.6** (da +13.6 a +19.9) |
+| ripresa intera, tonalità | 86.6 | 93.6 | 96.6 | **+2.9** (da +2.1 a +3.8) |
+| ripresa intera, nessuna tonalità | 71.2 | 70.8 | 90.9 | **+20.0** (da +16.2 a +23.9) |
+| **18 canzoni intere**, dal vivo, tonalità | 73.2 | 81.4 | 83.6 | **+2.2** (da +1.4 a +3.0) |
+| dal vivo, nessuna tonalità | 56.5 | 59.8 | 72.6 | **+12.9** (da +10.7 a +15.3) |
+| ripresa intera, tonalità | 74.2 | 82.7 | 86.0 | **+3.3** (da +2.2 a +4.2) |
+| ripresa intera, nessuna tonalità | 57.8 | 61.3 | 78.8 | **+17.5** (da +15.0 a +19.9) |
+| **91 registrazioni brevi**, dal vivo, tonalità | 63.5 | 70.1 | 70.1 | −0.1 (da −1.0 a +0.8): pari |
+| dal vivo, nessuna tonalità | 54.5 | 55.1 | 59.4 | **+4.3** (da +3.3 a +5.3) |
+| ripresa intera, tonalità | 64.4 | 70.6 | 72.2 | **+1.6** (da +0.5 a +2.6) |
+| ripresa intera, nessuna tonalità | 57.4 | 57.4 | 66.5 | **+9.1** (da +7.6 a +10.5) |
 
-| A ripresa finita | nota più vicina | 0.7.0 | adesso | differenza dalla 0.7.0 |
-|---|---|---|---|---|
-| tonalità impostata, registrazioni | 64.4 | 70.6 | 72.4 | **+1.8** (da +0.7 a +2.9) |
-| tonalità impostata, canzoni intere | 74.2 | 82.7 | 85.6 | **+2.9** (da +1.8 a +3.8) |
-| nessuna tonalità, registrazioni | 57.4 | 57.4 | 64.6 | **+7.2** (da +5.8 a +8.4) |
-| nessuna tonalità, canzoni intere | 57.8 | 61.3 | 77.5 | **+16.1** (da +13.2 a +18.9) |
+Le persone vere vengono da Dai, Mauch, Dixon 2015: 39 persone, allenate e no, cantano due canzoni intere come sanno. La raccolta non ha partitura: la melodia è quella su cui i cantanti concordano (97 e
+93 % di loro ha ogni nota). È l'esame che ha trovato una regressione invisibile a quelli simulati (il riferimento che si muove, 3.1).
 
-**Nel pianificatore C++ vero**, con la sua isteresi, canzoni intere (tempo sulla nota giusta; da preciso, calante, intervalli stretti, dilettante, scarso, perso):
-
-| | preciso | calante | stretto | dilettante | scarso | perso |
-|---|---|---|---|---|---|---|
-| Rescue Live, tonalità: 0.7.0 → adesso | .957 → .966 | .926 → .944 | .878 → .910 | .863 → .889 | .673 → .726 | .488 → .514 |
-| Rescue Standard, tonalità | .967 → .973 | .937 → .954 | .895 → .926 | .868 → .899 | .677 → .731 | .491 → .516 |
-| Rescue Live, nessuna tonalità | .941 → .974 | .689 → .895 | .583 → .789 | .567 → .784 | .443 → .515 | .316 → .345 |
-| modalità normale Live, tonalità | .944 → .954 | .744 → .856 | .739 → .803 | .805 → .813 | .593 → .596 | .439 → .439 |
-| modalità normale Live, nessuna tonalità | .919 → .957 | .595 → .809 | .498 → .604 | .589 → .630 | .428 → .430 | .306 → .306 |
-
-E cambia nota dentro una nota meno spesso (0.66 volte al secondo invece di 0.87 per chi è preciso, in Live).
+**Nel pianificatore C++ vero**, con la sua isteresi, canzoni intere e registrazioni brevi: [VALIDATION](VALIDATION.md) 8.13.
 
 **Note sbagliate di più di due semitoni.** Fino al 24 dicembre erano più della 0.7.0 con chi canta male (scarso 4.0 % del tempo contro 2.5, in Standard). Non le
 sceglieva il motore, le conservava il pianificatore: quasi due terzi di quelle in più stavano oltre i primi 0.2 s di una nota (scarso e instabile, Standard). Con la
@@ -363,18 +364,6 @@ tenuta per costo (3.1), le cui soglie sono state scelte su 150 melodie di traini
 **Il motore sa quanto è sicuro.** Probabilità che dichiara per la nota scelta, e quanto spesso è giusta davvero, sulle 91 registrazioni (Live, tonalità): 0.36 → 0.34,
 0.46 → 0.43, 0.55 → 0.55, 0.65 → 0.67, 0.75 → 0.73, 0.85 → 0.84, 0.96 → 0.93. Appiattire le sue risposte le peggiora: gli sbagli che restano non vengono da troppa
 sicurezza.
-
-**Persone vere** (25 dicembre, `ML/build_people.py`). Gli esami di sopra sono voci vere storte ad arte o cantanti simulati. Qui 39 persone, allenate e no, cantano due canzoni
-intere come sanno (Dai, Mauch, Dixon 2015): 78 registrazioni, 193 000 domande. La raccolta non ha partitura: la melodia è quella su cui i cantanti concordano (97 e 93 % di
-loro ha ogni nota). Il filtro di prima, con la tonalità impostata, dal vivo **perdeva 0.9 punti contro la 0.7.0** (da −2.3 a +0.2): nessun esame simulato lo mostrava. Causa: il
-riferimento che si muove (3.1). Quota del tempo sulla nota intesa:
-
-| | 0.7.0 | filtro di prima | filtro di ora |
-|---|---|---|---|
-| dal vivo, tonalità impostata | 92.2 | 91.3 | **93.9** |
-| ripresa intera, tonalità impostata | 93.6 | 93.3 | **96.6** |
-| dal vivo, nessuna tonalità | 67.6 | 80.3 | **84.3** |
-| ripresa intera, nessuna tonalità | 70.8 | 86.0 | **90.9** |
 
 ### 7.3 Che cosa aggiungono le reti
 Le due reti del 24 dicembre. Differenza **dal plug-in senza rete**, e sotto dalla 0.7.0:

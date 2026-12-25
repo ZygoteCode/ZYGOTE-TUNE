@@ -42,6 +42,23 @@ def ordered(net):
             yield from both(net.told[l])
 
 
+def read(path, device="cpu"):
+    """The network of a file for the plug-in, to begin a training from (train_intent.py --start)."""
+    data = Path(path).read_bytes()
+    if data[:4] != b"ZTN3":
+        raise SystemExit(f"{path}: not a network of this version")
+    d, layers, heads, whole, words, count, _ = struct.unpack("<7i", data[4:32])
+    net = IntentNet(d, layers, heads, causal=not whole)
+    values, at = np.frombuffer(data, "<f4", count, 48 + words), 0
+    with torch.no_grad():
+        for p in ordered(net):
+            p.copy_(torch.as_tensor(values[at:at + p.numel()].copy()).reshape(p.shape))
+            at += p.numel()
+    if at != count:
+        raise SystemExit(f"{path}: another kind of network")
+    return net.to(device)
+
+
 @torch.no_grad()
 def checks(net, guard, use, count=6, length=120, seed=9):
     """Songs, one question at every stretch, and what the plug-in must answer: log p with the guard (intent.choose). In 64 bits: of the 32 states

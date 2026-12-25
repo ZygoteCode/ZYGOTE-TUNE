@@ -1,8 +1,8 @@
 """Trains an intent network within a time budget. Everything is made on the training device; the bank of real melodies (5 MB) and
 the copies of how the planner hears (2 MB) are read once.
 
-    python -m zt_ml.train_intent --name intent-live --minutes 25                 the real run, on the graphics card
-    python -m zt_ml.train_intent --name intent-studio --studio --minutes 20
+    python -m zt_ml.train_intent --name intent-live --unset 1 --stretches 20 --start weights/intent-live.ztn     the real run, on the graphics card (run_all.py)
+    python -m zt_ml.train_intent --name intent-studio --studio --unset 0.5 --stretches 45 --start weights/intent-studio.ztn
     python -m zt_ml.train_intent --name try --device cpu --minutes 5 --d 64 --layers 3 --notes 1152
 
 Why it is fast (docs/NEURAL_DESIGN.md section 6): a song is a few hundred stretches, not millions of samples; songs, singers and
@@ -32,6 +32,7 @@ from .filter import listen
 from .intent import IntentNet, loss_of
 
 RUNS = Path(__file__).resolve().parents[1] / "runs"
+SMALLEST = 24576                                   # stretches in a step on the card: with fewer a network that was good gets worse (25 December 2026)
 LENGTHS = ((32, 0.20), (128, 0.30), (512, 0.50))   # stretches in a song, share of the stretches: beginnings, verses, songs (what the plug-in remembers)
 SHORTER = ((32, 0.25), (96, 0.30), (256, 0.45))    # for short runs on the processor
 
@@ -152,6 +153,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", required=True)
     ap.add_argument("--minutes", type=float, default=25, help="of training: waiting and time before a power cut do not count twice")
+    ap.add_argument("--stretches", type=float, default=0, help="instead of --minutes: this many millions of stretches. Whoever else uses the card makes it longer, not worse")
     ap.add_argument("--steps", type=int, default=0, help="instead of --minutes: this many steps (to compare networks on a busy computer)")
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--studio", action="store_true", help="reads the whole take, forwards and backwards")
@@ -164,7 +166,7 @@ def main():
     ap.add_argument("--unset", type=float, default=0.35, help="share of songs for which nobody set a key")
     ap.add_argument("--rate", type=float, default=3e-3)
     ap.add_argument("--help-rounds", type=float, default=0.25, help="weight of what every round believes of the stretches themselves")
-    ap.add_argument("--start", help="begin from the weights of this network (runs/<name>/net.pt), not from nothing")
+    ap.add_argument("--start", help="begin from the weights of this network (runs/<name>/net.pt, or a file for the plug-in), not from nothing")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--wait", action="store_true", help="start when the graphics card is free")
     ap.add_argument("--fresh", action="store_true", help="forget an interrupted run with this name")
@@ -182,8 +184,11 @@ def main():
     gen = torch.Generator(a.device).manual_seed(a.seed)
     net, mean = (IntentNet(a.d, a.layers, a.heads, causal=not a.studio).to(a.device) for _ in range(2))
     if a.start:
-        z = torch.load(a.start, map_location=a.device, weights_only=True)
-        assert z["config"] == net.config, "another kind of network"
+        from . import export
+        before = export.read(a.start) if a.start.endswith(".ztn") else None
+        z = dict(config=before.config, weights=before.state_dict()) if before else torch.load(a.start, map_location=a.device, weights_only=True)
+        if z["config"] != net.config:
+            sys.exit(f"{a.start}: another kind of network")
         net.load_state_dict(z["weights"])
     mean.load_state_dict(net.state_dict())
     decay, rest = [p for p in net.parameters() if p.dim() > 1], [p for p in net.parameters() if p.dim() <= 1]
@@ -220,9 +225,14 @@ def main():
         except OSError:                                                          # the window that was showing it is gone: go on
             pass
         text.write(line + "\n"), text.flush()
-    say(f"{a.name}: {sum(p.numel() for p in net.parameters())} weights, {a.minutes:g} minutes; before training: cross-entropy {start[0]:.4f}, right {start[1]:.4f}")
-    if cuda and not a.notes:
-        say(f"  {room(net, a, source, say)} it is")
+    say(f"{a.name}: {sum(p.numel() for p in net.parameters())} weights, {f'{a.stretches:g} million stretches' if a.stretches else f'{a.minutes:g} minutes'}; before training: cross-entropy {start[0]:.4f}, right {start[1]:.4f}")
+    while cuda and not a.notes:
+        size = room(net, a, source, say)
+        if size >= SMALLEST or not a.wait:
+            say(f"  {size} it is")
+            break
+        say("  somebody else is on the card: steps this small would teach little. Waiting")
+        wait_for_card(4.5, True)
 
     def save(name, done):
         z = {"config": config, "net": net.state_dict(), "mean": mean.state_dict(), "opt": opt.state_dict(), "scaler": scaler.state_dict(), "step": step, "seen": seen, "spent": spent}
@@ -232,13 +242,14 @@ def main():
         torch.save(z, run / (name + ".part"))
         os.replace(run / (name + ".part"), run / name)                           # never a half-written file
 
-    budget, clock, told, kept, sums, count = 60 * a.minutes, time.perf_counter(), spent, spent, torch.zeros(3, device=a.device), 0
+    done = lambda: step / a.steps if a.steps else seen / (1e6 * a.stretches) if a.stretches else spent / (60 * a.minutes)
+    clock, told, kept, sums, count = time.perf_counter(), spent, spent, torch.zeros(3, device=a.device), 0
     first, weights, means = (spent, seen), list(net.parameters()), list(mean.parameters())
     if not state.exists():
         save("state.pt", False)
     clock = time.perf_counter()
-    while (step < a.steps if a.steps else spent < budget) and not (RUNS / "stop").exists():
-        now = step / a.steps if a.steps else spent / budget
+    while done() < 1 and not (RUNS / "stop").exists():
+        now = done()
         rate = calmer * a.rate * min(1.0, (step + 1) / 200) * (0.01 + 0.99 * 0.5 * (1 + math.cos(math.pi * min(now, 1.0))))
         for g in opt.param_groups:
             g["lr"] = rate
@@ -259,7 +270,7 @@ def main():
             sums += torch.stack([ce.float(), right.float(), torch.nan_to_num(norm.detach().float(), 0, 0, 0)])
         tick = time.perf_counter()
         spent, clock = spent + tick - clock, tick
-        if spent - told > (60.0 if a.steps else min(60.0, budget / 10)) or step == 50:
+        if spent - told > (60.0 if a.steps or a.stretches else min(60.0, 6 * a.minutes)) or step == 50:
             told = spent
             c, r, n = (sums / count).tolist()                                    # waits for the card: only now and then
             sums.zero_()
@@ -280,7 +291,7 @@ def main():
             save("state.pt", False)
             clock = time.perf_counter()
     save("state.pt", False)
-    if (RUNS / "stop").exists() and (step < a.steps if a.steps else spent < budget):
+    if (RUNS / "stop").exists() and done() < 1:
         return say(f"stopped after {spent / 60:.1f} minutes, {step} steps: the same command goes on from here")   # no net.pt: it is not finished
     save("net.pt", True)
     e, q = examine(mean, exam)

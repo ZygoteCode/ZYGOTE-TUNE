@@ -76,6 +76,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     keyHelp.setFont (ui::font (13.5f));
     keyHelp.setColour (juce::Label::textColourId, col::textSecondary);
     keyHelp.setJustificationType (juce::Justification::centredLeft);
+    keyHelp.setMinimumHorizontalScale (1.0f); // two lines rather than one that is squeezed
     findKey.setTooltip ("Finds the key by itself: press it, sing or play the melody (about 16 notes), and Key and Scale are set once. If the plug-in is already sure it sets them at once; press again to start over.");
     findKey.setColour (juce::TextButton::buttonOnColourId, col::targetNote.darker (0.25f));
     findKey.onClick = [this] { processor.setKeySearch (! processor.isSearchingKey()); };
