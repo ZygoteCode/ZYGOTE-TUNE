@@ -503,6 +503,127 @@ void addTone (juce::AudioBuffer<float>& b, int firstChannel, int channels, doubl
 }
 } // namespace
 
+TEST_CASE ("READ TAKE: a captured take is read with its backing track, saved, and played as it was meant", "[plugin][studio][track]")
+{
+    juce::ScopedJuceInitialiser_GUI juceInit;
+    struct Transport final : juce::AudioPlayHead
+    {
+        long long samples = 0;
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo p;
+            p.setIsPlaying (true);
+            p.setTimeInSamples (samples);
+            return p;
+        }
+    };
+    // Sung 65 cents flat over chords of E flat major. Nobody sets a key.
+    static constexpr int kTune[] { 63, 65, 67, 68, 70, 68, 67, 65, 63, 67, 70, 75, 74, 72, 70, 68, 67, 65, 63, 63 };
+    static constexpr int kChords[4][3] { { 51, 58, 67 }, { 44, 60, 63 }, { 46, 62, 65 }, { 51, 58, 67 } };
+    const auto play = [] (ZygoteTuneProcessor& p, Transport& transport, bool withTrack, std::vector<double>* targets) {
+        juce::AudioBuffer<float> buf (4, 480);
+        juce::MidiBuffer midi;
+        double phase = 0.0;
+        std::vector<tune::CorrectionFrame> frames;
+        for (int b = 0; b < 1000; ++b) // ten seconds, half a second each note
+        {
+            for (int i = 0; i < 480; ++i)
+            {
+                const double t = (double) (transport.samples + i) / 48000.0, inside = std::fmod (t, 0.5), bar = std::fmod (t, 1.0);
+                phase += 2.0 * juce::MathConstants<double>::pi * 440.0 * std::exp2 ((kTune[std::min (19, (int) (2.0 * t))] - 69 - 0.65) / 12.0) / 48000.0;
+                double v = 0.0, x = 0.0;
+                for (int k = 1; k < 12; ++k)
+                    v += std::sin (k * phase) / k;
+                v *= 0.1 * std::clamp (50.0 * std::min (inside, 0.42 - inside), 0.0, 1.0);
+                for (int note : kChords[(int) t % 4])
+                    for (int h = 1; h <= 5; ++h)
+                        x += 0.05 / h * std::sin (2.0 * juce::MathConstants<double>::pi * h * 440.0 * std::exp2 ((note - 69) / 12.0) * bar);
+                buf.setSample (0, i, (float) v);
+                buf.setSample (1, i, (float) v);
+                buf.setSample (2, i, withTrack ? (float) x : 0.0f);
+                buf.setSample (3, i, withTrack ? (float) x : 0.0f);
+            }
+            p.processBlock (buf, midi);
+            transport.samples += 480;
+            if (b % 10 == 9)
+                p.pollStudio();
+            for (tune::CorrectionFrame f; p.getEngine().popFrame (f);)
+                if (targets != nullptr && f.voiced)
+                    if (const double t = (double) f.time / 48000.0; std::abs (std::fmod (t, 0.5) - 0.2) < 0.05)
+                        (*targets)[(std::size_t) std::min (19, (int) (2.0 * t))] = f.targetCents;
+        }
+    };
+    const auto prepare = [] (ZygoteTuneProcessor& p, Transport& transport) {
+        auto layout = p.getBusesLayout();
+        layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+        REQUIRE (p.setBusesLayout (layout));
+        p.setPlayHead (&transport);
+        setParam (p, params::id::smartNotes, 0.0f); // the engine alone would take the nearest note
+        p.setRateAndBufferSizeDetails (48000.0, 480);
+        p.prepareToPlay (48000.0, 480);
+    };
+    auto aOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& a = *aOwner;
+    Transport first;
+    prepare (a, first);
+    a.setCaptureArmed (true);
+    play (a, first, true, nullptr);
+    a.setCaptureArmed (false);
+    for (int k = 0; k < 3; ++k)
+        a.pollStudio();
+    REQUIRE (a.getStudio().notes().size() == 20);
+    CHECK (a.getStudio().track().size() > 190);
+    CHECK (a.getStudio().readCount() == 0);
+
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> base (a.createEditorAndMakeActive());
+        auto* editor = dynamic_cast<ZygoteTuneEditor*> (base.get());
+        REQUIRE (editor != nullptr);
+        editor->setSize (1180, 860);
+        editor->showStudioView (true);
+        editor->refreshFromProcessor();
+        std::vector<juce::Component*> all;
+        collect (*editor, all);
+        juce::TextButton* button = nullptr;
+        for (auto* c : all)
+            if (auto* t = dynamic_cast<juce::TextButton*> (c); t != nullptr && t->getButtonText() == "READ TAKE")
+                button = t;
+        REQUIRE (button != nullptr);
+        CHECK (button->isVisible());
+        CHECK (button->getWidth() > 60);
+        REQUIRE (button->isEnabled());
+        button->onClick();
+    }
+    for (int k = 0; k < 600 && a.isReadingTake(); ++k)
+        juce::Thread::sleep (50);
+    REQUIRE_FALSE (a.isReadingTake());
+    a.pollStudio();
+    CHECK (a.getStudio().readCount() == 20);
+    for (std::size_t k = 0; k < a.getStudio().notes().size(); ++k)
+        CHECK (a.getStudio().notes()[k].meant == kTune[k]);
+
+    // Saved, opened again and played from the beginning: every note goes where it was meant to go.
+    juce::MemoryBlock chunk;
+    a.getStateInformation (chunk);
+    auto bOwner = std::make_unique<ZygoteTuneProcessor>();
+    auto& b = *bOwner;
+    b.setStateInformation (chunk.getData(), (int) chunk.getSize());
+    CHECK (b.getStudio().readCount() == 20);
+    CHECK (b.getStudio().track().size() == a.getStudio().track().size());
+    Transport second;
+    prepare (b, second);
+    std::vector<double> targets (20, 0.0);
+    play (b, second, false, &targets);
+    int right = 0;
+    for (std::size_t k = 0; k < 19; ++k) // the last one is still inside the latency
+        right += std::abs (targets[k] - 100.0 * kTune[k]) < 5.0 ? 1 : 0;
+    CHECK (right == 19);
+
+    // Closed in the middle of a reading: it waits for the answer and nothing breaks.
+    b.readTake();
+    bOwner.reset();
+}
+
 TEST_CASE ("The knobs move their parameters in both views, and a mode leaves Formant alone", "[plugin][editor]")
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
@@ -624,4 +745,32 @@ TEST_CASE ("FIND KEY listens and sets the key once", "[plugin][key]")
     CHECK (std::lround (valueOf (*p, params::id::key)) == 7);
     CHECK (std::lround (valueOf (*p, params::id::scale)) == 1);
     CHECK (p->secondsSinceKeyFound() < 60.0);
+
+    // Another song, sung 40 cents sharp in F minor, with G major set: the key that is set does not decide which one is heard.
+    p->forgetSong();
+    p->setKeySearch (true);
+    p->pollKeySearch();
+    CHECK (p->isSearchingKey());
+    const int other[] { 65, 68, 72, 73, 72, 70, 68, 67, 65, 60, 65, 67, 68, 70, 72, 73, 75, 73, 72, 70, 68, 67, 64, 65, 68, 67, 65, 60, 65 };
+    for (int round = 0; round < 2 && p->isSearchingKey(); ++round)
+        for (int n : other)
+            for (int k = 0; k < 36; ++k)
+            {
+                b.clear();
+                if (k < 32)
+                    addTone (b, 0, 2, 440.0 * std::exp2 ((n + 0.4 - 69) / 12.0), phase, 0.08f);
+                p->processBlock (b, midi);
+                p->pollKeySearch();
+            }
+    CHECK_FALSE (p->isSearchingKey());
+    const auto key = std::lround (valueOf (*p, params::id::key)), scale = std::lround (valueOf (*p, params::id::scale));
+    CHECK (((key == 5 && scale == 2) || (key == 8 && scale == 1))); // F minor, or A flat major with the same notes
+
+    // Asked again with that key set: what it knows already is not what is wanted.
+    p->setKeySearch (true);
+    for (int k = 0; k < 40; ++k)
+        p->pollKeySearch();
+    CHECK (p->isSearchingKey());
+    CHECK (p->getKeyGuess().notes == 0);
+    p->setKeySearch (false);
 }

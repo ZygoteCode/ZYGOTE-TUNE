@@ -151,6 +151,21 @@ void BackingHarmony::conclude() noexcept
         u /= std::max (sum, 1.0e-9f);
 }
 
+bool BackingHarmony::under (double begin, double end, double lasted, double rate, bool keySet, int root, bool minor, Chroma& ln) const noexcept
+{
+    if (! heard())
+        return false;
+    Chroma usual {}, from {};
+    if (keySet)
+        for (int d = 0; d < 12; ++d)
+            usual[(std::size_t) ((root + d) % 12)] = kKindDegrees[0][minor ? 1 : 0][d];
+    if (! agree (begin - 0.03 * rate, end, lasted, keySet ? &usual : nullptr, from))
+        return false;
+    for (int d = 0; d < 12; ++d) // the filter counts from the tonic when a key is set
+        ln[(std::size_t) d] = from[(std::size_t) ((d + (keySet ? root : 0)) % 12)];
+    return true;
+}
+
 bool BackingHarmony::agree (double begin, double end, double lasted, const Chroma* usual, Chroma& ln) const noexcept
 {
     ln.fill (0.0f);

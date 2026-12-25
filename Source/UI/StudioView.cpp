@@ -9,6 +9,7 @@ namespace zygote::ui
 namespace
 {
     constexpr float kToolbar = 28.0f, kPiano = 40.0f, kRuler = 16.0f;
+    constexpr float kSure = 0.6f; // a note read with less probability is marked
 
     juce::String noteName (double cents, double referenceOffset)
     {
@@ -29,7 +30,7 @@ namespace
 
 StudioView::StudioView (StudioHost h) : host (std::move (h))
 {
-    for (auto* b : { &captureButton, &editsButton, &followButton, &selectTool, &drawTool, &splitTool, &quantizeButton, &resetButton,
+    for (auto* b : { &captureButton, &editsButton, &followButton, &selectTool, &drawTool, &splitTool, &readButton, &quantizeButton, &resetButton,
                      &undoButton, &redoButton, &clearButton })
     {
         addAndMakeVisible (b);
@@ -57,6 +58,7 @@ StudioView::StudioView (StudioHost h) : host (std::move (h))
     splitTool.setTooltip ("Click a note to split it at that point");
     quantizeButton.setTooltip ("Selective quantisation: selected notes go exactly to the nearest scale note (Q)");
     resetButton.setTooltip ("Give the selected notes back to the real-time engine (Delete)");
+    readButton.setTooltip ("Finds the note every captured note was meant to be, reading the whole take at once: the singer, the key, the melody and the backing track (R). A note that was two is divided; notes you edited stay as they are. It looks for the notes of KEY and SCALE; AMOUNT of Rescue says how far off key the singer is.");
     undoButton.setTooltip ("Undo a Studio edit (Ctrl+Z)");
     redoButton.setTooltip ("Redo a Studio edit (Ctrl+Y)");
     clearButton.setTooltip ("Clear the edits, or everything including the captured pitch");
@@ -69,6 +71,7 @@ StudioView::StudioView (StudioHost h) : host (std::move (h))
     splitTool.onClick = [this] { setTool (Tool::Split); };
     quantizeButton.onClick = [this] { quantizeSelection (1.0f, 0.0f); };
     resetButton.onClick = [this] { resetSelection(); };
+    readButton.onClick = [this] { readTake(); };
     undoButton.onClick = [this] { undo(); };
     redoButton.onClick = [this] { redo(); };
     clearButton.onClick = [this] {
@@ -104,19 +107,20 @@ void StudioView::resized()
         c.setBounds (r.removeFromLeft (w));
         r.removeFromLeft (3);
     };
-    place (captureButton, 74);
-    place (editsButton, 70);
-    place (followButton, 60);
-    r.removeFromLeft (8);
-    place (selectTool, 58);
-    place (drawTool, 50);
-    place (splitTool, 50);
-    r.removeFromLeft (8);
+    place (captureButton, 70);
+    place (editsButton, 68);
+    place (followButton, 58);
+    r.removeFromLeft (6);
+    place (selectTool, 54);
+    place (drawTool, 46);
+    place (splitTool, 46);
+    r.removeFromLeft (6);
+    place (readButton, 80);
     place (quantizeButton, 72);
-    place (resetButton, 54);
-    place (undoButton, 50);
-    place (redoButton, 50);
-    place (clearButton, 54);
+    place (resetButton, 52);
+    place (undoButton, 46);
+    place (redoButton, 46);
+    place (clearButton, 52);
     const double width = std::max (100.0, (double) canvas().getWidth());
     secondsPerPixel = std::clamp (secondsPerPixel, 0.5 / width, 600.0 / width);
 }
@@ -136,6 +140,9 @@ void StudioView::refresh()
     const bool armed = host.captureArmed && host.captureArmed();
     if (captureButton.getToggleState() != armed)
         captureButton.setToggleState (armed, juce::dontSendNotification);
+    const bool reading = host.readingTake && host.readingTake();
+    readButton.setButtonText (reading ? "READING..." : "READ TAKE");
+    readButton.setEnabled (! reading && ! host.model->notes().empty() && (! host.canReadTake || host.canReadTake()));
     const bool edits = ! host.editsEnabled || host.editsEnabled();
     if (editsButton.getToggleState() != edits)
         editsButton.setToggleState (edits, juce::dontSendNotification);
@@ -418,10 +425,27 @@ void StudioView::paintNotes (juce::Graphics& g, juce::Rectangle<float> area)
                 g.drawText (n.bypass ? "BYP" : noteName (n.targetCents, snap.referenceOffset), (n.bypass ? orig : tgt).toNearestInt(), juce::Justification::centred);
             }
         }
+        else if (n.meant >= 0)
+        {
+            // Only read: the engine corrects it as it corrects everything, to this note. The ones it is unsure of ask to be looked at.
+            const juce::Colour c = n.sure < kSure ? colours::confidence : colours::accent;
+            const juce::Rectangle<float> tgt (x0, yOf (n.targetCents) - 0.5f * rowH, std::max (2.0f, x1 - x0), rowH);
+            if (std::abs (n.targetCents - n.originalCents) > 60.0)
+            {
+                g.setColour (c.withAlpha (0.5f));
+                g.drawArrow ({ orig.getCentreX(), orig.getCentreY(), tgt.getCentreX(), tgt.getCentreY() }, 1.0f, 5.0f, 5.0f);
+            }
+            g.setColour (c.withAlpha (edits ? 0.35f : 0.12f));
+            g.fillRoundedRectangle (tgt, 3.0f);
+            g.setColour (c.withAlpha (edits ? 0.9f : 0.3f));
+            g.drawRoundedRectangle (tgt, 3.0f, 1.0f);
+            if (tgt.getWidth() > 34.0f && rowH >= 8.0f)
+                g.drawText (noteName (n.targetCents, snap.referenceOffset), tgt.toNearestInt(), juce::Justification::centred);
+        }
         if (sel)
         {
             g.setColour (colours::textPrimary);
-            g.drawRoundedRectangle ((n.edited && ! n.bypass ? juce::Rectangle<float> (x0, yOf (n.targetCents) - 0.5f * rowH, std::max (2.0f, x1 - x0), rowH) : orig).expanded (1.0f), 3.0f, 1.6f);
+            g.drawRoundedRectangle (((n.edited && ! n.bypass) || (! n.edited && n.meant >= 0) ? juce::Rectangle<float> (x0, yOf (n.targetCents) - 0.5f * rowH, std::max (2.0f, x1 - x0), rowH) : orig).expanded (1.0f), 3.0f, 1.6f);
         }
     }
 }
@@ -436,7 +460,7 @@ const tune::StudioNoteModel* StudioView::hit (juce::Point<float> p) const
         return nullptr;
     const double tolerance = std::max (60.0, 6.0 * centsPerPixel);
     const bool onOriginal = std::abs (c - n->originalCents) < tolerance;
-    const bool onTarget = n->edited && std::abs (c - n->targetCents) < tolerance;
+    const bool onTarget = (n->edited || n->meant >= 0) && std::abs (c - n->targetCents) < tolerance;
     return (onOriginal || onTarget) ? n : nullptr;
 }
 
@@ -650,8 +674,19 @@ bool StudioView::keyPressed (const juce::KeyPress& k)
             toggleBypass();
             return true;
         }
+        if (c == 'r')
+        {
+            readTake();
+            return true;
+        }
     }
     return false;
+}
+
+void StudioView::readTake()
+{
+    if (readButton.isEnabled() && host.readTake)
+        host.readTake();
 }
 
 void StudioView::showMenu (const tune::StudioNoteModel* note, double t)

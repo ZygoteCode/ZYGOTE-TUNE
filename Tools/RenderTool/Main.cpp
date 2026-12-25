@@ -19,6 +19,7 @@
 #include "DSP/HarmonicContext/Tunings.h"
 #include "DSP/Core/MathUtils.h"
 #include "DSP/Neural/TakeReader.h"
+#include "DSP/Studio/StudioReader.h"
 #include "DSP/HarmonicContext/BackingListener.h"
 #include "DSP/HarmonicContext/Scales.h"
 #include "DSP/ZviaProcessor.h"
@@ -314,7 +315,7 @@ int listen (const std::string& inPath, const std::string& outPath)
 
 /** The correction planner alone, on analyses written by --analyze: seconds for hours of singing. */
 int planFolder (const std::string& inDir, const std::string& outDir, int lookahead, const ZviaParameters& params, const std::string& guideDir,
-                const std::shared_ptr<const IntentModel>& model, bool take)
+                const std::shared_ptr<const IntentModel>& model, bool take, bool studio)
 {
     namespace fs = std::filesystem;
     fs::create_directories (outDir);
@@ -341,7 +342,7 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
         planner.setSettings (params.correction);
         if (params.correction.rescueMemory || params.correction.smartNotes)
             planner.prepareIntent (model);
-        std::vector<float> rows, stretches, looks; // stretches: when it was over, cents, seconds, gap, steady (IntentDecoder::Stretch);
+        std::vector<float> keys, rows, stretches, looks; // stretches: when it was over, cents, seconds, gap, steady (IntentDecoder::Stretch);
         long long heard = 0, looked = 0;           // looks: how many stretches were learned, time, and the same of the one going on
         rows.reserve (data.size());
         CorrectionFrame f;
@@ -376,6 +377,13 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
                 heard = s.count;
                 for (double x : { (double) f.time / 48000.0, s.cents, s.seconds, s.gap, s.steady })
                     stretches.push_back ((float) x);
+                // the key so far: of the detector (sure of itself, which, how likely), of who reads the song (which, how likely its notes are the right ones)
+                const auto found = planner.getKeyEstimate();
+                const auto& k = planner.getIntent().getFilter().keys();
+                const auto best = (std::size_t) (std::max_element (k.begin(), k.end()) - k.begin());
+                for (double x : { (double) f.time / 48000.0, found.confident ? 1.0 : 0.0, (double) (found.top[0].root + (found.top[0].minor ? 12 : 0)), found.top[0].probability, (double) best,
+                                  (double) (k[best] + k[best < 12 ? 12 + (best + 9) % 12 : (best + 3) % 12]) })
+                    keys.push_back ((float) x);
             }
             if (const auto& l = planner.getIntent().lastLook(); l.count != looked)
             {
@@ -399,6 +407,8 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
             told.write (reinterpret_cast<const char*> (stretches.data()), (std::streamsize) (stretches.size() * sizeof (float)));
             std::ofstream seen (fs::path (outDir) / entry.path().stem().concat (".look"), std::ios::binary);
             seen.write (reinterpret_cast<const char*> (looks.data()), (std::streamsize) (looks.size() * sizeof (float)));
+            std::ofstream in_ (fs::path (outDir) / entry.path().stem().concat (".key"), std::ios::binary);
+            in_.write (reinterpret_cast<const char*> (keys.data()), (std::streamsize) (keys.size() * sizeof (float)));
         }
         if (take && ! looks.empty()) // the studio: the take read again when it is over. When every stretch was over, seconds, pause before it, note
         {
@@ -420,6 +430,24 @@ int planFolder (const std::string& inDir, const std::string& outDir, int lookahe
             }
             std::ofstream told (fs::path (outDir) / entry.path().stem().concat (".take"), std::ios::binary);
             told.write (reinterpret_cast<const char*> (notes.data()), (std::streamsize) (notes.size() * sizeof (float)));
+        }
+        if (studio) // the same through the Pitch Editing Studio: captured, cut into notes, read. When every note is over, seconds, pause before it, note, probability
+        {
+            const auto& c = params.correction;
+            StudioModel notes;
+            std::vector<CaptureFrame> captured;
+            for (std::size_t i = 0; i + kTrackColumns <= data.size(); i += kTrackColumns)
+                captured.push_back ({ (double) data[i], data[i + 3], data[i + 4], data[i + 7], data[i + 1] > 0.5f });
+            notes.addCapture (captured.data(), (int) captured.size());
+            const double at = 1200.0 * std::log2 (std::clamp (c.referenceHz, 380.0, 500.0) / 440.0);
+            notes.segmentPending ({ absoluteMask (c.scaleMask, c.keyRoot), at }, 0.0);
+            notes.applyReading (StudioReader::read ({ notes.grid(), notes.track(), notes.notes(), { c.scaleMask, c.keyRoot, c.referenceHz, c.rescueAmount } }, model.get()), at);
+            std::vector<float> told;
+            for (const auto& n : notes.notes())
+                if (n.meant >= 0)
+                    told.insert (told.end(), { (float) n.end, (float) (n.end - n.start), 0.0f, (float) n.meant, n.sure });
+            std::ofstream file (fs::path (outDir) / entry.path().stem().concat (".studio"), std::ios::binary);
+            file.write (reinterpret_cast<const char*> (told.data()), (std::streamsize) (told.size() * sizeof (float)));
         }
         ++files;
     }
@@ -510,7 +538,7 @@ int main (int argc, char** argv)
         int lookahead = 8;
         std::string guideDir;
         std::shared_ptr<const IntentModel> model;
-        bool take = false;
+        bool take = false, studio = false;
         for (int i = 4; i + 1 < argc; i += 2)
         {
             const std::string k = argv[i], val = argv[i + 1];
@@ -519,13 +547,14 @@ int main (int argc, char** argv)
             else if (k == "--guide") guideDir = val;
             else if (k == "--model") model = readModel (val);
             else if (k == "--take") take = val != "0";
+            else if (k == "--studio") studio = val != "0";
             else if (k != "--set" || eq == std::string::npos || ! applySetting (p, val.substr (0, eq), std::atof (val.substr (eq + 1).c_str())))
             {
                 std::fprintf (stderr, "unknown option %s %s\n", k.c_str(), val.c_str());
                 return 2;
             }
         }
-        return planFolder (argv[2], argv[3], lookahead, p, guideDir, model, take);
+        return planFolder (argv[2], argv[3], lookahead, p, guideDir, model, take, studio);
     }
     if (std::string (argv[1]) == "--analyze")
     {

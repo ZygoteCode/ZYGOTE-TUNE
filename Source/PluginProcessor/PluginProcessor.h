@@ -60,20 +60,23 @@ public:
     void toggleVirtualNote (int note) noexcept;
     std::bitset<128> getVirtualNotes() const noexcept;
 
-    /** Applies the detected key (if confident) to the key/scale parameters. Message thread. */
-    bool applyDetectedKey();
-    /** Sets key and scale once, as soon as the detection is sure (message thread). */
+    /** Sets key and scale once, as soon as they are known (message thread): from everything sung so far, whatever key is set now, and from the
+        backing track. */
     void setKeySearch (bool on);
     [[nodiscard]] bool isSearchingKey() const noexcept { return keySearch; }
+    /** The likeliest key while it is searched. */
+    [[nodiscard]] const tune::KeyFinder::Answer& getKeyGuess() const noexcept { return keyGuess; }
     /** Looks whether the key has been found (the 10 Hz timer; public for tools and tests). */
     void pollKeySearch();
+    /** Another song or another voice: forgets the singer, the key that was found, what was sung and the backing track. */
+    void forgetSong();
     /** Seconds since a search set the key (large: never). */
     [[nodiscard]] double secondsSinceKeyFound() const noexcept { return (juce::Time::getMillisecondCounterHiRes() - keyFoundAt) * 1.0e-3; }
 
     // Pitch Editing Studio (message thread) ------------------------------------------------------
     tune::StudioModel& getStudio() noexcept { return studio; }
     /** Snapping context from the current key, scale and reference. */
-    [[nodiscard]] tune::StudioModel::Snap studioSnap() const;
+    [[nodiscard]] tune::StudioModel::Snap studioSnap();
     /** Publishes the edit plan to the audio thread after an edit. */
     void studioChanged();
     [[nodiscard]] bool isStudioEnabled() const noexcept { return studioEnabled; }
@@ -102,6 +105,9 @@ public:
     static bool isBefore080 (const juce::String& version) { return isBefore (version, 8); }
     /** Drains the capture, segments and publishes (the 10 Hz timer; public for tools and tests). */
     void pollStudio();
+    /** READ TAKE (tune::StudioReader): reads the captured take in the background; pollStudio() puts the answer in the Studio. */
+    void readTake();
+    [[nodiscard]] bool isReadingTake() const noexcept { return readingTake.load (std::memory_order_acquire); }
 
     /** Loads a twelve-note Scala file as the Custom tuning and selects it. False, with the reason, when it cannot. */
     bool loadScala (const juce::File& file, juce::String& message);
@@ -110,6 +116,7 @@ public:
 private:
     static bool isBefore (const juce::String& version, int minor);
     [[nodiscard]] tune::ZviaConfiguration wantedConfiguration() const;
+    [[nodiscard]] double trackCents(); // how far the engine moved the note grid to follow the backing track
     juce::AudioProcessorEditor* createEditor() override;
     void timerCallback() override;
     void reconfigure (const tune::ZviaConfiguration& c);
@@ -129,7 +136,12 @@ private:
     double currentRate = 48000.0;
     int currentBlock = 512;
     bool preparedOnce = false;
+    void applyKey (int key); // major from C, then minor
     bool keySearch = false;
+    std::unique_ptr<tune::KeyFinder> keyFinder;     // while it searches
+    std::vector<tune::KeyFinder::Sung> sungNotes;   // the last ones heard
+    std::size_t sungTold = 0, sungBefore = 0;       // how many of them it knows; how many there were when the search began
+    tune::KeyFinder::Answer keyGuess;
     double keyFoundAt = -1.0e9;
 
     tune::StudioModel studio;
@@ -152,6 +164,13 @@ private:
     std::bitset<128> held;
     std::array<float, 128> velocities {};
     std::atomic<std::uint64_t> heldLo { 0 }, heldHi { 0 }, virtualLo { 0 }, virtualHi { 0 };
+
+    std::atomic<bool> readingTake { false };
+    juce::CriticalSection takeLock;            // guards the answer below
+    std::vector<tune::StudioReading> takeAnswer;
+    double takeOffset = 0.0;                   // of the note grid it was read on
+    bool takeAnswered = false;
+    juce::ThreadPool takeReader { juce::ThreadPoolOptions().withThreadName ("ZYGOTE TUNE take").withNumberOfThreads (1) }; // last: it waits for its job when destroyed
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ZygoteTuneProcessor)
 };

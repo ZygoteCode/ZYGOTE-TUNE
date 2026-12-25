@@ -212,7 +212,7 @@ void StudioInspector::paint (juce::Graphics& g)
     g.drawText (status, r.removeFromTop (16), juce::Justification::centredLeft);
     g.setColour (colours::textSecondary);
     g.drawText (juce::String (m.capturedSeconds(), 1) + " s captured, " + juce::String ((int) m.notes().size()) + " notes, "
-                    + juce::String (m.editedCount()) + " edited, " + juce::String ((int) m.strokes().size()) + " curves",
+                    + (m.readCount() > 0 ? juce::String (m.readCount()) + " read, " : juce::String()) + juce::String (m.editedCount()) + " edited, " + juce::String ((int) m.strokes().size()) + " curves",
                 r.removeFromTop (16), juce::Justification::centredLeft);
     const auto sel = ids();
     juce::String line = "No note selected";
@@ -222,7 +222,7 @@ void StudioInspector::paint (juce::Graphics& g)
         {
             const double dev = n->originalCents - snap.referenceOffset - 100.0 * std::round ((n->originalCents - snap.referenceOffset) / 100.0);
             line = "Sung " + noteName (n->originalCents, snap.referenceOffset) + " (" + (dev >= 0 ? "+" : "") + juce::String ((int) std::lround (dev))
-                   + " ct)  ->  " + noteName (n->targetCents, snap.referenceOffset) + (n->edited ? "" : "  [auto]") + ",  "
+                   + " ct)  ->  " + noteName (n->targetCents, snap.referenceOffset) + (n->edited ? juce::String() : n->meant >= 0 ? "  [read, " + juce::String (juce::roundToInt (100.0f * n->sure)) + " % sure]" : juce::String ("  [auto]")) + ",  "
                    + juce::String ((n->end - n->start) * 1000.0, 0) + " ms";
         }
     }

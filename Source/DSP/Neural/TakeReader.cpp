@@ -43,7 +43,8 @@ namespace
     }
 }
 
-std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& take, std::uint16_t mask, bool minor, float bold, const IntentModel* model)
+std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& take, std::uint16_t mask, bool minor, float bold, const IntentModel* model,
+                                                   const std::array<float, 24>* track)
 {
     const std::size_t J = take.size();
     std::vector<IntentModel::Window> logq (J), q (J);
@@ -54,9 +55,10 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
     filter.prepare();
     filter.setKey (mask, minor);
     filter.setBoldness (bold);
+    filter.hear (track);
     std::vector<SongFilter::Heard> heard;
     for (const auto& s : take)
-        heard.push_back ({ s.pitch, s.seconds, s.steady });
+        heard.push_back ({ s.pitch, s.seconds, s.steady, s.chorded, s.chord });
     const auto exact = filter.readTake (heard);
     std::vector<int> lowest (J);
     for (std::size_t j = 0; j < J; ++j)
@@ -70,7 +72,7 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
             logq[j][(std::size_t) k] = n >= 0 && n < M::kRows && scale.allowed[(std::size_t) pitchClass (n)] && p > 1.0e-30f ? std::log (p) : kNever;
         }
     }
-    if (model == nullptr || ! model->studio || ! model->use[scale.state == 2 ? 1 : 0])
+    if (model == nullptr || track != nullptr || ! model->studio || ! model->use[scale.state == 2 ? 1 : 0])
         return logq;
 
     const auto alone = logq;

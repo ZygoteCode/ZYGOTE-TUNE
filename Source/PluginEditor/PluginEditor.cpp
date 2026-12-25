@@ -91,6 +91,9 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     studioHost.setCaptureArmed = [this] (bool on) { processor.setCaptureArmed (on); };
     studioHost.editsEnabled = [this] { return processor.isStudioEnabled(); };
     studioHost.setEditsEnabled = [this] (bool on) { processor.setStudioEnabled (on); };
+    studioHost.readTake = [this] { processor.readTake(); };
+    studioHost.readingTake = [this] { return processor.isReadingTake(); };
+    studioHost.canReadTake = [this] { return ! processor.isLegacyCore(); };
     studioView = std::make_unique<ui::StudioView> (studioHost);
     studioInspector = std::make_unique<ui::StudioInspector> (studioHost, *studioView);
     studioView->onSelectionChanged = [this] { studioInspector->update(); };
@@ -191,7 +194,7 @@ ZygoteTuneEditor::ZygoteTuneEditor (ZygoteTuneProcessor& p)
     for (auto* t : { smartToggle.get(), trackToggle.get(), tuningToggle.get() })
         songPage.addAndMakeVisible (*t);
     forgetSong.setTooltip ("Forgets the singer, the key that was found and the backing track: press it for another song or another voice. They are saved with the session.");
-    forgetSong.onClick = [this] { processor.getEngine().forgetSinger(); };
+    forgetSong.onClick = [this] { processor.forgetSong(); };
     songPage.addAndMakeVisible (forgetSong);
     for (auto* l : { &trackStatus, &songStatus })
     {
@@ -644,8 +647,11 @@ void ZygoteTuneEditor::updateKeySearch (const tune::ZviaStatus& status)
     juce::String text = "FIND KEY", help;
     if (searching)
     {
-        text = "LISTENING  " + juce::String (juce::jmin (status.key.notes, 16)) + " / 16";
-        help = "Sing or play the melody: about 16 clear notes are enough. Click again to stop.";
+        const auto& guess = processor.getKeyGuess();
+        const bool any = guess.notes > 3 || guess.sure > 0.5;
+        text = any ? juce::String (tune::kNoteNames[(std::size_t) (guess.key % 12)]) + (guess.key < 12 ? " MAJ  " : " MIN  ") + juce::String (juce::jmin (99, juce::roundToInt (100.0 * guess.sure))) + " %"
+                   : juce::String ("LISTENING...");
+        help = "Sing or play the melody, or the backing track in the side-chain. It sets the key when it is sure, usually within half a minute. Click again to stop.";
     }
     else if (found)
     {

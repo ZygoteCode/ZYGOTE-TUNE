@@ -23,9 +23,38 @@ struct NoteOverride
     double vibrato = 1.0;       // -1..2 natural vibrato gain inside the note
     double transitionMs = -1.0; // < 0: global retune behaviour; >= 0: retune time for this note
     double onsetKeep = -1.0;    // < 0: global behaviour; 0..1 share of the note onset kept
+
+    /** READ TAKE: which note was meant by the notes sung around this frame. The real-time engine changes note a little before or after the
+        Studio cut them, so it asks by what it hears. */
+    struct Meant
+    {
+        double sungCents = 0.0, apart = 0.0; // pitch it was sung at; seconds from the frame, 0 inside
+        int note = -1;                       // MIDI
+    };
+    static constexpr double kAround = 0.06;
+    std::array<Meant, 3> meant {};
+    int numMeant = 0;
+
+    /** The note meant by what is being sung at `cents` here, -1: nobody read it. */
+    [[nodiscard]] int meantBy (double cents) const noexcept
+    {
+        int best = -1;
+        double least = 1.0e9;
+        for (int k = 0; k < numMeant; ++k)
+        {
+            const auto& m = meant[(std::size_t) k];
+            const double far = std::abs (cents - m.sungCents), cost = far + 2000.0 * m.apart;
+            if (far < (m.apart > 0.0 ? 100.0 : 150.0) && cost < least)
+            {
+                least = cost;
+                best = m.note;
+            }
+        }
+        return best;
+    }
 };
 
-/** One edited note on the host timeline. */
+/** One edited note on the host timeline, or one that was only read (meant >= 0). */
 struct StudioNote
 {
     double start = 0.0, end = 0.0; // seconds
@@ -33,6 +62,8 @@ struct StudioNote
     float strength = 1.0f, drift = 0.0f, vibrato = 1.0f, transitionMs = -1.0f, onsetKeep = -1.0f;
     std::int32_t id = 0;
     bool bypass = false;
+    int meant = -1;
+    double sungCents = 0.0;
 };
 
 /** Point of a drawn target curve; consecutive points of the same stroke are joined linearly. */
@@ -54,11 +85,19 @@ struct CaptureFrame
     bool voiced = false;
 };
 
+/** What a backing track was playing while the Studio captured (BackingFrame, on the host timeline). */
+struct TrackFrame
+{
+    double time = 0.0; // seconds
+    std::array<std::uint8_t, 12> chroma {}, bass {};
+    bool sounding = false;
+};
+
 /** Immutable edit plan read by the audio thread: edited notes sorted by start (non-overlapping)
     and drawn curves sorted by time (non-overlapping strokes). Curves win over notes. */
 struct StudioPlan
 {
-    static constexpr int kMaxNotes = 4096;
+    static constexpr int kMaxNotes = 8192;
     static constexpr int kMaxCurvePoints = 1 << 15;
 
     bool enabled = false;
@@ -92,7 +131,7 @@ struct StudioPlan
                 return o;
             }
         }
-        if (numNotes <= 0 || t < notes[0].start)
+        if (numNotes <= 0)
             return o;
         int lo = 0, hi = numNotes; // last note with start <= t
         while (hi - lo > 1)
@@ -101,8 +140,15 @@ struct StudioPlan
             (notes[(std::size_t) mid].start <= t ? lo : hi) = mid;
         }
         const auto& n = notes[(std::size_t) lo];
-        if (t >= n.end)
+        const bool inside = t >= n.start && t < n.end;
+        if (! inside || n.meant >= 0)
+        {
+            for (int k = std::max (0, lo - 1); k <= std::min (lo + 1, numNotes - 1); ++k)
+                if (const auto& m = notes[(std::size_t) k]; m.meant >= 0)
+                    if (const double apart = std::max ({ m.start - t, t - m.end, 0.0 }); apart <= NoteOverride::kAround)
+                        o.meant[(std::size_t) o.numMeant++] = { m.sungCents, apart, m.meant };
             return o;
+        }
         o.active = true;
         o.bypass = n.bypass;
         o.noteId = n.id;

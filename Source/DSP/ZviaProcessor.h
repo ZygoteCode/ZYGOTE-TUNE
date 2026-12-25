@@ -10,6 +10,7 @@
 #include "DSP/Formants/FormantAnalyzer.h"
 #include "DSP/Formants/LegacyEnvelopeFilter.h"
 #include "DSP/PitchCorrection/CorrectionPlanner.h"
+#include "DSP/PitchCorrection/KeyFinder.h"
 #include "DSP/PitchDetection/PitchAnalyzer.h"
 #include "DSP/Resynthesis/HnmShifter.h"
 #include "DSP/Resynthesis/LiveShifter.h"
@@ -112,6 +113,8 @@ struct ZviaStatus
     int trackKey = 0;              // its likeliest key, major from C and then minor,
     double trackKeySure = 0.0;     // how likely the notes of that key are the right ones,
     double trackCents = 0.0;       // and how far the note grid was moved to be in tune with it
+    std::array<float, 24> trackKeys {}; // log P (key | track)
+    double trackSeconds = 0.0;     // heard of it
     bool songRead = false;         // the notes are read from the whole song (Smart Notes):
     bool songKeyFree = false;      // nobody set a key, and
     int songKey = 0;               // this is the likeliest one so far, major from C and then minor;
@@ -174,6 +177,10 @@ public:
     }
     void setCaptureEnabled (bool on) noexcept { captureOn.store (on, std::memory_order_relaxed); }
     bool popCapture (CaptureFrame& f) noexcept { return capture->pop (f); }
+    /** Every stretch of singing when it is over (message thread): for FIND KEY. */
+    bool popSung (KeyFinder::Sung& s) noexcept { return sung->pop (s); }
+    /** What the backing track was playing meanwhile, when one is listened to. */
+    bool popTrackCapture (TrackFrame& f) noexcept { return trackCapture->pop (f); }
     void readStatus (ZviaStatus& s) noexcept { status.read (s); }
     /** Message thread: what to save in the session, and what a session that was opened says. */
     void readMemory (SongMemory& m) noexcept { memoryOut.read (m); }
@@ -279,6 +286,9 @@ private:
     // On the heap: together they are a third of a megabyte.
     const std::unique_ptr<SpscFifo<CorrectionFrame, 512>> frames = std::make_unique<SpscFifo<CorrectionFrame, 512>>(); // 1.3 s of frames for a GUI polling at 30 Hz
     const std::unique_ptr<SpscFifo<CaptureFrame, 8192>> capture = std::make_unique<SpscFifo<CaptureFrame, 8192>>();    // ~20 s of capture for a message thread polling at 10 Hz
+    const std::unique_ptr<SpscFifo<TrackFrame, 512>> trackCapture = std::make_unique<SpscFifo<TrackFrame, 512>>();       // ~25 s
+    const std::unique_ptr<SpscFifo<KeyFinder::Sung, 256>> sung = std::make_unique<SpscFifo<KeyFinder::Sung, 256>>();
+    long long sungCount = 0;
     SnapshotBuffer<StudioPlan>* studioPlans = nullptr;
     TimelineMap timeline;
     bool transportPlaying = false;

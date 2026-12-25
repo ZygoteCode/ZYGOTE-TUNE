@@ -4,6 +4,7 @@
 #include "PluginEditor/PluginEditor.h"
 
 #include "DSP/HarmonicContext/Scales.h"
+#include "DSP/Studio/StudioReader.h"
 
 #include <ZygoteTuneModels.h>
 
@@ -59,17 +60,19 @@ namespace
                && m.singer.seconds >= 0.0f && m.track.seconds >= 0.0f && std::abs (m.trackCents) <= 50.0f;
     }
 
-    /** The network for live singing, read from the plug-in's own data once for all instances. */
-    std::shared_ptr<const tune::IntentModel> sharedModel()
+    /** The network for live singing or the one for whole takes, read from the plug-in's own data once for all instances. */
+    std::shared_ptr<const tune::IntentModel> sharedModel (bool studio)
     {
-        static std::weak_ptr<const tune::IntentModel> shared;
+        static std::array<std::weak_ptr<const tune::IntentModel>, 2> both;
         static juce::CriticalSection lock;
         const juce::ScopedLock sl (lock);
+        auto& shared = both[studio ? 1 : 0];
         auto model = shared.lock();
         if (model == nullptr)
         {
             std::string error;
-            model = tune::IntentModel::load (reinterpret_cast<const unsigned char*> (ZygoteTuneModels::intentlive_ztn), (std::size_t) ZygoteTuneModels::intentlive_ztnSize, error);
+            model = tune::IntentModel::load (reinterpret_cast<const unsigned char*> (studio ? ZygoteTuneModels::intentstudio_ztn : ZygoteTuneModels::intentlive_ztn),
+                                             (std::size_t) (studio ? ZygoteTuneModels::intentstudio_ztnSize : ZygoteTuneModels::intentlive_ztnSize), error);
             jassert (model != nullptr); // without it the exact filter reads alone
             shared = model;
         }
@@ -85,17 +88,19 @@ ZygoteTuneProcessor::ZygoteTuneProcessor()
       state (*this, &undoManager, "ZYGOTE_TUNE", params::createLayout()),
       reader (state)
 {
-    liveModel = sharedModel();
+    liveModel = sharedModel (false);
     activeConfig = wantedConfiguration();
     studioPlans = std::make_unique<tune::SnapshotBuffer<tune::StudioPlan>>();
     zvia.setStudioPlans (studioPlans.get());
     captureScratch.reserve (16384);
+    sungNotes.reserve (512);
     startTimerHz (10);
 }
 
 ZygoteTuneProcessor::~ZygoteTuneProcessor()
 {
     stopTimer();
+    takeReader.removeAllJobs (true, 60000);
 }
 
 presets::PresetManager& ZygoteTuneProcessor::getPresetManager()
@@ -149,25 +154,65 @@ void ZygoteTuneProcessor::reconfigure (const tune::ZviaConfiguration& c)
 void ZygoteTuneProcessor::setKeySearch (bool on)
 {
     keySearch = on;
+    keyGuess = {};
     if (! on)
+    {
+        keyFinder.reset();
         return;
-    // The plug-in has been listening all along: a key it is sure of is set at once. Asked again with that key
-    // already set, it starts from nothing.
-    tune::ZviaStatus s;
-    zvia.readStatus (s);
-    const auto current = reader.read().correction;
-    const bool isNew = current.keyRoot != s.key.top[0].root || current.scaleMask != tune::kScales[s.key.top[0].minor ? 2 : 1].mask;
-    if (! s.key.confident || ! isNew)
-        zvia.resetKeyDetection();
+    }
+    // The plug-in has been listening all along: it begins with what it heard.
+    if (keyFinder == nullptr)
+        keyFinder = std::make_unique<tune::KeyFinder>();
+    keyFinder->begin();
+    sungTold = 0;
+    sungBefore = sungNotes.size();
 }
 
 void ZygoteTuneProcessor::pollKeySearch()
 {
-    if (keySearch && applyDetectedKey())
+    constexpr std::size_t kMost = 240, kAtATime = 24; // a few minutes of singing; a few milliseconds of work
+    for (tune::KeyFinder::Sung s; zvia.popSung (s);)
+        sungNotes.push_back (s);
+    if (sungNotes.size() > 2 * kMost)
     {
-        keySearch = false;
-        keyFoundAt = juce::Time::getMillisecondCounterHiRes();
+        const auto old = sungNotes.size() - kMost;
+        sungNotes.erase (sungNotes.begin(), sungNotes.begin() + (std::ptrdiff_t) old);
+        sungTold -= std::min (sungTold, old);
+        sungBefore -= std::min (sungBefore, old);
     }
+    if (! keySearch || keyFinder == nullptr)
+        return;
+    tune::ZviaStatus s;
+    zvia.readStatus (s);
+    const auto now = reader.read().correction;
+    if (activeConfig.legacy041 || now.outOfControl) // the engine of 0.4 hears no stretches of singing: its own detector
+    {
+        if (! s.key.confident)
+            return;
+        applyKey (s.key.top[0].root + (s.key.top[0].minor ? 12 : 0));
+    }
+    else
+    {
+        keyFinder->hear (s.trackHeard ? &s.trackKeys : nullptr, s.trackSeconds);
+        for (std::size_t k = 0; k < kAtATime && sungTold < sungNotes.size(); ++k)
+            keyFinder->learn (sungNotes[sungTold++]);
+        keyGuess = keyFinder->answer();
+        if (! keyGuess.found)
+            return;
+        // Asked again with that key already set: what was heard until then is not what is wanted, it listens from there on.
+        const bool same = now.keyRoot == keyGuess.key % 12 && now.scaleMask == tune::kScales[keyGuess.key < 12 ? 1 : 2].mask;
+        if (same && sungTold <= sungBefore)
+        {
+            sungNotes.clear();
+            sungTold = sungBefore = 0;
+            keyFinder->begin();
+            return;
+        }
+        applyKey (keyGuess.key);
+    }
+    keySearch = false;
+    keyFinder.reset();
+    keyFoundAt = juce::Time::getMillisecondCounterHiRes();
 }
 
 void ZygoteTuneProcessor::timerCallback()
@@ -313,15 +358,20 @@ std::bitset<128> ZygoteTuneProcessor::getVirtualNotes() const noexcept
     return b;
 }
 
-bool ZygoteTuneProcessor::applyDetectedKey()
+void ZygoteTuneProcessor::forgetSong()
 {
-    tune::ZviaStatus s;
-    zvia.readStatus (s);
-    if (! s.key.confident)
-        return false;
-    const auto& k = s.key.top[0];
-    const int scaleIndex = k.minor ? 2 : 1; // Natural Minor / Major
-    for (auto [pidName, value] : { std::pair<const char*, float> { params::id::key, (float) k.root },
+    zvia.forgetSinger();
+    zvia.resetKeyDetection();
+    sungNotes.clear();
+    sungTold = sungBefore = 0;
+    if (keyFinder != nullptr)
+        keyFinder->begin();
+}
+
+void ZygoteTuneProcessor::applyKey (int key)
+{
+    const int scaleIndex = key < 12 ? 1 : 2, root = key % 12; // Major / Natural Minor
+    for (auto [pidName, value] : { std::pair<const char*, float> { params::id::key, (float) root },
                                    std::pair<const char*, float> { params::id::scale, (float) scaleIndex } })
         if (auto* p = state.getParameter (pidName))
         {
@@ -329,8 +379,7 @@ bool ZygoteTuneProcessor::applyDetectedKey()
             p->setValueNotifyingHost (p->convertTo0to1 (value));
             p->endChangeGesture();
         }
-    params::applyScale (state, scaleIndex, k.root);
-    return true;
+    params::applyScale (state, scaleIndex, root);
 }
 
 void ZygoteTuneProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -429,13 +478,47 @@ void ZygoteTuneProcessor::setStateInformation (const void* data, int sizeInBytes
 
 // Pitch Editing Studio -------------------------------------------------------------------------------
 
-tune::StudioModel::Snap ZygoteTuneProcessor::studioSnap() const
+tune::StudioModel::Snap ZygoteTuneProcessor::studioSnap()
 {
     const auto s = reader.read().correction;
     tune::StudioModel::Snap snap;
     snap.mask = tune::absoluteMask (s.scaleMask, s.keyRoot);
-    snap.referenceOffset = 1200.0 * std::log2 (std::clamp (s.referenceHz, 380.0, 500.0) / 440.0);
+    snap.referenceOffset = 1200.0 * std::log2 (std::clamp (s.referenceHz, 380.0, 500.0) / 440.0) + trackCents();
     return snap;
+}
+
+double ZygoteTuneProcessor::trackCents()
+{
+    // The notes are where the engine has them: in tune with the backing track, when it follows one.
+    tune::ZviaStatus s;
+    zvia.readStatus (s);
+    return s.trackCents;
+}
+
+void ZygoteTuneProcessor::readTake()
+{
+    if (isReadingTake() || studio.notes().empty() || isLegacyCore())
+        return;
+    const auto c = reader.read().correction;
+    auto question = std::make_shared<tune::StudioReader::Question>();
+    question->cells = studio.grid();
+    question->track = studio.track();
+    question->notes = studio.notes();
+    question->settings = { c.scaleMask, c.keyRoot, c.referenceHz * std::exp2 (trackCents() / 1200.0), c.rescueAmount };
+    if (! c.listenTrack)
+        question->track.clear();
+    const double offset = studioSnap().referenceOffset;
+    readingTake.store (true, std::memory_order_release);
+    takeReader.addJob ([this, question, offset] {
+        auto answer = tune::StudioReader::read (*question, sharedModel (true).get());
+        {
+            const juce::ScopedLock sl (takeLock);
+            takeAnswer = std::move (answer);
+            takeOffset = offset;
+            takeAnswered = true;
+        }
+        readingTake.store (false, std::memory_order_release);
+    });
 }
 
 void ZygoteTuneProcessor::setStudioEnabled (bool on)
@@ -471,7 +554,7 @@ void ZygoteTuneProcessor::refreshStudioCache (bool force)
     if (! force && studio.revision() == cachedRevision)
         return;
     juce::MemoryBlock compressed;
-    if (! studio.grid().empty() || ! studio.notes().empty() || ! studio.strokes().empty())
+    if (! studio.grid().empty() || ! studio.notes().empty() || ! studio.strokes().empty() || ! studio.track().empty())
     {
         const auto raw = studio.serialise();
         juce::MemoryOutputStream mos (compressed, false);
@@ -520,6 +603,24 @@ void ZygoteTuneProcessor::pollStudio()
         if (apply)
             applyStudioBlob (blob, enabled);
     }
+    {
+        std::vector<tune::StudioReading> answer;
+        double offset = 0.0;
+        {
+            const juce::ScopedLock sl (takeLock);
+            if (takeAnswered)
+            {
+                answer = std::move (takeAnswer);
+                takeAnswer.clear();
+                offset = takeOffset;
+                takeAnswered = false;
+            }
+        }
+        if (! answer.empty())
+            studio.applyReading (answer, offset);
+    }
+    for (tune::TrackFrame t; zvia.popTrackCapture (t);)
+        studio.addTrack (&t, 1);
     captureScratch.clear();
     tune::CaptureFrame f;
     while (captureScratch.size() < captureScratch.capacity() && zvia.popCapture (f))

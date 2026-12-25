@@ -86,18 +86,7 @@ void IntentDecoder::listen() noexcept
 
 bool IntentDecoder::chordOf (const Stretch& s, SongFilter::Chroma& ln) const noexcept
 {
-    if (backing == nullptr || ! backing->heard())
-        return false;
-    const bool none = (context.mask & 0x0FFF) == 0x0FFF;
-    BackingHarmony::Chroma usual {}, from {};
-    if (! none)
-        for (int d = 0; d < 12; ++d)
-            usual[(std::size_t) ((context.root + d) % 12)] = kKindDegrees[0][context.minor ? 1 : 0][d];
-    if (! backing->agree ((double) s.begin - 0.03 * inputRate, (double) s.end, s.seconds, none ? nullptr : &usual, from))
-        return false;
-    for (int d = 0; d < 12; ++d) // the filter counts from the tonic when a key is set
-        ln[(std::size_t) d] = from[(std::size_t) ((d + (none ? 0 : context.root)) % 12)];
-    return true;
+    return backing != nullptr && backing->under ((double) s.begin, (double) s.end, s.seconds, inputRate, (context.mask & 0x0FFF) != 0x0FFF, context.root, context.minor, ln);
 }
 
 void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp) noexcept

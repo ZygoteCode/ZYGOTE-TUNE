@@ -46,6 +46,9 @@ public:
         the pitch classes are in the key, nullptr for the keys that are likely here. False when nothing sounded. */
     [[nodiscard]] bool agree (double begin, double end, double lasted, const Chroma* usual, Chroma& ln) const noexcept;
 
+    /** The same for a stretch of singing, counted from the tonic when a key is set (keySet), from C when none is. rate: input samples a second. */
+    [[nodiscard]] bool under (double begin, double end, double lasted, double rate, bool keySet, int root, bool minor, Chroma& ln) const noexcept;
+
     /** Pitch classes of a key's scale (natural minor), from C. */
     [[nodiscard]] static std::uint16_t scaleOf (int key) noexcept;
 

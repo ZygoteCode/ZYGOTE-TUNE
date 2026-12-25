@@ -1,4 +1,6 @@
+#include "DSP/HarmonicContext/Scales.h"
 #include "DSP/Studio/StudioModel.h"
+#include "DSP/Studio/StudioReader.h"
 #include "DSP/ZviaProcessor.h"
 #include "Support/TestSignals.h"
 
@@ -92,6 +94,127 @@ TEST_CASE ("Studio plan queries find notes and curves on the host timeline", "[s
     CHECK (std::abs (c.targetCents - 6050.0) < 1.0e-3);
     plan->enabled = false;
     CHECK_FALSE (plan->query (1.5).active);
+}
+
+TEST_CASE ("A note that was only read stays with the engine and says which note was meant", "[studio][take]")
+{
+    auto plan = std::make_unique<StudioPlan>();
+    plan->enabled = true;
+    plan->numNotes = 3;
+    plan->notes[0] = { 1.0, 1.5, 6000.0, 1.0f, 0.0f, 1.0f, -1.0f, -1.0f, 1, false, 60, 5940.0 };
+    plan->notes[1] = { 1.5, 2.0, 6200.0, 1.0f, 0.0f, 1.0f, -1.0f, -1.0f, 2, false, 62, 6135.0 };
+    plan->notes[2] = { 2.0, 2.5, 6500.0, 1.0f, 0.0f, 1.0f, -1.0f, -1.0f, 3, false }; // edited
+
+    const auto a = plan->query (1.2);
+    CHECK_FALSE (a.active);
+    CHECK (a.meantBy (5900.0) == 60);
+    CHECK (a.meantBy (6000.0) == 60);
+    CHECK (a.meantBy (6300.0) == -1); // something else is being sung: nobody read that
+    // Around the cut the pitch decides, however the live engine places the change.
+    CHECK (plan->query (1.48).meantBy (6100.0) == 62);
+    CHECK (plan->query (1.48).meantBy (5900.0) == 60);
+    CHECK (plan->query (1.52).meantBy (5900.0) == 60);
+    CHECK (plan->query (1.60).meantBy (5900.0) == -1);
+    CHECK (plan->query (0.96).meantBy (5900.0) == 60);
+    CHECK (plan->query (0.90).meantBy (5900.0) == -1);
+    // An edited note rules inside its own time.
+    const auto e = plan->query (2.01);
+    CHECK (e.active);
+    CHECK (e.meantBy (6100.0) == -1);
+}
+
+TEST_CASE ("READ TAKE finds the notes a flat singer meant, and divides one that was two", "[studio][take]")
+{
+    // An ascending and descending tune in C major, sung 62 cents flat: the nearest note is wrong nearly everywhere.
+    const int tune[] { 60, 62, 64, 65, 67, 65, 64, 62, 60, 64, 67, 72, 71, 69, 67, 65, 64, 62, 60 };
+    std::vector<CaptureFrame> v;
+    double t = 0.5;
+    for (int note : tune)
+    {
+        for (double u = 0.0; u < 0.4; u += kHop)
+            v.push_back ({ t + u, (float) (100.0 * note - 62.0 + 6.0 * std::sin (40.0 * (t + u))), 0.9f, -20.0f, true });
+        for (double u = 0.4; u < 0.5; u += kHop)
+            v.push_back ({ t + u, 0.0f, 0.0f, -70.0f, false });
+        t += 0.5;
+    }
+    StudioModel m;
+    m.addCapture (v.data(), (int) v.size());
+    m.segmentPending ({});
+    REQUIRE (m.notes().size() == std::size (tune));
+    const auto question = [&m] (int scale) { return StudioReader::Question { m.grid(), m.track(), m.notes(), { kScales[scale].mask, 0, 440.0, 0.6 } }; };
+
+    const auto stretches = StudioReader::cut (question (1));
+    REQUIRE (stretches.size() == std::size (tune));
+    for (std::size_t k = 0; k < stretches.size(); ++k)
+    {
+        CHECK (std::abs (stretches[k].cents - (100.0 * tune[k] - 62.0)) < 6.0);
+        CHECK (std::abs ((double) stretches[k].begin / 48000.0 - m.notes()[k].start) < 0.02);
+        CHECK (std::abs (stretches[k].seconds - 0.4) < 0.02);
+        CHECK (std::abs (stretches[k].gap - (k == 0 ? 1.0 : 0.1)) < 0.02);
+    }
+    const auto reading = StudioReader::read (question (1), nullptr);
+    REQUIRE (reading.size() == std::size (tune));
+    m.setTarget (m.notes()[3].id, 6900.0); // edited by hand meanwhile: that stays
+    m.applyReading (reading, 0.0);
+    CHECK (m.readCount() == (int) std::size (tune) - 1);
+    for (std::size_t k = 0; k < std::size (tune); ++k)
+        if (k != 3)
+        {
+            CHECK (m.notes()[k].meant == tune[k]);
+            CHECK (m.notes()[k].targetCents == 100.0 * tune[k]);
+            CHECK (m.notes()[k].sure > 0.5f);
+        }
+    CHECK (m.notes()[3].targetCents == 6900.0);
+    CHECK (m.undo());
+    CHECK (m.readCount() == 0);
+
+    // One note that was two, one that has been changed since, and back to the engine.
+    const auto n = m.notes()[5];
+    const auto other = m.notes()[6];
+    m.applyReading ({ { n.id, n.start, n.end, { { n.start, 65, 0.9f }, { n.start + 0.2, 67, 0.4f } } }, { other.id, other.start, other.end - 0.1, { { other.start, 50, 1.0f } } } }, 10.0);
+    REQUIRE (m.notes().size() == std::size (tune) + 1);
+    CHECK (m.notes()[5].meant == 65);
+    CHECK (m.notes()[6].meant == 67);
+    CHECK (m.notes()[6].targetCents == 6710.0);
+    CHECK (m.notes()[5].end == m.notes()[6].start);
+    CHECK (m.notes()[6].end == n.end);
+    CHECK (m.notes()[7].meant == -1);
+    auto plan = std::make_unique<StudioPlan>();
+    m.buildPlan (*plan, true);
+    CHECK (plan->numNotes == 3); // the two halves and the edited one
+    m.resetNotes ({ m.notes()[5].id }, {});
+    CHECK (m.notes()[5].meant == -1);
+}
+
+TEST_CASE ("READ TAKE hears the backing track", "[studio][take]")
+{
+    // Nobody set a key, and only two notes are sung, a little flat: the chords of E flat major say which ones they were.
+    std::vector<CaptureFrame> v;
+    std::vector<TrackFrame> track;
+    for (int k = 0; k < 24; ++k)
+        for (double u = 0.0; u < 0.5; u += kHop)
+            v.push_back ({ 0.5 * k + u, u < 0.4 ? (float) (100.0 * (k % 2 == 0 ? 63 : 67) - 55.0) : 0.0f, u < 0.4 ? 0.9f : 0.0f, u < 0.4 ? -20.0f : -70.0f, u < 0.4 });
+    for (int k = 0; k < 240; ++k)
+    {
+        TrackFrame f;
+        f.time = 0.05 * k;
+        f.sounding = true;
+        static constexpr int kChords[4][3] { { 3, 7, 10 }, { 8, 0, 3 }, { 10, 2, 5 }, { 3, 7, 10 } };
+        for (int p : kChords[(k / 40) % 4])
+            f.chroma[(std::size_t) p] = 255;
+        f.bass[(std::size_t) kChords[(k / 40) % 4][0]] = 255;
+        track.push_back (f);
+    }
+    StudioModel m;
+    m.addCapture (v.data(), (int) v.size());
+    m.addTrack (track.data(), (int) track.size());
+    m.segmentPending ({});
+    REQUIRE (m.notes().size() == 24);
+    m.applyReading (StudioReader::read ({ m.grid(), m.track(), m.notes(), {} }, nullptr), 0.0);
+    int right = 0;
+    for (std::size_t k = 0; k < 24; ++k)
+        right += m.notes()[k].meant == (k % 2 == 0 ? 63 : 67) ? 1 : 0;
+    CHECK (right == 24);
 }
 
 TEST_CASE ("The timeline map follows host jumps and stops", "[studio]")
@@ -215,6 +338,90 @@ TEST_CASE ("Studio serialisation round-trips capture, notes and curves", "[studi
     CHECK (n.strokes() == m.strokes());
     CHECK_FALSE (n.deserialise (blob.data(), blob.size() / 2)); // truncated data is rejected
     CHECK (n.notes().size() == m.notes().size());                // ... and leaves the model intact
+}
+
+TEST_CASE ("What was read and the backing track are saved after what older versions read", "[studio][take]")
+{
+    StudioModel m;
+    const auto cap = threeNotes();
+    m.addCapture (cap.data(), (int) cap.size());
+    m.segmentPending ({});
+    const auto before = m.serialise(); // nothing read, no track: as 0.7.0 writes it
+    std::vector<TrackFrame> track (3);
+    for (std::size_t k = 0; k < track.size(); ++k)
+    {
+        track[k].time = 1.0 + 0.05 * (double) k;
+        track[k].sounding = k != 1;
+        track[k].chroma[k] = (std::uint8_t) (100 + k);
+        track[k].bass[11 - k] = 7;
+    }
+    m.addTrack (track.data(), 3);
+    const auto notes = m.notes();
+    m.applyReading ({ { notes[1].id, notes[1].start, notes[1].end, { { notes[1].start, 58, 0.8f } } } }, 0.0);
+    const auto bytes = m.serialise();
+    REQUIRE (bytes.size() > before.size());
+    CHECK (std::equal (before.begin(), before.begin() + 12, bytes.begin()));
+
+    StudioModel b;
+    REQUIRE (b.deserialise (bytes.data(), bytes.size()));
+    CHECK (b.notes()[0].meant == -1);
+    CHECK (b.notes()[1].meant == 58);
+    CHECK (std::abs (b.notes()[1].sure - 0.8f) < 0.01f);
+    REQUIRE (b.track().size() == m.track().size());
+    for (std::size_t k = 0; k < track.size(); ++k)
+    {
+        const auto& c = b.track()[20 + k];
+        CHECK (c.valid);
+        CHECK (c.sounding == track[k].sounding);
+        CHECK (c.chroma == track[k].chroma);
+        CHECK (c.bass == track[k].bass);
+    }
+    CHECK_FALSE (b.track()[0].valid);
+    CHECK (b.serialise() == bytes);
+    // The state of 0.7.0, and one cut short.
+    REQUIRE (b.deserialise (before.data(), before.size()));
+    CHECK (b.track().empty());
+    CHECK (b.readCount() == 0);
+    CHECK_FALSE (b.deserialise (bytes.data(), bytes.size() - 20));
+}
+
+TEST_CASE ("A note that was read is the target, and everything else stays with the knobs", "[studio][take][zapte]")
+{
+    // Sung at 60.0 for two seconds; the take says it was 61. Then the same without a word about it.
+    const auto play = [] (int meant, double strength) {
+        auto planner = std::make_unique<CorrectionPlanner>();
+        planner->prepare (kFs, kHop, 8);
+        CorrectionSettings s;
+        s.strength = strength;
+        s.humanize = 0.0;
+        s.flexCents = 0.0;
+        planner->setSettings (s);
+        NoteOverride edit;
+        if (meant >= 0)
+        {
+            edit.meant[0] = { 6000.0, 0.0, meant };
+            edit.numMeant = 1;
+        }
+        CorrectionFrame out;
+        for (int k = 0; k < 800; ++k)
+        {
+            PitchFrame f;
+            f.centreSample = (long long) (k * kHop * kFs);
+            f.voiced = true;
+            f.cents = 6000.0;
+            f.f0Hz = centsToHz (6000.0);
+            f.confidence = f.periodicity = f.voicing = 0.95;
+            f.levelDb = -20.0;
+            planner->push (f, out, edit);
+        }
+        return out;
+    };
+    const auto read = play (61, 1.0);
+    CHECK (read.targetCents == 6100.0);
+    CHECK (std::abs (read.shiftCents - 100.0) < 1.0);
+    CHECK_FALSE (read.edited);
+    CHECK (std::abs (play (61, 0.5).shiftCents - 50.0) < 1.0); // Strength is still that of the knob
+    CHECK (std::abs (play (-1, 1.0).shiftCents) < 1.0);
 }
 
 TEST_CASE ("Studio overrides drive the planner: target, bypass, vibrato and curves", "[studio][zapte]")

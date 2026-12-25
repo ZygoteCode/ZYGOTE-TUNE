@@ -13,6 +13,7 @@
 #include <bitset>
 #include <complex>
 #include <cstdint>
+#include <vector>
 
 namespace zygote::tune
 {
@@ -283,6 +284,10 @@ public:
     /** The track plays on: the scale it is in counts as the one to sing in, once it is sure and as long as no other is surer. */
     void followTrack() noexcept;
     [[nodiscard]] int getTrackKey() const noexcept { return trackKey; }
+    /** READ TAKE (Studio/StudioReader): every stretch is only measured and put here when it is over, no note is decided. nullptr: as usual. */
+    void setStretchLog (std::vector<IntentDecoder::Stretch>* log) noexcept { stretchLog = log; }
+    /** The last stretch of singing that is over, whoever decides the notes (FIND KEY); its count says whether it is a new one. */
+    [[nodiscard]] const IntentDecoder::Stretch& lastStretch() const noexcept { return ended; }
     /** Notes are read from the whole song: rescueMemory or smartNotes, whichever the mode is. */
     [[nodiscard]] bool readsSong() const noexcept;
     /** Rescue: forgets what it has learned about the singer. */
@@ -382,6 +387,8 @@ private:
     long long lastSung = -1;                  // newest frame meantNote() has seen
     long long stretchBegin = 0, sungAt = 0;   // input samples: where the stretch began, and that frame
     long long taughtEnd = -1;                 // last frame of the stretch intent learned last
+    std::vector<IntentDecoder::Stretch>* stretchLog = nullptr;
+    IntentDecoder::Stretch ended;
     double loud = -200.0, quiet = -200.0;     // level before and inside a dip (syllables)
     bool inDip = false;
     bool wasGliding = false;                  // the previous decided frame was between two notes

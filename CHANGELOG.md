@@ -16,12 +16,20 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
 - **Less processor**: Standard takes 29 % less than in 0.7.0, the new voice engine included, Live 12 % less (cycles of the process, a minute of
   stereo singing at 48 kHz). The transforms and the loops of the pitch analysis use vector instructions, doing the same operations in the same order.
 - Sessions saved with 0.5.0 - 0.7.0 keep the sound of 0.7.0, byte for byte.
+- **FIND KEY** asks the engine that reads the song, and the backing track when there is one. On the same 78 recordings the key it sets is right to a
+  semitone in 95 and 82 % of the two songs, where that of 0.7.0 was in 74 and 54 %; it takes about 25 seconds instead of 12 and shows meanwhile what it
+  thinks. It no longer matters which key is set when it is asked.
 
 ### Added
 - **A SONG page**: SMART NOTES, LISTEN TO TRACK and FOLLOW ITS TUNING, with the key that was found, what is known of the singer and what is heard of
   the backing track. On in new instances; off in sessions saved before, which sound as they did. A preset never changes them.
 - **What is known of the song is saved with the session**: the singer, the key and the backing track are known before the first note when it is
   opened again. START AFRESH forgets them.
+- **READ TAKE** in the Pitch Editing Studio: one button finds the note every captured note was meant to be, reading the whole take at once - the
+  singer, the key, how the melody moves, the phrases that come back and the backing track, before a note and after it. A note that was two is
+  divided; notes edited by hand stay as they are; the ones it is unsure of are marked. A note that was read only tells the engine which note
+  it is: Retune, Strength and everything else stay with the knobs. Share of the sung time on the right note, 78 recordings of 39 people who are not
+  singers, nearest note and READ TAKE: 84 and 96 % with the key set, 68 and 90 % with none. A song of four minutes takes about a second.
 - **Listening to the backing track.** With the track in the side-chain ZYGOTE TUNE hears which
   notes and chords it plays, in which key, and how it is tuned. With no key set, the notes of the song are named by that key, never taken for
   certain; the chord under every note says which notes are likelier; and the note grid follows a track that is not at A = 440 Hz. No

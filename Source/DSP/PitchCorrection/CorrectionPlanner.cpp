@@ -551,10 +551,15 @@ int CorrectionPlanner::meantNote (long long i) noexcept
         const double seconds = stretchFrames * hop;
         if (seconds > 0.06) // passing notes teach nothing
             decoder.learn (stretchSum / stretchFrames, seconds);
-        if (const double lasted = (double) (previous - stretchStart + 1) * hop; reading && stretchFrames > 0.0 && lasted > 0.03)
+        if (const double lasted = (double) (previous - stretchStart + 1) * hop; stretchFrames > 0.0 && lasted > 0.03)
         {
             // Here passing notes count too: they are links of the melody. It is told how long each one rested.
-            intent.learn ({ stretchSum / stretchFrames, lasted, sinceTaught (stretchStart), seconds, stretchBegin, previousAt });
+            const long long count = ended.count + 1;
+            ended = { stretchSum / stretchFrames, lasted, sinceTaught (stretchStart), seconds, stretchBegin, previousAt, count };
+            if (stretchLog != nullptr)
+                stretchLog->push_back (ended);
+            else if (reading)
+                intent.learn (ended);
             taughtEnd = previous;
         }
         stretchNote = s.noteNumber;
@@ -578,6 +583,8 @@ int CorrectionPlanner::meantNote (long long i) noexcept
     stretchSum += w * (s.in.cents - offset);
     stretchFrames += w;
     const double age = (double) (i - stretchStart) * hop;
+    if (stretchLog != nullptr)
+        return s.noteNumber;
     if (! settings.rescue)
     {
         // Only learning the singer (for the read-out): the notes and the key it learns against, no note to decide.
@@ -1164,8 +1171,10 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     if (! wild && ! edited && ! followMidi && slot (i).noteNumber >= 0)
     {
         const int meantNow = meantNote (i);
-        if (settings.rescue ? settings.rescueGuide || rescueNeed() >= 0.5 : settings.smartNotes && meantNow != slot (i).noteNumber)
-            sungNote = 100.0 * meantNow + referenceOffset (settings.referenceHz);
+        // Who has read the whole take knows better than who hears it for the first time; a guide knows best.
+        const int read = settings.rescue && settings.rescueGuide ? -1 : edit.meantBy (slot (i).note);
+        if (read >= 0 || (settings.rescue ? settings.rescueGuide || rescueNeed() >= 0.5 : settings.smartNotes && meantNow != slot (i).noteNumber))
+            sungNote = 100.0 * (read >= 0 ? read : meantNow) + referenceOffset (settings.referenceHz);
     }
     const double stab = clamp01 (settings.stabilizer);
     double hysteresis = std::max (0.0, settings.stabilizerHysteresisMax) * stab;

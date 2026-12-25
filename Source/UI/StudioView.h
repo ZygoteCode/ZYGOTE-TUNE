@@ -20,6 +20,9 @@ struct StudioHost
     std::function<void (bool)> setCaptureArmed;
     std::function<bool()> editsEnabled;
     std::function<void (bool)> setEditsEnabled;
+    std::function<void()> readTake;        // READ TAKE: the answer comes later
+    std::function<bool()> readingTake;
+    std::function<bool()> canReadTake;     // not with the engine of 0.4
 };
 
 /** Pitch Editing Studio editor (spec section 11): the pitch captured on the host timeline, the
@@ -53,6 +56,7 @@ public:
 
     // Actions shared with the inspector
     void quantizeSelection (float strength, float transitionMs);
+    void readTake();
     void resetSelection();
     void toggleBypass();
     void nudgeSelection (double cents);
@@ -80,7 +84,7 @@ private:
 
     StudioHost host;
     juce::TextButton captureButton { "CAPTURE" }, editsButton { "EDITS ON" }, followButton { "FOLLOW" },
-        selectTool { "SELECT" }, drawTool { "DRAW" }, splitTool { "SPLIT" }, quantizeButton { "QUANTIZE" },
+        selectTool { "SELECT" }, drawTool { "DRAW" }, splitTool { "SPLIT" }, quantizeButton { "QUANTIZE" }, readButton { "READ TAKE" },
         resetButton { "RESET" }, undoButton { "UNDO" }, redoButton { "REDO" }, clearButton { "CLEAR" };
     Tool tool = Tool::Select;
 

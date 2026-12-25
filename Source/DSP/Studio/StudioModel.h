@@ -3,6 +3,7 @@
 #include "DSP/HarmonicContext/KeyDetector.h"
 #include "DSP/Studio/StudioPlan.h"
 
+#include <array>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -10,7 +11,8 @@
 namespace zygote::tune
 {
 /** A note of the Pitch Editing Studio. Notes that were never edited stay with the real-time
-    engine; an edited note overrides it (target, strength, drift, vibrato, transition, onset). */
+    engine; an edited note overrides it (target, strength, drift, vibrato, transition, onset).
+    One that was read (READ TAKE) tells the engine which note was meant, and nothing else. */
 struct StudioNoteModel
 {
     std::int32_t id = 0;
@@ -24,8 +26,25 @@ struct StudioNoteModel
     float onsetKeep = -1.0f;        // < 0: global; 0..1 share of the onset (scoop) kept
     bool bypass = false;            // no correction for this note
     bool edited = false;            // overrides the real-time engine
+    int meant = -1;                 // the note (MIDI) READ TAKE read, -1: not read
+    float sure = 0.0f;              // its probability
 
     bool operator== (const StudioNoteModel&) const = default;
+};
+
+/** What READ TAKE says of one note of the Studio (StudioReader): the note that was meant, from `from` (host seconds) on; more than one
+    where what looked like one note was several. */
+struct StudioReading
+{
+    struct Part
+    {
+        double from = 0.0;
+        int note = 0; // MIDI
+        float sure = 0.0f;
+    };
+    std::int32_t id = 0;
+    double start = 0.0, end = 0.0; // of the note when it was read
+    std::vector<Part> parts;
 };
 
 /** Message-thread model of the Pitch Editing Studio (docs/MATHEMATICAL_MODEL.md section 10):
@@ -42,6 +61,14 @@ public:
     {
         float cents = 0.0f, confidence = 0.0f, levelDb = -120.0f;
         bool voiced = false, valid = false;
+    };
+
+    /** What the backing track was playing, every 50 ms: how strongly the pitch classes sound, C first, 0..255, and the same in the bass. */
+    static constexpr double kTrackSeconds = 0.05;
+    struct TrackCell
+    {
+        std::array<std::uint8_t, 12> chroma {}, bass {};
+        bool sounding = false, valid = false;
     };
 
     struct Stroke
@@ -71,6 +98,7 @@ public:
     // Capture -----------------------------------------------------------------------------------
     /** Writes captured frames into the grid (a later capture replaces the same time range). */
     void addCapture (const CaptureFrame* frames, int count);
+    void addTrack (const TrackFrame* frames, int count);
     /** True when captured data waits for segmentation. */
     [[nodiscard]] bool hasPendingCapture() const noexcept { return dirtyEnd > dirtyStart; }
     /** Segments the newly captured range except its last holdBackSeconds (still being sung):
@@ -86,6 +114,8 @@ public:
     void setParam (const std::vector<std::int32_t>& ids, Param p, float value);
     /** Selective quantisation: target = nearest allowed note, strength, transition time. */
     void quantize (const std::vector<std::int32_t>& ids, const Snap& snap, float strength, float transitionMs);
+    /** READ TAKE: the note that was meant, for every note that has not been edited nor changed since it was read. */
+    void applyReading (const std::vector<StudioReading>& reading, double referenceOffset);
     /** Back to the real-time engine (edits removed, target re-snapped). */
     void resetNotes (const std::vector<std::int32_t>& ids, const Snap& snap);
     /** Splits a note at time t; returns the id of the new right-hand note or -1. */
@@ -106,6 +136,7 @@ public:
 
     // Queries -------------------------------------------------------------------------------------
     [[nodiscard]] const std::vector<Cell>& grid() const noexcept { return cells; }
+    [[nodiscard]] const std::vector<TrackCell>& track() const noexcept { return trackCells; }
     [[nodiscard]] const std::vector<StudioNoteModel>& notes() const noexcept { return noteList; }
     [[nodiscard]] const std::vector<Stroke>& strokes() const noexcept { return strokeList; }
     [[nodiscard]] const StudioNoteModel* find (std::int32_t id) const noexcept;
@@ -113,6 +144,7 @@ public:
     [[nodiscard]] double capturedSeconds() const noexcept { return (double) cells.size() * kGridSeconds; }
     [[nodiscard]] std::uint64_t revision() const noexcept { return rev; }
     [[nodiscard]] int editedCount() const noexcept;
+    [[nodiscard]] int readCount() const noexcept; // read, and not edited
 
     /** A stretch of the timeline with one confidently detected key. */
     struct KeySegment
@@ -157,6 +189,7 @@ private:
     void touch() noexcept { ++rev; }
 
     std::vector<Cell> cells;
+    std::vector<TrackCell> trackCells;
     std::vector<StudioNoteModel> noteList;
     std::vector<Stroke> strokeList;
     std::vector<Snapshot> undoStack, redoStack;

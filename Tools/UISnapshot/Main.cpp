@@ -132,6 +132,10 @@ int main (int argc, char** argv)
         auto& model = processor.getStudio();
         const auto snap = processor.studioSnap();
         const auto& notes = model.notes();
+        processor.readTake();
+        for (int k = 0; k < 400 && processor.isReadingTake(); ++k)
+            juce::Thread::sleep (25);
+        processor.pollStudio();
         if (notes.size() >= 6)
         {
             model.setTarget (notes[3].id, notes[3].targetCents + 200.0);                      // moved up a tone

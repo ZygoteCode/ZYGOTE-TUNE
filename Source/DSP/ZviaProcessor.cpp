@@ -490,6 +490,16 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 backing.push (heard);
                 planner.followTrack();
                 followTuning (heard);
+                if (TrackFrame f; capturing && timeline.hostTime ((long long) heard.time, fs, f.time))
+                {
+                    for (std::size_t p = 0; p < 12; ++p)
+                    {
+                        f.chroma[p] = (std::uint8_t) std::lround (255.0f * std::clamp (heard.chroma[p], 0.0f, 1.0f));
+                        f.bass[p] = (std::uint8_t) std::lround (255.0f * std::clamp (heard.bass[p], 0.0f, 1.0f));
+                    }
+                    f.sounding = heard.sounding;
+                    trackCapture->push (f);
+                }
             }
         }
         analyzer.pushSample (analysisHp.process (mono).hp);
@@ -520,6 +530,11 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 frame.cents = warp.toGrid (frame.cents); // the note logic works on equal-tempered pitches
             if (planner.push (frame, planned, edit))
             {
+                if (const auto& s = planner.lastStretch(); s.count != sungCount)
+                {
+                    sungCount = s.count;
+                    sung->push ({ (float) s.cents, (float) s.seconds, (float) s.steady });
+                }
                 if (params.melodyOut)
                 {
                     // The note the voice is tuned to, heard at the output sample of this frame. A note ends when another
@@ -803,12 +818,26 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             s.trackKey = backing.best();
             s.trackKeySure = backing.sure();
             s.trackCents = trackCents;
+            s.trackSeconds = (double) backing.remember().seconds;
+            s.trackKeys = backing.keys();
             s.songRead = planner.readsSong();
             s.songKeyFree = (params.correction.scaleMask & 0xFFF) == 0xFFF;
             if (const auto& k = planner.getIntent().getFilter().keys(); s.songRead)
             {
                 s.songKey = (int) std::distance (k.begin(), std::max_element (k.begin(), k.end()));
                 s.songKeySure = k[(std::size_t) s.songKey] + k[(std::size_t) (s.songKey < 12 ? 12 + (s.songKey + 9) % 12 : (s.songKey + 3) % 12)];
+                if (s.songKeyFree) // one voice about the key: that of who reads the notes
+                {
+                    auto left = k;
+                    for (auto& c : s.key.top)
+                    {
+                        const auto at = std::max_element (left.begin(), left.end());
+                        const int which = (int) (at - left.begin());
+                        c = { which % 12, which >= 12, (double) *at };
+                        *at = -1.0f;
+                    }
+                    s.key.confident = s.songKeySure > KeyFinder::kSure && s.key.notes >= KeyFinder::kNotes;
+                }
             }
             s.inputLevelDb = powerToDb (sumIn / std::max (1, levelCount * C));
             s.outputLevelDb = powerToDb (sumOut / std::max (1, levelCount * C));

@@ -22,6 +22,7 @@ add_library(zygote_tune_dsp STATIC
     PitchCorrection/MelodyDecoder.cpp
     PitchCorrection/SongFilter.cpp
     PitchCorrection/IntentDecoder.cpp
+    PitchCorrection/KeyFinder.cpp
     Neural/IntentMath.cpp
     Neural/IntentNet.cpp
     Neural/TakeReader.cpp
@@ -32,6 +33,7 @@ add_library(zygote_tune_dsp STATIC
     Formants/GrainEqualiser.cpp
     Formants/LegacyEnvelopeFilter.cpp
     Studio/StudioModel.cpp
+    Studio/StudioReader.cpp
     ZviaProcessor.cpp
 )
 

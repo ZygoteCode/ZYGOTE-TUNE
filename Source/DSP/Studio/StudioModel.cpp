@@ -69,6 +69,22 @@ void StudioModel::addCapture (const CaptureFrame* frames, int count)
         touch();
 }
 
+void StudioModel::addTrack (const TrackFrame* frames, int count)
+{
+    for (int k = 0; k < count; ++k)
+    {
+        const auto& f = frames[k];
+        if (! (f.time >= 0.0) || f.time >= kMaxSeconds)
+            continue;
+        const auto idx = (std::size_t) std::llround (f.time / kTrackSeconds);
+        if (idx >= trackCells.size())
+            trackCells.resize (idx + 1);
+        trackCells[idx] = { f.chroma, f.bass, f.sounding, true };
+    }
+    if (count > 0)
+        touch();
+}
+
 void StudioModel::segmentPending (const Snap& snap, double holdBackSeconds)
 {
     if (! hasPendingCapture())
@@ -339,6 +355,11 @@ int StudioModel::editedCount() const noexcept
     return (int) std::count_if (noteList.begin(), noteList.end(), [] (const auto& m) { return m.edited; });
 }
 
+int StudioModel::readCount() const noexcept
+{
+    return (int) std::count_if (noteList.begin(), noteList.end(), [] (const auto& m) { return ! m.edited && m.meant >= 0; });
+}
+
 void StudioModel::setTargets (const std::vector<std::pair<std::int32_t, double>>& targets, bool newUndoStep)
 {
     if (targets.empty())
@@ -393,6 +414,38 @@ void StudioModel::quantize (const std::vector<std::int32_t>& ids, const Snap& sn
     touch();
 }
 
+void StudioModel::applyReading (const std::vector<StudioReading>& reading, double referenceOffset)
+{
+    pushUndo();
+    for (const auto& r : reading)
+    {
+        auto* m = findMutable (r.id);
+        if (m == nullptr || m->edited || r.parts.empty() || m->start != r.start || m->end != r.end)
+            continue;
+        const StudioNoteModel whole = *m;
+        for (std::size_t k = 0; k < r.parts.size(); ++k)
+        {
+            StudioNoteModel n = whole;
+            n.start = k == 0 ? whole.start : r.parts[k].from;
+            n.end = k + 1 < r.parts.size() ? r.parts[k + 1].from : whole.end;
+            n.meant = r.parts[k].note;
+            n.sure = r.parts[k].sure;
+            n.targetCents = 100.0 * n.meant + referenceOffset;
+            if (r.parts.size() > 1)
+                n.originalCents = medianCents (n.start, n.end);
+            if (k == 0)
+            {
+                *m = n;
+                continue;
+            }
+            n.id = nextId++;
+            noteList.push_back (n); // m is not used after this
+        }
+    }
+    sortNotes();
+    touch();
+}
+
 void StudioModel::resetNotes (const std::vector<std::int32_t>& ids, const Snap& snap)
 {
     if (ids.empty())
@@ -425,9 +478,9 @@ std::int32_t StudioModel::split (std::int32_t id, double t, const Snap& snap)
     m->end = t;
     m->originalCents = medianCents (m->start, m->end);
     right.originalCents = medianCents (right.start, right.end);
-    if (! m->edited)
+    if (! m->edited && m->meant < 0) // a note that was read means the same in both halves
         m->targetCents = snapCents (m->originalCents, snap);
-    if (! right.edited)
+    if (! right.edited && right.meant < 0)
         right.targetCents = snapCents (right.originalCents, snap);
     const auto newId = right.id;
     noteList.push_back (right);
@@ -454,7 +507,7 @@ bool StudioModel::merge (const std::vector<std::int32_t>& ids, const Snap& snap)
     {
         first->end = end;
         first->originalCents = medianCents (first->start, first->end);
-        if (! first->edited)
+        if (! first->edited && first->meant < 0)
             first->targetCents = snapCents (first->originalCents, snap);
     }
     // Notes that were between the merged ones are absorbed too.
@@ -547,6 +600,7 @@ void StudioModel::clearEdits()
 void StudioModel::clearAll()
 {
     cells.clear();
+    trackCells.clear();
     noteList.clear();
     strokeList.clear();
     undoStack.clear();
@@ -600,7 +654,7 @@ void StudioModel::buildPlan (StudioPlan& plan, bool enabled) const noexcept
     plan.numCurve = 0;
     for (const auto& m : noteList)
     {
-        if (! m.edited || plan.numNotes >= StudioPlan::kMaxNotes)
+        if ((! m.edited && m.meant < 0) || plan.numNotes >= StudioPlan::kMaxNotes)
             continue;
         auto& n = plan.notes[(std::size_t) plan.numNotes++];
         n.start = m.start;
@@ -613,6 +667,8 @@ void StudioModel::buildPlan (StudioPlan& plan, bool enabled) const noexcept
         n.onsetKeep = m.onsetKeep;
         n.id = m.id;
         n.bypass = m.bypass;
+        n.meant = m.edited ? -1 : m.meant;
+        n.sungCents = m.originalCents;
     }
     for (const auto& s : strokeList)
         for (const auto& pt : s.points)
@@ -653,6 +709,7 @@ namespace
     };
 
     constexpr std::uint32_t kMagic = 0x3153545Au; // "ZTS1"
+    constexpr std::uint32_t kMore = 0x2B53545Au;  // "ZTS+": what came with 0.8.0, after the end of what 0.7.0 reads
 } // namespace
 
 std::vector<std::uint8_t> StudioModel::serialise() const
@@ -696,6 +753,22 @@ std::vector<std::uint8_t> StudioModel::serialise() const
             put (out, pt.time);
             put (out, pt.cents);
         }
+    }
+    if (trackCells.empty() && std::none_of (noteList.begin(), noteList.end(), [] (const auto& m) { return m.meant >= 0; }))
+        return out;
+    put (out, kMore);
+    put (out, (std::uint32_t) 1);
+    for (const auto& m : noteList)
+    {
+        put (out, (std::int8_t) m.meant);
+        put (out, (std::uint8_t) std::clamp (std::lround (m.sure * 255.0f), 0L, 255L));
+    }
+    put (out, (std::uint32_t) trackCells.size());
+    for (const auto& c : trackCells)
+    {
+        put (out, (std::uint8_t) ((c.sounding ? 1 : 0) | (c.valid ? 2 : 0)));
+        out.insert (out.end(), c.chroma.begin(), c.chroma.end());
+        out.insert (out.end(), c.bass.begin(), c.bass.end());
     }
     return out;
 }
@@ -762,6 +835,29 @@ bool StudioModel::deserialise (const std::uint8_t* data, std::size_t size)
     }
     if (! r.ok)
         return false;
+    std::vector<TrackCell> newTrack;
+    if (r.left >= 8 && r.get<std::uint32_t>() == kMore && r.get<std::uint32_t>() == 1)
+    {
+        for (auto& m : newNotes)
+        {
+            m.meant = std::clamp ((int) r.get<std::int8_t>(), -1, 127);
+            m.sure = r.get<std::uint8_t>() / 255.0f;
+        }
+        const auto numTrack = r.get<std::uint32_t>();
+        if (! r.ok || numTrack > (std::uint32_t) (kMaxSeconds / kTrackSeconds) + 1 || (std::size_t) numTrack * 25 > r.left)
+            return false;
+        newTrack.resize (numTrack);
+        for (auto& c : newTrack)
+        {
+            const auto flags = r.get<std::uint8_t>();
+            c.sounding = (flags & 1) != 0;
+            c.valid = (flags & 2) != 0;
+            for (auto* row : { &c.chroma, &c.bass })
+                for (auto& v : *row)
+                    v = r.get<std::uint8_t>();
+        }
+    }
+    trackCells = std::move (newTrack);
     cells = std::move (newCells);
     noteList = std::move (newNotes);
     strokeList = std::move (newStrokes);
