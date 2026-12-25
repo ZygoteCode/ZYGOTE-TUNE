@@ -164,6 +164,7 @@ def main():
     ap.add_argument("--unset", type=float, default=0.35, help="share of songs for which nobody set a key")
     ap.add_argument("--rate", type=float, default=3e-3)
     ap.add_argument("--help-rounds", type=float, default=0.25, help="weight of what every round believes of the stretches themselves")
+    ap.add_argument("--start", help="begin from the weights of this network (runs/<name>/net.pt), not from nothing")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--wait", action="store_true", help="start when the graphics card is free")
     ap.add_argument("--fresh", action="store_true", help="forget an interrupted run with this name")
@@ -179,6 +180,10 @@ def main():
     torch.manual_seed(a.seed)
     gen = torch.Generator(a.device).manual_seed(a.seed)
     net, mean = (IntentNet(a.d, a.layers, a.heads, causal=not a.studio).to(a.device) for _ in range(2))
+    if a.start:
+        z = torch.load(a.start, map_location=a.device, weights_only=True)
+        assert z["config"] == net.config, "another kind of network"
+        net.load_state_dict(z["weights"])
     mean.load_state_dict(net.state_dict())
     decay, rest = [p for p in net.parameters() if p.dim() > 1], [p for p in net.parameters() if p.dim() <= 1]
     opt = torch.optim.AdamW([{"params": decay, "weight_decay": 0.02}, {"params": rest, "weight_decay": 0.0}], lr=a.rate, betas=(0.9, 0.97), fused=cuda)
@@ -186,7 +191,7 @@ def main():
     run = RUNS / a.name
     run.mkdir(parents=True, exist_ok=True)
     state, step, seen, spent, calmer = run / "state.pt", 0, 0, 0.0, 1.0
-    config = net.config | {"seed": a.seed, "notes": a.notes, "rate": a.rate}
+    config = net.config | {"seed": a.seed, "notes": a.notes, "rate": a.rate} | ({"start": a.start} if a.start else {})
 
     def load():
         z = torch.load(state, map_location=a.device, weights_only=True)

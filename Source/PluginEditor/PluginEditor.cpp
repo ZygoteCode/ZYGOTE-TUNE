@@ -688,7 +688,7 @@ void ZygoteTuneEditor::updateSongPage (const tune::ZviaStatus& st)
     else if (! st.songKeyFree)
         song = "The key is the one you set.";
     else if (st.songKeySure > 0.6)
-        song = "Key found: " + keyName (st.songKey) + " (" + juce::String (juce::roundToInt (100.0 * st.songKeySure)) + " % sure of its notes).";
+        song = "Key found: " + keyName (st.songKey) + " (" + juce::String (juce::roundToInt (100.0 * st.songKeySure)) + " % sure of its notes). If the music is in another one, set it, or send the backing track to the side-chain.";
     else
         song = "Finding the key: sing on, or set it above.";
     if (on (pid::smartNotes))

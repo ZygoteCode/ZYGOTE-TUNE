@@ -371,10 +371,10 @@ riferimento che si muove (3.1). Quota del tempo sulla nota intesa:
 
 | | 0.7.0 | filtro di prima | filtro di ora |
 |---|---|---|---|
-| dal vivo, tonalità impostata | 92.2 | 91.3 | **94.2** |
-| ripresa intera, tonalità impostata | 93.7 | 93.3 | **96.9** |
-| dal vivo, nessuna tonalità | 67.3 | 80.3 | **84.5** |
-| ripresa intera, nessuna tonalità | 70.5 | 86.0 | **89.4** |
+| dal vivo, tonalità impostata | 92.2 | 91.3 | **93.9** |
+| ripresa intera, tonalità impostata | 93.6 | 93.3 | **96.6** |
+| dal vivo, nessuna tonalità | 67.6 | 80.3 | **84.3** |
+| ripresa intera, nessuna tonalità | 70.8 | 86.0 | **90.9** |
 
 ### 7.3 Che cosa aggiungono le reti
 Le due reti del 24 dicembre. Differenza **dal plug-in senza rete**, e sotto dalla 0.7.0:

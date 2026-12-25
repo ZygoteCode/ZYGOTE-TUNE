@@ -607,12 +607,16 @@ int main (int argc, char** argv)
 
     ZviaParameters params;
     ZviaConfiguration config;
-    std::string framesPath, trackPath;
+    std::string framesPath, trackPath, timesPath;
+    int block = 512;
     std::bitset<128> held;
     for (int i = 3; i + 1 < argc; i += 2)
     {
         const std::string k = argv[i], v = argv[i + 1];
-        if (k == "--quality")
+        if (k == "--block") block = std::clamp (std::atoi (v.c_str()), 1, 8192);
+        else if (k == "--times") timesPath = v; // research: microseconds of every block, 32-bit floats
+        else if (k == "--model") config.intentModel = readModel (v); // the network that reads the song live
+        else if (k == "--quality")
             config.quality = v == "live" ? QualityMode::Live : v == "high" ? QualityMode::High : v == "ultra" ? QualityMode::Ultra : QualityMode::Standard;
         else if (k == "--min") config.minHz = std::atof (v.c_str());
         else if (k == "--max") config.maxHz = std::atof (v.c_str());
@@ -721,7 +725,7 @@ int main (int argc, char** argv)
     const auto engine = std::make_unique<ZviaProcessor>(); // too large for the stack
     auto& zvia = *engine;
     zvia.setParameters (params);
-    zvia.prepare (in.sampleRate, 512, channels, config);
+    zvia.prepare (in.sampleRate, std::max (512, block), channels, config);
     zvia.setHeldNotes (held);
     const int latency = zvia.getLatencySamples();
 
@@ -740,10 +744,13 @@ int main (int argc, char** argv)
         frames << "time_s,voiced,input_cents,centre_cents,target_cents,output_cents,shift_cents,formant_ratio,wet,confidence,phase,vibrato,vibrato_rate,vibrato_depth,engine_weight\n";
     }
     CorrectionFrame f;
-    for (int pos = 0; pos < n + latency; pos += 512)
+    std::vector<float> times;
+    times.reserve ((std::size_t) ((n + latency) / block + 1));
+    for (int pos = 0; pos < n + latency; pos += block)
     {
-        const int len = std::min (512, n + latency - pos);
+        const int len = std::min (block, n + latency - pos);
         float* ch[2] { io[0].data() + pos, io[(std::size_t) (channels - 1)].data() + pos };
+        const auto since = std::chrono::steady_clock::now();
         if (track.channels.empty())
             zvia.process (ch, channels, len);
         else
@@ -751,6 +758,7 @@ int main (int argc, char** argv)
             const float* side[2] { track.channels.front().data() + pos, track.channels.back().data() + pos };
             zvia.process (ch, channels, len, side, 2);
         }
+        times.push_back ((float) std::chrono::duration<double, std::micro> (std::chrono::steady_clock::now() - since).count());
         while (zvia.popFrame (f))
             if (frames.is_open())
                 frames << (double) f.time / in.sampleRate << ',' << (f.voiced ? 1 : 0) << ',' << f.inputCents << ',' << f.centreCents << ','
@@ -758,6 +766,8 @@ int main (int argc, char** argv)
                        << f.confidence << ',' << (int) f.phase << ',' << (f.vibrato ? 1 : 0) << ',' << f.vibratoRateHz << ','
                        << f.vibratoDepthCents << ',' << f.engineWeight << '\n';
     }
+    if (! timesPath.empty())
+        std::ofstream (timesPath, std::ios::binary).write (reinterpret_cast<const char*> (times.data()), (std::streamsize) (times.size() * sizeof (float)));
     zygote::tools::AudioData out;
     out.sampleRate = in.sampleRate;
     out.channels.resize ((std::size_t) channels);

@@ -312,3 +312,48 @@ Provato e **non tenuto**:
 
 Errore di metodo trovato: le prove divise in parti da eseguire insieme, senza un ordine fisso, non sono disgiunte, e qualcuna può restare fuori. Dal pomeriggio del 25 si dividono con
 `--order decl`; rifatte tutte: 188 su 188.
+
+## 2026-12-25, seconda parte — Nel plug-in, e un cantante che scivola
+
+**Nel plug-in.** Tre interruttori nuovi (97 parametri), nella pagina SONG: Smart Notes, Listen To Track, Follow Track Tuning. Accesi nelle istanze nuove, spenti nelle sessioni salvate prima, che
+restano identiche; nessun preset li tocca. Cantante, tonalità e base conosciuti si salvano nella sessione.
+
+**READ TAKE** (Studio): un pulsante rilegge tutta la ripresa dai due lati. Le note le taglia lo stesso pianificatore che lavora dal vivo: con il taglio che lo Studio usava prima si perdevano 2–2.5 punti
+con chi stona, perché due note legate finivano in una sola. Una nota che ne conteneva due si divide solo dove cambia il significato (pezzi di almeno 60 ms).
+
+**FIND KEY** chiede al motore che legge la canzone. Il vecchio rilevatore, sulle 78 registrazioni vere, dopo 12 secondi era giusto a meno di un semitono nel 74 e nel 54 % dei casi (e sbagliato nel 26 e nel
+46 %: rispondeva sempre). Adesso risponde quando ne è sicuro, in circa 30 secondi: giusto nell'87 e nel 74 %, sbagliato nell'8 e nel 13 %. Con cantanti allenati 100 % dopo 11 secondi (78 % prima).
+
+**Un solo modello per chi scivola** (senza tonalità impostata; [MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 4.2). Le persone vere si spostano anche di 2–4 semitoni in una canzone, e il motore a un certo punto
+cambiava nome a tutte le note. Le regole aggiunte una alla volta (nomi tenuti, tonalità tenuta) sono state sostituite da una sola ipotesi: la tonalità ha un nome, e il riferimento di chi canta cammina
+rispetto a essa. Tempo sulla nota giusta, persone vere: dal vivo 84.5 → 86.2, riprese intere 88.6 → 92.3; la seconda volta che si canta la canzone 90.4 dal vivo.
+
+**Il rovescio, trovato prima dell'uscita**: una canzone che cambia davvero tonalità sembrava un cantante che cresce. Un cantante intonato, nell'ultimo ritornello alzato di un semitono, scendeva a 57 % (la nota più
+vicina: 85). Ora anche la canzone può cambiare tonalità mentre la voce resta dov'è, e chi canta preciso cammina più piano: 80 in Rescue, 84.7 in modalità normale. Costa a chi scivola: persone vere 84.3 dal
+vivo e 90.9 nelle riprese, invece di 86.2 e 92.3. Fra le due cose vince la seconda: chi è intonato non deve mai trovarsi peggio che senza plug-in. Chi è molto calante dopo un cambio di un semitono, senza
+base, resta mal seguito (circa 50 %): dal solo canto le due spiegazioni sono la stessa curva.
+
+**La base che cambia tonalità**: riconosciuta in circa 5 secondi confrontando gli ultimi 3, 5 e 10 con tutto quello che c'era prima, spostato di ogni semitono. Rescue, base alzata di un semitono: intonati
+66 → 87, calanti 42 → 76, dilettanti 39 → 69; cambi inventati 0–0.02 a canzone. Quando si riparte dall'inizio torna la prima tonalità.
+
+**CPU**: il conto nuovo costava 0.68 ms a fine nota; ora 0.37, perché dentro la finestra seguita ogni scarto ha un solo nome possibile (un giro di conti invece di sette, stessi numeri). I formanti si misurano solo
+mentre si guarda la loro pagina.
+
+**Filtro e rete insieme.** Le reti del 24 dicembre, sopra il conto nuovo, **peggiorano** le persone vere quando non c'è tonalità (85.8 → 85.1 dal vivo, 92.9 → 92.0 nelle riprese): vanno riallenate. E la risposta
+diventa una miscela: quanto più il filtro è sicuro che chi canta è intonato, tanto meno conta la rete (peso della rete 1 − √p). Chi è preciso resta dov'era, gli altri tengono il guadagno, e la rete impara già
+dentro la miscela: pilota di 6 minuti, persone vere 84.3 → 85.2 dal vivo, canzoni 72.6 → 73.5 (imparando fuori dalla miscela: 84.6 e 73.6).
+
+Provato e **non tenuto**:
+
+- **Quando cambia il cantante, tenere il punto in cui cantava** e rinnovare solo le abitudini: persone vere con la tonalità +0.2, canzoni −0.1. Una regola in più per niente.
+- **Contare, per il nome delle note, quanto è strano essere così lontani dalla tonalità**, anche in Rescue: in modalità normale serve (chi non ha detto nulla è probabilmente intonato), in Rescue ribattezza
+  chi canta a metà fra due note. Lì vale zero.
+- **Cambi di tonalità più rari** (metà): persone vere +0.8, ma con un cambio vero gli intonati perdono 5–10 punti.
+
+Errori trovati lavorando:
+
+- L'accordatura della base veniva creduta subito dopo la riapertura della sessione (4 cent fuori): ora dopo un secondo di musica.
+- Il pulsante READ TAKE esisteva ma non si vedeva: la prova non lo cercava, l'immagine sì. Ora la prova lo cerca per nome.
+- Un'allocazione di memoria nel filo dell'audio (il cantante salvato) e uno stack troppo grande (i blocchi della base): trovati dalle prove, corretti.
+- Il passo del cantante preciso era più piccolo della griglia, cioè fermo: ora la probabilità si divide fra le caselle vicine e il passo medio è quello voluto.
+- La misura «tonalità impostata, dal vivo 94.2» scritta la mattina è di un esame precedente: rifatta, 93.9 (e 96.6 nelle riprese). Il motore con la tonalità non è cambiato.
