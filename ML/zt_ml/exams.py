@@ -121,9 +121,9 @@ class Exact(torch.nn.Module):
         self.causal, self.guard = causal, (0.0, 0.0)
         self.register_parameter("nothing", torch.nn.Parameter(torch.zeros(())))    # where to compute
 
-    def forward(self, y, dur, steady, count, mask, minor, bold, heard, seconds, **_):
+    def forward(self, y, dur, steady, count, mask, minor, bold, heard, seconds, exact=None, **_):
         filter.HALF = set()
-        _, _, asked, after, *_, calm = filter.listen(y, dur, steady, count, mask, minor, bold, heard, seconds, self.causal)
+        _, _, asked, after, *_, calm = exact or filter.listen(y, dur, steady, count, mask, minor, bold, heard, seconds, self.causal)
         notes = torch.round(heard).long()[..., None] + torch.arange(-filter.REACH, filter.REACH + 1, device=y.device)
         flat = notes.flatten(2)
         inside = mask[:, None].expand(*flat.shape[:2], 12).gather(2, flat % 12) & (flat >= 0) & (flat < filter.ROWS)
@@ -146,12 +146,19 @@ def network(path, device="cpu"):
 
 
 def ask(net, x):
-    """Notes, their log p, and how sure it is of a singer in tune: what a network says, and in a whole take the exact filter of the scraps between
-    the notes, of which a network knows no more."""
-    notes, logp, _, calm = net(**x)
-    if not net.causal and not isinstance(net, Exact):
-        logp = torch.where((x["dur"] < SHORT)[..., None, None], Exact(False).to(calm)(**x)[1], logp)
-    return notes, logp, calm
+    """Notes, their log p, and how sure it is of a singer in tune: what a network says, and in a whole take the exact filter of the scraps between the notes, of
+    which a network knows no more. The surer it is that the singer is in tune, the less a network has to add: a mixture of the two (IntentDecoder::weigh,
+    TakeReader::read)."""
+    if isinstance(net, Exact):
+        notes, logp, _, calm = net(**x)
+        return notes, logp, calm
+    exact = Exact(net.causal).to(next(net.parameters()).device)
+    known = filter.listen(*(x[k] for k in ("y", "dur", "steady", "count", "mask", "minor", "bold", "heard", "seconds")), net.causal)
+    notes, logp, _, calm = net(**x, exact=known)
+    alone = exact(**x, exact=known)[1]
+    c = calm.clamp(0, 1).sqrt()[..., None, None]
+    both = torch.log_softmax(torch.where(alone > -1e3, c * alone + (1 - c) * logp, logp), -1)
+    return notes, both if net.causal else torch.where((x["dur"] < SHORT)[..., None, None], alone, both), calm
 
 
 @torch.no_grad()

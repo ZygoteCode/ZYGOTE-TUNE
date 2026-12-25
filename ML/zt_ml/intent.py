@@ -427,6 +427,14 @@ def loss_of(net, x, help=0.25):
     hidden things. Returns the loss, the cross-entropy of the questions, and the share of the sung time on the right note."""
     n, logp, rounds, _ = net(**x)
     label, w = x["label"], x["weight"] * x["weight"].shape[-1]
+    if "exact" in x:
+        # What the plug-in answers is a mixture: the surer the filter is that the singer is in tune, the less the network has to add (exams.ask). It learns inside it.
+        _, _, asked, after, *_, calm = x["exact"]
+        inside = (n >= 0) & (n < ROWS)
+        alone = asked + torch.log(after.gather(2, n.clamp(0, ROWS - 1).flatten(2)).reshape(n.shape) + 1e-9)
+        alone = torch.log_softmax(torch.where(inside & (logp > 0.5 * NEVER), alone, NEVER).float(), -1)
+        c = calm.clamp(0, 1).sqrt()[..., None, None]
+        logp = torch.log_softmax(torch.where(logp > 0.5 * NEVER, c * alone + (1 - c) * logp, NEVER).float(), -1)
 
     def cost(label):
         k = label[..., None] - n[..., 0:1]                                        # which of the notes considered

@@ -220,8 +220,24 @@ std::vector<IntentModel::Window> TakeReader::read (const std::vector<Stretch>& t
         }
     }
     for (std::size_t j = 0; j < J; ++j)
+    {
         if (take[j].seconds < kShort)
+        {
             logq[j] = alone[j];
+            continue;
+        }
+        // The surer it is that the singer is in tune, the less a network has to add.
+        const float c = std::sqrt (std::clamp (exact[j].calm, 0.0f, 1.0f));
+        float top = kNever, sum = 0.0f;
+        for (std::size_t k = 0; k < logq[j].size(); ++k)
+            if (logq[j][k] > 0.1f * kNever && alone[j][k] > 0.1f * kNever)
+                top = std::max (top, logq[j][k] = c * alone[j][k] + (1.0f - c) * logq[j][k]);
+        for (float v : logq[j])
+            sum += v > 0.1f * kNever ? std::exp (v - top) : 0.0f;
+        for (float& v : logq[j])
+            if (v > 0.1f * kNever)
+                v -= top + std::log (sum);
+    }
     return logq;
 }
 } // namespace zygote::tune

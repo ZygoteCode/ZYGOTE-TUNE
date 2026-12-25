@@ -19,6 +19,7 @@ import argparse
 import json
 import math
 import os
+import random
 import subprocess
 import sys
 import time
@@ -58,18 +59,36 @@ def wait_for_card(need_gb, patient):
 
 
 class Songs:
-    """An endless stream of batches of about `notes` stretches, with what the exact filter says of them. Every batch comes `again` times, a few
-    steps apart: songs and filter are half of the work of a step and need no gradient, and a network this small, which sees hundreds of
-    thousands of songs, does not learn them by heart."""
+    """An endless stream of batches of about `notes` stretches, with what the exact filter says of them. Songs and filter are most of the work of a step and
+    need no gradient: the last KEPT batches wait in the memory of the computer, every step takes one of them at random, and a new one is made every `again`
+    steps. A network this small, which sees tens of thousands of songs, does not learn them by heart."""
 
-    def __init__(self, notes, gen, device, studio, bank, real, tries, lengths=LENGTHS, again=2, unset=0.35):
+    KEPT = 40
+
+    def __init__(self, notes, gen, device, studio, bank, real, tries, lengths=LENGTHS, again=6, unset=0.35):
         self.notes, self.gen, self.device, self.studio, self.bank, self.real, self.tries, self.lengths, self.turn = notes, gen, device, studio, bank, real, tries, lengths, 0
-        self.again, self.unset, self.waiting = again, unset, []
+        self.again, self.unset, self.waiting, self.step, self.lot = again, unset, [], 0, random.Random(1)
 
     def next(self):
-        if not self.waiting:
-            self.waiting = [self.fresh() for _ in range(4 if self.again > 1 else 1)] * self.again
-        return self.waiting.pop(0)
+        if len(self.waiting) < 8 or self.step % self.again == 0:
+            self.waiting = self.waiting[-self.KEPT + 1:] + [self.move(self.fresh(), "cpu")]
+        self.step += 1
+        return self.move(self.lot.choice(self.waiting), self.device)
+
+    @staticmethod
+    def move(x, device):
+        """To the card and back; numbers of the filter in half precision while they wait."""
+        if not str(device).startswith("cuda") and not any(torch.is_tensor(v) and v.is_cuda for v in x.values()):
+            return x
+        def one(v, exact):
+            if not torch.is_tensor(v):
+                return v
+            if device == "cpu":
+                v = v.half() if exact and v.is_floating_point() else v
+                return v.cpu().pin_memory()
+            v = v.to(device, non_blocking=True)
+            return v.float() if exact and v.is_floating_point() else v
+        return {k: tuple(one(u, True) for u in v) if k == "exact" else one(v, False) for k, v in x.items()}
 
     def fresh(self):
         u, k = (self.turn * 0.618033988749895) % 1.0, 0                          # golden ratio: the shares come out even over time
@@ -91,7 +110,7 @@ def room(net, a, source, say):
         try:
             torch.cuda.empty_cache()
             torch.cuda.reset_peak_memory_stats()
-            for k in range(8 + 8):                                               # four batches, twice; then four more
+            for k in range(8 + 2 * source.again):                                # the first ones to begin with; then two new ones, and the rest again
                 if k == 8:
                     torch.cuda.synchronize()
                     begin, seen = time.perf_counter(), 0
@@ -141,7 +160,7 @@ def main():
     ap.add_argument("--heads", type=int, default=4)
     ap.add_argument("--notes", type=int, default=0, help="stretches in a step; 0: what suits the card best")
     ap.add_argument("--tries", type=int, default=4, help="questions for each of them")
-    ap.add_argument("--again", type=int, default=2, help="how often every batch is used")
+    ap.add_argument("--again", type=int, default=6, help="how often every batch is used")
     ap.add_argument("--unset", type=float, default=0.35, help="share of songs for which nobody set a key")
     ap.add_argument("--rate", type=float, default=3e-3)
     ap.add_argument("--help-rounds", type=float, default=0.25, help="weight of what every round believes of the stretches themselves")

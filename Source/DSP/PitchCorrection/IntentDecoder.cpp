@@ -96,8 +96,11 @@ void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp)
     SongFilter::Chroma chord {};
     listen();
     filter.look (pitch, (float) now.seconds, false, likelihood, logp, chordOf (now, chord) ? &chord : nullptr);
-    if (thinks())
+    std::array<float, kAround> exact {};
+    const bool thinking = thinks();
+    if (thinking)
     {
+        exact = logp;
         arrive (now.gap);
         net.look (pitch, (float) now.seconds, (float) now.steady, likelihood, logp);
     }
@@ -131,6 +134,14 @@ void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp)
         return;
     }
     normalise (logp);
+    if (thinking) // the surer it is that the singer is in tune, the less a network has to add (exams.ask)
+    {
+        normalise (exact);
+        const float c = std::sqrt (std::clamp (filter.calm(), 0.0f, 1.0f));
+        for (std::size_t k = 0; k < logp.size(); ++k)
+            logp[k] = allowed[k] ? c * exact[k] + (1.0f - c) * logp[k] : logp[k];
+        normalise (logp);
+    }
     if (learn < 1.0f)
     {
         normalise (fresh);
