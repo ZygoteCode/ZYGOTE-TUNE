@@ -9,7 +9,12 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <vector>
+
+#if defined(_MSC_VER)
+ #include <malloc.h>
+#endif
 
 using namespace zygote::tune;
 using namespace zygote::test;
@@ -233,7 +238,8 @@ TEST_CASE ("The ZVIA processor tunes a detuned vowel end to end", "[zvia][integr
     for (auto q : { QualityMode::Live, QualityMode::Standard, QualityMode::High })
     {
         INFO ("quality " << qualityName (q));
-        ZviaProcessor zvia;
+        const auto owner = std::make_unique<ZviaProcessor>(); // large: never on the stack
+        auto& zvia = *owner;
         zvia.prepare (kFs, 512, 1, { q, 70.0, 1100.0 });
         ZviaParameters p;
         zvia.setParameters (p);
@@ -266,7 +272,8 @@ TEST_CASE ("Latency grows with the quality mode and is fixed after prepare", "[z
     int previous = 0;
     for (auto q : { QualityMode::Live, QualityMode::Standard, QualityMode::High, QualityMode::Ultra })
     {
-        ZviaProcessor z;
+        const auto owner = std::make_unique<ZviaProcessor>();
+        auto& z = *owner;
         z.prepare (kFs, 256, 2, { q, 80.0, 1000.0 });
         INFO (qualityName (q) << ": " << z.getLatencySamples() / kFs * 1000.0 << " ms");
         CHECK (z.getLatencySamples() > previous);
@@ -274,10 +281,76 @@ TEST_CASE ("Latency grows with the quality mode and is fixed after prepare", "[z
     }
 }
 
+#if defined(_MSC_VER)
+namespace
+{
+/** Paints the free stack below the caller; what is no longer paint later has been used by what the caller called meanwhile. */
+__declspec (noinline) const volatile unsigned char* paintStack (std::size_t bytes)
+{
+    auto* p = static_cast<volatile unsigned char*> (_alloca (bytes));
+    for (std::size_t i = 0; i < bytes; ++i)
+        p[i] = 0xA5;
+    return p;
+}
+
+__declspec (noinline) void processAll (ZviaProcessor& z, std::vector<float>& x, std::vector<float>& y)
+{
+    for (std::size_t pos = 0; pos + 512 <= x.size(); pos += 512)
+    {
+        float* ch[2] { x.data() + pos, y.data() + pos };
+        z.process (ch, 2, 512);
+    }
+}
+
+__declspec (noinline) void prepareWith (ZviaProcessor& z, const ZviaConfiguration& c)
+{
+    z.prepare (kFs, 512, 2, c);
+}
+} // namespace
+
+TEST_CASE ("The engine needs little stack, whatever is switched on", "[zvia][realtime]")
+{
+    // The stack of a thread belongs to the host: a megabyte as a rule, less in some.
+    constexpr std::size_t kPaint = 512 * 1024;
+    const auto used = [] (const volatile unsigned char* low) {
+        std::size_t clean = 0;
+        while (clean < kPaint && low[clean] == 0xA5)
+            ++clean;
+        return (int) ((kPaint - clean) / 1024);
+    };
+    for (auto q : { QualityMode::Live, QualityMode::Standard })
+        for (auto engine : { ResynthesisEngine::Auto, ResynthesisEngine::Hnm })
+        {
+            const auto z = std::make_unique<ZviaProcessor>();
+            ZviaConfiguration c { q, 70.0, 1100.0 };
+            c.engine = engine;
+            const auto* low = paintStack (kPaint);
+            prepareWith (*z, c);
+            const int toPrepare = used (low);
+            ZviaParameters p;
+            p.correction.rescue = p.correction.rescueMemory = p.correction.smartNotes = true;
+            p.correction.transposeCents = 35.0;
+            p.formantContrast = 0.3;
+            for (auto& v : p.harmony.voices)
+                v.interval = 3;
+            z->setParameters (p);
+            auto x = vowel (kFs, 1.2, [] (double t) { return 200.0 * std::exp2 ((40.0 * std::sin (kTwoPi * 5.0 * t) + 200.0 * std::floor (t / 0.3)) / 1200.0); });
+            auto y = x;
+            low = paintStack (kPaint);
+            processAll (*z, x, y);
+            const int toProcess = used (low);
+            INFO (qualityName (q) << ", engine " << (int) engine << ": " << toPrepare << " KB of stack to prepare, " << toProcess << " to process");
+            CHECK (toProcess < 64);
+            CHECK (toPrepare < 128);
+        }
+}
+#endif
+
 TEST_CASE ("The ZVIA processor is block-size invariant and never allocates", "[zvia][realtime]")
 {
     auto render = [] (int block, std::size_t* allocations) {
-        ZviaProcessor z;
+        const auto owner = std::make_unique<ZviaProcessor>();
+        auto& z = *owner;
         z.prepare (kFs, 1024, 2, { QualityMode::Standard, 70.0, 1100.0 });
         ZviaParameters p;
         p.correction.vibratoDepthCents = 30.0;

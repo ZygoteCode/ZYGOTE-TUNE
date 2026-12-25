@@ -46,7 +46,9 @@ Share of the sung time on the note that was meant, 0.7.0 and now, without any ne
 - **Standard, High and Ultra keep the colour of the voice.** Moving a voice by whole periods weakens some of its harmonics, by an
   amount that can be calculated exactly from the voice itself; it is now given back, by a filter that turns no phase and so costs
   nothing in pitch accuracy. Distance between the harmonic envelopes of input and output, median over real singing: 1.6 - 2.0 dB
-  before, 1.3 - 1.5 dB now for corrections up to a tone, where an ideal shift measures 1.1 - 1.3. No added latency.
+  before, 1.3 - 1.5 dB now for corrections up to a semitone, where an ideal shift measures 1.1 - 1.3; an octave down 2.0 and 1.6. No added latency.
+- **Live keeps the colour of the voice in small corrections too.** The formants are put back in place from corrections of 20 cents on, and fully from 50
+  (before: 40 and 100). For a correction of 50 cents the same distance goes from 1.85 to 1.15 dB; the pitch pays less than a tenth of a cent for it.
 - **Cleaner note edges** in the same modes: the tuned voice fades into the dry signal outside the note, not on its edge, where two
   pitches used to beat.
 - **Less processor**: a minute of stereo singing at 48 kHz takes 29 % fewer cycles in Standard and 25 % fewer in Live than in 0.7.0, as the plug-in opens, Smart Notes

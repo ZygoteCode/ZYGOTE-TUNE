@@ -47,6 +47,7 @@ def main():
         for n in names:
             shutil.rmtree(RUNS / n, ignore_errors=True)
             (RUNS / f"{n}.ztn").unlink(missing_ok=True)
+    render = RENDER if a.dry else Path(shutil.copy2(RENDER, RUNS / "render.exe"))  # building the plug-in meanwhile changes nothing here
     py = [sys.executable, "-m"]
     processor = a.rehearse == "cpu"
     train = py + ["zt_ml.train_intent"] + (["--device", "cpu", "--d", "32", "--layers", "2"] if processor else []) + (["--fresh"] if a.rehearse else []) + (["--wait"] if a.wait else [])
@@ -57,8 +58,8 @@ def main():
     exam = lambda net, *sets: [(f"exam: {s}", py + ["zt_ml.exams", str(net), "--normal", "--sets", s] + where) for s in (sets if processor else [",".join(sets)])]
     bench = lambda script, *more: [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-I", str(ROOT / "Research" / "Python" / script), *more]
     # 0.7.0, the exact filter, and the network where it is used; with the key of the song set, and with none.
-    old, exact = f"{RENDER}::rescue=1", f"{RENDER}::rescue=1 rescueMemory=1 smartNotes=1"
-    normal, sure = f"{RENDER}::rescue=0", f"{RENDER}::smartNotes=1"
+    old, exact = f"{render}::rescue=1", f"{render}::rescue=1 rescueMemory=1 smartNotes=1"
+    normal, sure = f"{render}::rescue=0", f"{render}::smartNotes=1"
     free = lambda *engines: [e + " scale=0" for e in engines]
     song = lambda what, mode, *engines: (f"whole songs, {what}, {mode}", bench("run_song_benchmark.py", "--mode", mode, "--workers", "2", *engines))
     # name, commands that may run side by side, what they make, what it is made from
@@ -67,7 +68,7 @@ def main():
              ("never hurting a singer in tune", [("", py + ["zt_ml.calibrate", str(live)] + where)], live.with_name("safety.json"), [live]),
              ("weights for the plug-in", [("", py + ["zt_ml.export", str(live), str(weights)])], weights, [live, live.with_name("safety.json")]),
              ("weights for the studio", [("", py + ["zt_ml.export", str(studio), str(whole)])], whole, [studio]),
-             ("the same answers in the C++ engine", [(w.stem, [str(RENDER), "--check-model", str(w)]) for w in (weights, whole)], None, []),
+             ("the same answers in the C++ engine", [(w.stem, [str(render), "--check-model", str(w)]) for w in (weights, whole)], None, []),
              ("exams", exam(live, *(f"{s}-live-free" for s in ("people", "songs", "voices")), "corpus-free", "modern-free")
               + exam(studio, *(f"{s}-studio{f}" for s in ("people", "songs", "voices", "corpus", "modern") for f in ("", "-free"))), None, []),
              ("the real planner", [song("Rescue", m, old, exact, *free(old, exact, f"{exact} model={weights}")) for m in ("live", "standard")]

@@ -20,15 +20,15 @@ struct LiveFormants
     int hop = 256;                 // samples between two filter designs at 44.1 / 48 kHz (scaled with the rate)
     double smoothSeconds = 0.008;  // time constant of the log envelope
     double dipDb = 12.0;           // a harmonic counts at most this far below the mean of its neighbours
-    double fromCents = 40.0;       // pitch shift below which the formants are left where the engine puts them ...
-    double fullCents = 100.0;      // ... and above which they are fully put back
+    double fromCents = 20.0;       // pitch shift below which the formants are left where the engine puts them ...
+    double fullCents = 50.0;       // ... and above which they are fully put back (up to 0.7.0: 40 and 100)
     double trim = 1.0;             // share of the pitch drift of the moving filter that the engine takes back
 };
 
 /** Constants of what the voice engine gives back to its grains (GrainEqualiser). */
 struct GrainConstants
 {
-    double smoothSeconds = 0.003;             // time constant of the gains
+    double smoothSeconds = 0.012;             // time constant of the gains
     int centre = 124;                         // samples at 48 kHz: half the length of the zero-phase filter
     double soft = 0.25;                       // share of that half that fades out
     double fromCents = 5.0, fullCents = 15.0; // no correction this small loses anything ... and from here on all of it is given back

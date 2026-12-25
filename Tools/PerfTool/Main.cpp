@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -123,7 +124,8 @@ int main (int argc, char** argv)
             double cpu = 1.0e30, wall = 1.0e30;
             for (int rep = 0; rep < repeats; ++rep)
             {
-                ZviaProcessor z;
+                const auto owner = std::make_unique<ZviaProcessor>(); // large: never on the stack
+                auto& z = *owner;
                 ZviaParameters p;
                 p.correction.humanize = 0.3;
                 p.correction.vibratoDepthCents = 10.0;

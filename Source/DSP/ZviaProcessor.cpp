@@ -79,6 +79,11 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
         config.liveTracking = false;
         config.liveFormants.enabled = false;
     }
+    else if (config.sound070) // Live moved the formants with the corrections of up to 40 cents, and in part up to 100
+    {
+        config.liveFormants.fromCents = 40.0;
+        config.liveFormants.fullCents = 100.0;
+    }
 
     PitchAnalyzerSettings a;
     a.minHz = config.minHz;
@@ -634,7 +639,7 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
             const double ratio = centsToRatio (std::clamp (sh[0], -2400.0, 2400.0));
             live.process (ac, wetOut, ratio * envFilter.pitchTrim(), voiced ? fs / f0[0] : 0.0, voiced);
             // Resampling moves the formants with the pitch: put them where the formant ratio asks. A shift of
-            // a few tens of cents moves them by less than the ear resolves: that part is left as it is, and
+            // up to 20 cents moves them by less than the ear resolves: that part is left as it is, and
             // a small correction stays a pure delay line.
             if (config.liveFormants.enabled)
             {

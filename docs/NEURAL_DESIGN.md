@@ -257,8 +257,8 @@ uno, sono pareggi: fra le due note (0.46291 contro 0.46283) o fra le due «ultim
   meno facilmente di quanto si prenda (metà margine), così non sfarfalla.
 - **Studio** (`TakeReader`): i tratti che il pianificatore ha davvero tagliato, riletti dai due lati a ripresa finita.
 
-Tutto è dietro interruttori di ricerca spenti, senza parametri nel plug-in: l'uscita pubblicata non cambia di un bit (36 rendering e 546 piani uguali
-byte per byte alla 0.7.0).
+Un interruttore solo, SMART NOTES, acceso nelle istanze nuove e spento nelle sessioni salvate prima: a interruttore spento e con il suono della 0.7.0 l'uscita non cambia di un bit (36 rendering e
+546 piani uguali byte per byte).
 
 ## 6. Training
 

@@ -185,8 +185,9 @@ ridimensionabile (interfaccia vettoriale scalata), spiegazione di ogni controllo
   nativamente, Voice (PSOLA) e HNM tramite un filtro d'inviluppo allineato all'audio (nessuna latenza in più).
   In Auto il motore PSOLA resta attivo sulla voce pulita.
 - Dalla 0.5.0 funzionano anche in qualità **Live**, insieme a Formant e Preserve, senza latenza in più: i formanti
-  restano al loro posto anche trasponendo. Sotto i 40 cent di correzione il filtro resta spento (lo spostamento
-  dei formanti non si sentirebbe) e la correzione è una pura linea di ritardo.
+  restano al loro posto anche trasponendo. Sotto i 20 cent di correzione il filtro resta spento (lo spostamento
+  dei formanti non si sentirebbe) e la correzione è una pura linea di ritardo; da 50 in su il timbro è tutto al suo posto. Fino alla
+  0.7.0, e nelle sessioni salvate allora, le due soglie erano 40 e 100 cent.
 
 ## Limitatore di sicurezza (scheda OUTPUT)
 - **LIMITER** (attivo di default) e **Ceiling** (−12…0 dB, default −0.3 dB): dalla 0.4.0 è un limitatore

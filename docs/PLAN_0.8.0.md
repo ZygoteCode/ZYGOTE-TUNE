@@ -6,7 +6,7 @@ dopo avergli detto i minuti esatti. Per ogni punto: prima si misura quanto c'è 
 | # | Punto | Stato |
 |---|---|---|
 | 1 | Timbro dopo la correzione, Standard/High/Ultra | **fatto** (24 dic.): 2.0 → 1.4 dB, limite teorico 1.2; altezza invariata ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 7.3) |
-| 2 | Timbro nel Live | misurato: oltre mezza ottava il limite è il metodo. Per le correzioni di 20–100 cent si può scendere da 1.85 a 1.15 dB, al prezzo di 0.08 cent di precisione: **decisione del proprietario** |
+| 2 | Timbro nel Live | **fatto** (25 dic., sì del proprietario): a ±50 cent 1.85 → 1.15 dB, al prezzo di 0.08 cent di precisione; oltre mezza ottava il limite è il metodo |
 | 3 | Naturalezza (regolarità della voce) | bordi delle note migliorati (con il punto 1); con le note intelligenti i cambi inutili dentro una nota scendono da 1.70 a 1.10 al secondo (nessuna tonalità) |
 | 4 | Ascolto della base: tonalità, accordi, accordatura | motore **fatto** (25 dic.), senza rete: con la base e senza tonalità impostata 80.0 e 76.7 % contro 55.0 e 51.5 ([MATHEMATICAL_MODEL](MATHEMATICAL_MODEL.md) 4.3–4.4); riconosce anche la base che cambia tonalità; nel plug-in |
 | 5 | Dati: cantanti stonati veri | **letti** (25 dic.): Dai 2015 è un esame di 78 canzoni intere vere, che ha trovato una regressione e fatto salire il motore di 3–4 punti ([NEURAL_DESIGN](NEURAL_DESIGN.md) 3.1, 7.2); Belyk 2018 (CC0): letto e misurato, non usato nel training ([NEURAL_DESIGN](NEURAL_DESIGN.md) 4); il cantante simulato è regolato su poche misure di metà dei cantanti di Dai |

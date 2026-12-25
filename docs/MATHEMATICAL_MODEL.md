@@ -467,15 +467,16 @@ più un guadagno uguale a tutte le frequenze che conserva la potenza della voce,
 - **Un filtro che si muove non deve girare fasi.** A fase minima (come in 8.3 e 8.4) ogni variazione del guadagno ruota le armoniche, e l'altezza ne risente: 0.21 → 0.30 cent mediani
   a ±50. Il filtro è quindi **a fase zero**: 249 coefficienti simmetrici con gli ultimi 25 % sfumati, una FFT per disegno invece di tre. I suoi 124 campioni di ritardo (a 48 kHz) non si aggiungono: il
   motore PSOLA lavora 124 campioni in anticipo dentro la latenza che c'era già (`PsolaShifter::setAhead`). Con questo l'errore d'altezza è quello di prima (0.19–0.21 a ±50, 0.60 e 0.58 a ±300).
-- Un disegno ogni 256 campioni, per il grano che si sentirà quando il filtro sarà del tutto al suo posto (un disegno dopo) e con la correzione di quel momento; i guadagni si lisciano con τ = 3 ms. Fra 5 e
-  15 cent di correzione entra a poco a poco; sotto 5 il motore passa bit per bit.
+- Un disegno ogni 256 campioni, per il grano che si sentirà quando il filtro sarà del tutto al suo posto (un disegno dopo) e con la correzione di quel momento; i guadagni si lisciano con τ = 12 ms. Con 3 ms il timbro è lo
+  stesso (entro 0.03 dB), ma i guadagni ballano da un disegno all'altro e la voce diventa un po' meno periodica: note vere ferme e con vibrato, fotogrammi che somigliano per meno del
+  97 % al periodo prima 1.37 % nella 0.7.0, 1.47 con 3 ms, 1.42 con 12 (`run_period_meter.py`). Fra 5 e 15 cent di correzione entra a poco a poco; sotto 5 il motore passa bit per bit.
 
 Distanza mediana fra gli inviluppi (300–6000 Hz, sei brani vocadito, un passaggio), in dB. «Perfetto»: lo stesso misuratore su uno spostamento ideale.
 
 | cent | −1200 | −700 | −300 | −100 | −50 | −20 | +20 | +50 | +100 | +300 | +700 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | 0.7.0 | 1.96 | 2.01 | 1.98 | 2.02 | 1.64 | 0.97 | 0.91 | 1.66 | 1.92 | 2.51 | 2.70 |
-| 0.8.0 | 1.31 | 1.49 | 1.43 | 1.39 | 1.26 | 0.81 | 0.81 | 1.34 | 1.47 | 1.92 | 2.28 |
+| 0.8.0 | 1.63 | 1.50 | 1.45 | 1.40 | 1.27 | 0.83 | 0.82 | 1.38 | 1.48 | 1.92 | 2.29 |
 | perfetto | 0.73 | 0.89 | 1.18 | 1.19 | 1.10 | – | – | 1.17 | 1.31 | 1.75 | 2.08 |
 
 **La sfumatura verso l'originale.** Fino alla 0.7.0 il segnale corretto sfumava in quello secco al bordo di ogni nota, dove la voce è ancora forte: due altezze che battono. Dalla 0.5.0 i grani
@@ -578,9 +579,12 @@ minima della 8.3 lo riporta dove chiede il rapporto formantico `β`, senza laten
   una valle tra formanti).
 - **Toni senza armoniche** (fischi): `w = smoothstep(10·log₁₀(Σ_{h≥2} a_h² / a_1²), −40, −28)`: non hanno formanti da
   conservare e passano invariati.
-- **Piccole correzioni.** Con `κ = preserve·Δ`, sotto 40 cent il filtro è un'identità esatta e la correzione resta una
-  pura linea di ritardo; da 40 a 100 cent entra con uno smoothstep. Lo spostamento residuo dei formanti è al più di
-  46 cent (2.7 %), attorno alla soglia di percezione. I tratti non vocalizzati non sono mai filtrati.
+- **Piccole correzioni.** Con `κ = preserve·Δ`, sotto 20 cent il filtro è un'identità esatta e la correzione resta una
+  pura linea di ritardo; da 20 a 50 cent entra con uno smoothstep. Lo spostamento residuo dei formanti è al più di
+  23 cent (1.4 %), sotto la soglia di percezione. I tratti non vocalizzati non sono mai filtrati. Fino alla 0.7.0 (e nelle
+  sessioni salvate allora) le soglie erano 40 e 100 cent, il residuo 46 cent (2.7 %): una correzione di 50 cent, la più comune su un
+  cantante così così, lasciava i formanti quasi dove li portava l'altezza. Distanza fra gli inviluppi a ±50 cent 1.85 → 1.15 dB,
+  errore di altezza vero (misuratore a rapporti, sotto) 0.17 → 0.26 cent; a ±30 e a ±100 cent uguale.
 - **Intonazione.** Un filtro che cambia ruota la fase di ogni armonica: `Δφ_h` in un hop `T` sposta la sua frequenza di
   `Δφ_h/(2π h f T)`. La media pesata con `a_h² h²` (il peso con cui le armoniche fissano il periodo della forma d'onda)
   è lo scarto d'altezza che il filtro introdurrebbe: il rapporto di lettura viene moltiplicato per il suo inverso.

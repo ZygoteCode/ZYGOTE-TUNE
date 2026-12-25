@@ -41,11 +41,12 @@ struct Rendered
     std::size_t allocations = 0;
 };
 
-Rendered renderLive (std::vector<float> x, const ZviaParameters& p, bool formants = true, double fs = kFs)
+Rendered renderLive (std::vector<float> x, const ZviaParameters& p, bool formants = true, double fs = kFs, bool sound070 = false)
 {
     auto z = std::make_unique<ZviaProcessor>();
     ZviaConfiguration cfg { QualityMode::Live, 65.0, 1100.0 };
     cfg.liveFormants.enabled = formants;
+    cfg.sound070 = sound070;
     z->setParameters (p);
     z->prepare (fs, 512, 1, cfg);
     Rendered r;
@@ -258,11 +259,14 @@ TEST_CASE ("The Live formant filter leaves tones without harmonics and small cor
             CHECK (worst < 1.0e-5);
         }
 
-    // A correction of 30 cents stays a pure delay line.
-    const auto x = voice (1.0, 220.0 * centsToRatio (30.0));
+    // A correction of 15 cents stays a pure delay line; one of 30 does not since 0.8.0, but still does in a session of 0.7.0.
     ZviaParameters p;
     p.correction.retuneMs = 0.0;
+    auto x = voice (1.0, 220.0 * centsToRatio (15.0));
     CHECK (largestDifference (renderLive (x, p).out, renderLive (x, p, false).out) < 1.0e-5);
+    x = voice (1.0, 220.0 * centsToRatio (30.0));
+    CHECK (largestDifference (renderLive (x, p).out, renderLive (x, p, false).out) > 1.0e-3);
+    CHECK (largestDifference (renderLive (x, p, true, kFs, true).out, renderLive (x, p, false, kFs, true).out) < 1.0e-5);
 }
 
 TEST_CASE ("Live passes DC, and a sudden silence leaves no tail", "[live][formant][dc]")

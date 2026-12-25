@@ -556,7 +556,7 @@ Il resto delle volte non risponde. Soglia 0.95 con almeno 16 tratti cantati (0.8
 
 #### Qualità e vibrato
 
-Uscita su canto vero (`run_real_output_benchmark.py`, 20 brani vocadito, misuratore fisso della 0.4.1). Il Live è uguale alla 0.7.0 in ogni numero. Standard, 0.7.0 → ora:
+Uscita su canto vero (`run_real_output_benchmark.py`, 20 brani vocadito, misuratore fisso della 0.4.1). Standard, 0.7.0 → ora:
 
 | | distanza fra gli inviluppi | centri delle note | voicing perso | periodicità | errore di trasposizione, mediana |
 |---|---|---|---|---|---|
@@ -564,6 +564,9 @@ Uscita su canto vero (`run_real_output_benchmark.py`, 20 brani vocadito, misurat
 | hard | 0.92 → **0.81 dB** | 0.89 → 0.91 cent | 0.10 → 0.13 % | −0.0009 → −0.0012 | |
 | +300 cent | 2.47 → **1.90 dB** | | 0.71 → 0.86 % | −0.0018 → −0.0027 | 0.98 → 1.07 cent |
 | −300 cent | 2.04 → **1.43 dB** | | 0.88 → 0.93 % | −0.0056 → −0.0056 | 0.95 → 1.05 cent |
+
+**Live**, dove i formanti ora tornano al loro posto già con le correzioni da 20 a 50 cent (prima da 40 a 100): distanza fra gli inviluppi 0.98 → **0.84 dB** (naturale e hard), a ±50 cent 1.86 → **1.14** e 1.83 → **1.17**;
+centri delle note 2.66 → 2.62 cent, hard tune 0.80 → 0.83 cent mediani, frame oltre 25 cent 2.43 → 2.39 %, livello uguale. Errore di altezza vero (misuratore a rapporti) a ±50 cent 0.17 → 0.26 cent, a ±30 e ±100 lo stesso.
 
 High uguale entro 0.02 dB. **Il prezzo del timbro**: trasponendo di 300 cent, 0.05–0.15 % di fotogrammi in più al bordo delle note letti come non intonati, e un millesimo di periodicità. L'errore di trasposizione in più è del
 misuratore, che legge un'altezza diversa quando cambia il timbro (8.11): con quello che un timbro non inganna (`run_transposition_meter.py`) l'altezza è la stessa di prima.
