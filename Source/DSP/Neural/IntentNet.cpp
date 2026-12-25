@@ -131,7 +131,7 @@ struct IntentNet::Memory
     intent::Sums sums {};
     std::array<float, IntentModel::kKeys> evidence {};
     intent::Rows last {};
-    std::vector<float> keys, values, points, copies, logReal; // rings of kPast: attention, pointer, beliefs
+    std::vector<float> keys, values, points, copies, logReal; // rings of kPast: attention, pointer, beliefs; keys and points number by number
     std::vector<int> base;
     std::vector<float> back;                                  // what the last one tells the next round
     // Of the one going on
@@ -171,13 +171,14 @@ void IntentNet::prepare (std::shared_ptr<const IntentModel> m)
     }
     x.assign (d, 0.0f);
     a.assign (d, 0.0f);
-    b.assign (std::max<std::size_t> (3 * d, d + kPast), 0.0f);
+    b.assign (std::max<std::size_t> (3 * d, d + kPast), 0.0f); // three vectors, or one and a weight for every place
     c.assign (2 * d, 0.0f);
     begin (0x0AB5, false);
 }
 
 void IntentNet::begin (std::uint16_t pitchClasses, bool minor) noexcept
 {
+    next = 0;
     *song = Song {};
     song->scale = intent::Scale (pitchClasses, minor);
     for (auto& m : memory)
@@ -189,13 +190,21 @@ void IntentNet::begin (std::uint16_t pitchClasses, bool minor) noexcept
     }
 }
 
-void IntentNet::arrive (float gap, const SongFilter& filter) noexcept
+bool IntentNet::arrive (float gap, const SongFilter& filter) noexcept
 {
     if (model == nullptr)
-        return;
+        return true;
+    if (next == 0)
+        enter (gap, filter);
+    think (next, filter);
+    next = next + 1 < memory.size() ? next + 1 : 0;
+    return next == 0;
+}
+
+void IntentNet::enter (float gap, const SongFilter& filter) noexcept
+{
     const auto& net = *model;
     auto& s = *song;
-    const int d = net.d, size = d / net.heads;
     s.gap = gap;
     if (s.place == 0)
         net.start (s.scale.mask.data(), x.data());
@@ -212,87 +221,98 @@ void IntentNet::arrive (float gap, const SongFilter& filter) noexcept
     net.exact (known.data(), b.data());
     for (std::size_t i = 0; i < x.size(); ++i)
         x[i] += a[i] + b[i];
+}
 
-    const intent::Rows& ahead = filter.expected();
+void IntentNet::think (std::size_t l, const SongFilter& filter) noexcept
+{
+    const auto& net = *model;
+    auto& s = *song;
+    const int d = net.d, size = d / net.heads;
     const auto slot = (std::size_t) (s.place % kPast);
-    const int seen = (int) std::min<long long> (s.place + 1, kPast), before = (int) std::min<long long> (s.place, kPast - 1);
-    for (std::size_t l = 0; l < memory.size(); ++l)
+    const int seen = (int) std::min<long long> (s.place + 1, kPast), before = (int) std::min<long long> (s.place, kPast - 1), padded = (std::max (seen, before + 1) + 7) / 8 * 8;
+    // Weights of all the places there are: exp (w) over their sum, and nothing beyond `count`.
+    const auto shares = [padded] (float* w, int count) {
+        const float top = *std::max_element (w, w + count);
+        std::fill (w + count, w + padded, top - 100.0f);
+        for (int k = 0; k < padded; ++k)
+            w[k] -= top;
+        simd::exp (w, w, padded);
+        const float all = 1.0f / simd::sum (w, padded);
+        for (int k = 0; k < padded; ++k)
+            w[k] *= all;
+    };
+    auto& m = memory[l];
+    const auto& r = net.core[l];
+    std::array<float, IntentModel::kHabits> told {};
+    intent::learnHabits (m.sums, net, s.pitch, m.here.habits, told);
+    r.habits (told.data(), a.data());
+    for (std::size_t i = 0; i < x.size(); ++i)
+        x[i] += a[i];
+
+    // Attention of this place over itself and those before it. The keys are kept number by number, not place by place: all places at once.
+    intent::normalise (r.norm1, x.data(), a.data(), d);
+    r.qkv (a.data(), b.data());
+    std::copy_n (b.data() + 2 * d, d, m.values.data() + slot * (std::size_t) d);
+    intent::turn (b.data(), net.heads, size, s.place);
+    intent::turn (b.data() + d, net.heads, size, s.place);
+    for (int i = 0; i < d; ++i)
+        m.keys[(std::size_t) i * (std::size_t) kPast + slot] = b[(std::size_t) (d + i)];
+    const float scale = 1.0f / std::sqrt ((float) size);
+    for (int i = 0; i < d; ++i)
+        b[(std::size_t) i] *= scale;
+    float* weight = b.data() + d; // keys and values were copied: the rest of b is free
+    for (int h = 0; h < net.heads; ++h)
     {
-        auto& m = memory[l];
-        const auto& r = net.core[l];
-        std::array<float, IntentModel::kHabits> told {};
-        intent::learnHabits (m.sums, net, s.pitch, m.here.habits, told);
-        r.habits (told.data(), a.data());
-        for (std::size_t i = 0; i < x.size(); ++i)
-            x[i] += a[i];
-
-        // Attention of this place over itself and those before it.
-        intent::normalise (r.norm1, x.data(), a.data(), d);
-        r.qkv (a.data(), b.data());
-        std::copy_n (b.data() + 2 * d, d, m.values.data() + slot * (std::size_t) d);
-        intent::turn (b.data(), net.heads, size, s.place);
-        intent::turn (b.data() + d, net.heads, size, s.place);
-        std::copy_n (b.data() + d, d, m.keys.data() + slot * (std::size_t) d);
-        std::fill (a.begin(), a.end(), 0.0f);
-        const float scale = 1.0f / std::sqrt ((float) size);
-        float* weight = b.data() + d; // keys and values were copied: the rest of b is free
-        for (int h = 0; h < net.heads; ++h)
-        {
-            float top = -1.0e30f, sum = 0.0f;
-            for (int j = 0; j < seen; ++j)
-                top = std::max (top, weight[j] = scale * simd::dot (b.data() + h * size, m.keys.data() + (std::size_t) j * (std::size_t) d + h * size, size));
-            for (int j = 0; j < seen; ++j)
-                sum += weight[j] = std::exp (weight[j] - top);
-            for (int j = 0; j < seen; ++j)
-            {
-                const float* v = m.values.data() + (std::size_t) j * (std::size_t) d + h * size;
-                for (int i = 0; i < size; ++i)
-                    a[(std::size_t) (h * size + i)] += weight[j] / sum * v[i];
-            }
-        }
-        r.out (a.data(), b.data());
-        for (std::size_t i = 0; i < x.size(); ++i)
-            x[i] += b[i];
-        intent::think (r, d, x.data(), a.data(), b.data(), c.data());
-
-        intent::normalise (r.norm, x.data(), a.data(), d);
-        net.head (a.data(), m.here.out.data());
-        net.ask (a.data(), m.here.ask.data());
-        net.point (a.data(), m.here.point.data());
-        intent::setDegrees (filter.kinds(), m.here);
-        intent::findKey (net, s.scale.state, m.evidence, filter.keys(), m.here);
-
-        // The pointer: what was believed where the song went the same way.
-        intent::Rows copy {};
-        if (before > 0)
-        {
-            float top = -1.0e30f, sum = 0.0f;
-            for (int k = 1; k <= before; ++k)
-            {
-                const auto j = (std::size_t) ((s.place - k) % kPast);
-                top = std::max (top, b[j] = simd::dot (m.here.ask.data(), m.points.data() + j * IntentModel::kPoint, IntentModel::kPoint) / std::sqrt ((float) IntentModel::kPoint) + m.logReal[j]);
-            }
-            for (int k = 1; k <= before; ++k)
-            {
-                const auto j = (std::size_t) ((s.place - k) % kPast);
-                sum += b[j] = std::exp (b[j] - top);
-            }
-            for (int k = 1; k <= before; ++k)
-            {
-                const auto j = (std::size_t) ((s.place - k) % kPast);
-                for (int i = 0; i < IntentModel::kWindow; ++i)
-                    if (const int n = m.base[j] + i; n >= 0 && n < IntentModel::kRows)
-                        copy[(std::size_t) n] += b[j] / sum * m.copies[j * IntentModel::kWindow + (std::size_t) i];
-            }
-        }
-        float mass = 0.0f;
-        for (float p : m.last)
-            mass += p;
-        intent::expectNotes (m.here, s.scale, m.last, nullptr, copy, ahead, (int) (std::max_element (m.last.begin(), m.last.end()) - m.last.begin()), mass > 1.0e-3f);
-        if (l + 1 < memory.size())
-            for (std::size_t i = 0; i < x.size(); ++i)
-                x[i] += m.back[i];
+        simd::combine (weight, b.data() + h * size, m.keys.data() + h * size * kPast, kPast, size, padded);
+        shares (weight, seen);
+        simd::combine (a.data() + h * size, weight, m.values.data() + h * size, d, seen, size);
     }
+    r.out (a.data(), b.data());
+    for (std::size_t i = 0; i < x.size(); ++i)
+        x[i] += b[i];
+    intent::think (r, d, x.data(), a.data(), b.data(), c.data());
+
+    intent::normalise (r.norm, x.data(), a.data(), d);
+    net.head (a.data(), m.here.out.data());
+    net.ask (a.data(), m.here.ask.data());
+    net.point (a.data(), m.here.point.data());
+    intent::setDegrees (filter.kinds(), m.here);
+    intent::findKey (net, s.scale.state, m.evidence, filter.keys(), m.here);
+
+    // The pointer: what was believed where the song went the same way. Place j of the ring; this one is not among them.
+    intent::Rows copy {};
+    if (before > 0)
+    {
+        std::array<float, IntentModel::kPoint> ask {};
+        for (std::size_t i = 0; i < ask.size(); ++i)
+            ask[i] = m.here.ask[i] / std::sqrt ((float) IntentModel::kPoint);
+        const int places = s.place < kPast ? before : kPast;
+        simd::combine (weight, ask.data(), m.points.data(), kPast, IntentModel::kPoint, padded);
+        for (int k = 0; k < places; ++k)
+            weight[k] += m.logReal[(std::size_t) k];
+        if (places == kPast)
+            weight[slot] = *std::min_element (weight, weight + places) - 100.0f;
+        shares (weight, places);
+        for (int k = 0; k < places; ++k)
+        {
+            const float* from = m.copies.data() + k * IntentModel::kWindow;
+            const int low = m.base[(std::size_t) k];
+            if (low >= 0 && low + IntentModel::kWindow <= IntentModel::kRows)
+                for (int i = 0; i < IntentModel::kWindow; ++i)
+                    copy[(std::size_t) (low + i)] += weight[k] * from[i];
+            else
+                for (int i = 0; i < IntentModel::kWindow; ++i)
+                    if (const int n = low + i; n >= 0 && n < IntentModel::kRows)
+                        copy[(std::size_t) n] += weight[k] * from[i];
+        }
+    }
+    float mass = 0.0f;
+    for (float p : m.last)
+        mass += p;
+    intent::expectNotes (m.here, s.scale, m.last, nullptr, copy, filter.expected(), (int) (std::max_element (m.last.begin(), m.last.end()) - m.last.begin()), mass > 1.0e-3f);
+    if (l + 1 < memory.size())
+        for (std::size_t i = 0; i < x.size(); ++i)
+            x[i] += m.back[i];
 }
 
 void IntentNet::look (float pitch, float seconds, float steady, const Window& exact, Window& logp) const noexcept
@@ -330,7 +350,8 @@ void IntentNet::depart (float pitch, float seconds, float steady, const Window& 
         for (int k = 0; k < IntentModel::kWindow; ++k)
             if (const int n = lowest + k; n >= 0 && n < IntentModel::kRows)
                 m.last[(std::size_t) n] += real * q[(std::size_t) k];
-        std::copy (m.here.point.begin(), m.here.point.end(), m.points.begin() + (std::ptrdiff_t) (slot * IntentModel::kPoint));
+        for (std::size_t i = 0; i < m.here.point.size(); ++i)
+            m.points[i * (std::size_t) kPast + slot] = m.here.point[i];
         std::copy (q.begin(), q.end(), m.copies.begin() + (std::ptrdiff_t) (slot * IntentModel::kWindow));
         m.base[slot] = lowest;
         m.logReal[slot] = std::log (std::max (real, 1.0e-4f));

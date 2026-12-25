@@ -21,6 +21,7 @@ add_library(zygote_tune_dsp STATIC
     PitchCorrection/CorrectionPlanner.cpp
     PitchCorrection/MelodyDecoder.cpp
     PitchCorrection/SongFilter.cpp
+    PitchCorrection/SongKernels.cpp
     PitchCorrection/IntentDecoder.cpp
     PitchCorrection/KeyFinder.cpp
     Neural/IntentMath.cpp

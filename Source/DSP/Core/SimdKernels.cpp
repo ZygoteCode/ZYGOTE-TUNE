@@ -63,6 +63,27 @@ namespace
         return out;
     }
 
+    ZT_AVX2_TARGET float sumAvx2 (const float* x, int n) noexcept
+    {
+        __m256 s0 = _mm256_setzero_ps(), s1 = s0, s2 = s0, s3 = s0;
+        int i = 0;
+        for (; i + 32 <= n; i += 32)
+        {
+            s0 = _mm256_add_ps (_mm256_loadu_ps (x + i), s0);
+            s1 = _mm256_add_ps (_mm256_loadu_ps (x + i + 8), s1);
+            s2 = _mm256_add_ps (_mm256_loadu_ps (x + i + 16), s2);
+            s3 = _mm256_add_ps (_mm256_loadu_ps (x + i + 24), s3);
+        }
+        for (; i < n; i += 8)
+            s0 = _mm256_add_ps (_mm256_loadu_ps (x + i), s0);
+        const __m256 s = _mm256_add_ps (_mm256_add_ps (s0, s1), _mm256_add_ps (s2, s3));
+        __m128 h = _mm_add_ps (_mm256_castps256_ps128 (s), _mm256_extractf128_ps (s, 1));
+        h = _mm_add_ps (h, _mm_movehl_ps (h, h));
+        const float out = _mm_cvtss_f32 (_mm_add_ss (h, _mm_shuffle_ps (h, h, 1)));
+        _mm256_zeroupper();
+        return out;
+    }
+
     ZT_AVX2_TARGET void fftPassesAvx2 (double* r, double* i, const double* wr, const double* wi, int n) noexcept
     {
         // Twiddles 1, then 1 and -i, four points at a time: x + (-y) is x - y to the last bit.
@@ -214,9 +235,35 @@ namespace
         _mm256_zeroupper();
     }
 
+    // As many sums side by side as the processor can keep under way: every one is made of the same operations in the same order whatever their number.
     ZT_AVX2_TARGET void combineAvx2 (float* out, const float* c, const float* x, int stride, int count, int n) noexcept
     {
         int k = 0;
+        for (; k + 64 <= n; k += 64)
+        {
+            __m256 s0 = _mm256_setzero_ps(), s1 = s0, s2 = s0, s3 = s0, s4 = s0, s5 = s0, s6 = s0, s7 = s0;
+            const float* p = x + k;
+            for (int i = 0; i < count; ++i, p += stride)
+            {
+                const __m256 w = _mm256_broadcast_ss (c + i);
+                s0 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p), s0);
+                s1 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 8), s1);
+                s2 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 16), s2);
+                s3 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 24), s3);
+                s4 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 32), s4);
+                s5 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 40), s5);
+                s6 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 48), s6);
+                s7 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + 56), s7);
+            }
+            _mm256_storeu_ps (out + k, s0);
+            _mm256_storeu_ps (out + k + 8, s1);
+            _mm256_storeu_ps (out + k + 16, s2);
+            _mm256_storeu_ps (out + k + 24, s3);
+            _mm256_storeu_ps (out + k + 32, s4);
+            _mm256_storeu_ps (out + k + 40, s5);
+            _mm256_storeu_ps (out + k + 48, s6);
+            _mm256_storeu_ps (out + k + 56, s7);
+        }
         for (; k + 32 <= n; k += 32)
         {
             __m256 s0 = _mm256_setzero_ps(), s1 = s0, s2 = s0, s3 = s0;
@@ -234,13 +281,23 @@ namespace
             _mm256_storeu_ps (out + k + 16, s2);
             _mm256_storeu_ps (out + k + 24, s3);
         }
-        for (; k < n; k += 8)
+        if (k < n) // up to three times eight
         {
-            __m256 s = _mm256_setzero_ps();
+            const int more = n - k > 8 ? 8 : 0, last = n - k > 16 ? 16 : 0;
+            __m256 s0 = _mm256_setzero_ps(), s1 = s0, s2 = s0;
             const float* p = x + k;
             for (int i = 0; i < count; ++i, p += stride)
-                s = _mm256_fmadd_ps (_mm256_broadcast_ss (c + i), _mm256_loadu_ps (p), s);
-            _mm256_storeu_ps (out + k, s);
+            {
+                const __m256 w = _mm256_broadcast_ss (c + i);
+                s0 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p), s0);
+                s1 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + more), s1);
+                s2 = _mm256_fmadd_ps (w, _mm256_loadu_ps (p + last), s2);
+            }
+            _mm256_storeu_ps (out + k, s0);
+            if (more != 0)
+                _mm256_storeu_ps (out + k + 8, s1);
+            if (last != 0)
+                _mm256_storeu_ps (out + k + 16, s2);
         }
         _mm256_zeroupper();
     }
@@ -311,6 +368,13 @@ namespace
     {
         for (int k = 0; k < n; k += 8)
             _mm256_storeu_ps (y + k, _mm256_log_ps (_mm256_loadu_ps (x + k)));
+        _mm256_zeroupper();
+    }
+
+    ZT_AVX2_TARGET void expAvx2 (const float* x, float* y, int n) noexcept
+    {
+        for (int k = 0; k < n; k += 8)
+            _mm256_storeu_ps (y + k, _mm256_exp_ps (_mm256_loadu_ps (x + k)));
         _mm256_zeroupper();
     }
 
@@ -392,6 +456,18 @@ double interpolate12 (const double* t0, const double* t1, double fr, const doubl
     return v;
 }
 
+float sum (const float* x, int n) noexcept
+{
+#if ZT_X64
+    if (avx2)
+        return sumAvx2 (x, n);
+#endif
+    float s = 0.0f;
+    for (int i = 0; i < n; ++i)
+        s += x[i];
+    return s;
+}
+
 void combine (float* out, const float* c, const float* x, int stride, int count, int n) noexcept
 {
 #if ZT_X64
@@ -419,6 +495,19 @@ void log (const float* x, float* y, int n) noexcept
 #endif
     for (int k = 0; k < n; ++k)
         y[k] = std::log (x[k]);
+}
+
+void exp (const float* x, float* y, int n) noexcept
+{
+#if ZT_X64 && defined(_MSC_VER)
+    if (avx2)
+    {
+        expAvx2 (x, y, n);
+        return;
+    }
+#endif
+    for (int k = 0; k < n; ++k)
+        y[k] = std::exp (x[k]);
 }
 
 void exp (std::complex<double>* z, int n) noexcept

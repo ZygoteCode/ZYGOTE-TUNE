@@ -268,7 +268,22 @@ public:
     [[nodiscard]] KeyDetector::Result getKeyEstimate() const noexcept { return keyDetector.evaluate(); }
     void resetKeyDetection() noexcept { keyDetector.reset(); }
     /** For rescueMemory. model may be null: the exact filter alone. Allocates: not for the audio thread. */
-    void prepareIntent (std::shared_ptr<const IntentModel> model = nullptr) { intent.prepare (std::move (model)); }
+    void prepareIntent (std::shared_ptr<const IntentModel> model = nullptr)
+    {
+        intent.prepare (std::move (model));
+        intent.setPatient (true);
+    }
+    /** Between two frames, kThoughts times: a piece of the work that reading the song leaves at the end of a note, so that it never falls into one audio
+        block. What was not asked for is done at the beginning of push(): the answers do not depend on it. */
+    static constexpr int kThoughts = 4;
+    void think() noexcept
+    {
+        if (owed > 0)
+        {
+            --owed;
+            intent.work();
+        }
+    }
     /** What is known of the singer and of the song (for the session), and the song beginning with it. */
     [[nodiscard]] SongFilter::Memory rememberSong() const noexcept { return intent.remember(); }
     void beginSong (const SongFilter::Memory& m) noexcept { intent.begin (m); }
@@ -371,6 +386,8 @@ private:
     MelodyDecoder decoder;                    // Rescue: what the singer meant; it survives reset() (a stop)
     bool decoderReady = false;
     [[nodiscard]] int meantNote (long long i) noexcept;
+    [[nodiscard]] bool readsNow() const noexcept; // readsSong(), and no notes are given
+    void teach() noexcept;                        // the stretch up to `lastSung` is over: ended -> intent, once
     [[nodiscard]] double sinceTaught (long long i) const noexcept; // seconds from the end of that stretch to frame i
     void trackGuide() noexcept;               // newest guide frame -> its note path
     [[nodiscard]] NoteTracker::NoteSet guideNotes (long long i, bool entering) const noexcept; // what the guide allows at a frame
@@ -387,6 +404,9 @@ private:
     long long lastSung = -1;                  // newest frame meantNote() has seen
     long long stretchBegin = 0, sungAt = 0;   // input samples: where the stretch began, and that frame
     long long taughtEnd = -1;                 // last frame of the stretch intent learned last
+    bool taught = false;                      // the stretch going on is over, and learned
+    int owed = 0;                             // pieces of work left before the next frame
+    bool informed = false;                    // the stretch going on was judged with what the one before it taught
     std::vector<IntentDecoder::Stretch>* stretchLog = nullptr;
     IntentDecoder::Stretch ended;
     double loud = -200.0, quiet = -200.0;     // level before and inside a dip (syllables)

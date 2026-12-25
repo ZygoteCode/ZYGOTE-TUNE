@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -200,6 +201,25 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
     using Clock = std::chrono::steady_clock;
     double cost = 0.0;
     int stretches = 0;
+    // pieces: patient, every piece timed by itself after something else has been in the cache of the processor, as in the plug-in
+    std::array<std::pair<int, double>, 8> pieces {};
+    std::array<double, 8> longest {};
+    const bool patient = how.rfind ("pieces", 0) == 0;
+    std::vector<float> elsewhere (patient ? 2 << 20 : 0, 1.0f);
+    filter.setPatient (patient);
+    const auto inPieces = [&] {
+        while (filter.busy())
+        {
+            for (std::size_t i = 0; i < elsewhere.size(); i += 16)
+                elsewhere[i] += 1.0f;
+            const auto b = Clock::now();
+            const auto k = (std::size_t) std::countr_zero ((unsigned) filter.work());
+            const double took = std::chrono::duration<double, std::micro> (Clock::now() - b).count();
+            ++pieces[k].first;
+            pieces[k].second += took;
+            longest[k] = std::max (longest[k], took);
+        }
+    };
     for (std::size_t at = 0; at + 4 < x.size();)
     {
         filter.setKey ((std::uint16_t) x[at], x[at + 1] > 0.5f);
@@ -207,7 +227,7 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
         filter.reset();
         const auto n = (std::size_t) x[at + 3];
         at += 4;
-        const std::size_t wide = how.empty() || how == "alone" || how == "again" ? 5 : 53;
+        const std::size_t wide = how.empty() || how == "alone" || how == "again" || how == "pieces" ? 5 : 53;
         if (how == "again")
         {
             SongFilter::Memory m;
@@ -259,6 +279,7 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
             {
                 const auto keys = keysAt (at + 5);
                 filter.hear (&keys);
+                inPieces();
                 under = chroma (at + 29);
             }
             const SongFilter::Chroma* chord = wide > 5 ? &under : nullptr;
@@ -272,12 +293,17 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
             rows.insert (rows.end(), filter.expected().begin(), filter.expected().end());
             const auto a = Clock::now();
             filter.learn (x[at], x[at + 1], x[at + 2], chord);
+            inPieces();
             cost += std::chrono::duration<double, std::micro> (Clock::now() - a).count();
             ++stretches;
         }
     }
     std::ofstream out (outPath, std::ios::binary);
     out.write (reinterpret_cast<const char*> (rows.data()), (std::streamsize) (rows.size() * sizeof (float)));
+    if (patient)
+        for (std::size_t k = 0; k < pieces.size(); ++k)
+            if (pieces[k].first > 0)
+                std::printf ("piece %d: %d times, %.0f microseconds on average, %.0f at most\n", (int) k + 1, pieces[k].first, pieces[k].second / pieces[k].first, longest[k]);
     std::printf ("%d stretches, %.0f microseconds each\n", stretches, cost / std::max (stretches, 1));
     return 0;
 }

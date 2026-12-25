@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <utility>
 
 namespace zygote::tune
 {
@@ -67,6 +68,21 @@ public:
     /** The stretch is over, a passing one too. */
     void learn (const Stretch& s) noexcept;
 
+    /** With no key set what is learned from a stretch is a lot of work for a small audio block. Patient, learn() leaves it to work(), which does one piece of some
+        tens of microseconds every time it is called, the network last; until then the answers are those of before. */
+    void setPatient (bool shouldWait) noexcept;
+    void work() noexcept;
+    /** A stretch begins so long after the last one, before anything is asked of it: the network can think of it. */
+    void begins (double gap) noexcept
+    {
+        began = true;
+        gapNow = gap;
+    }
+    /** Not everything has been understood. */
+    [[nodiscard]] bool pondering() const noexcept { return filter.busy() || (patient && began && thinks() && ! (arrived && gapNow == arrivedAfter)); }
+    /** Everything was understood since this was last asked: the question may have another answer now. */
+    [[nodiscard]] bool hasNews() noexcept { return std::exchange (understood, false); }
+
     /** What learn() and decode() were last told (to compare with what the network was trained on). */
     [[nodiscard]] const Stretch& lastStretch() const noexcept { return last; }
     [[nodiscard]] const Stretch& lastLook() const noexcept { return look; }
@@ -101,7 +117,10 @@ private:
     std::array<bool, 2> deep { false, false };
     std::array<float, 2> guard = kGuard;
     bool arrived = false;     // the network knows of the stretch going on, which began this long after the one before:
-    double arrivedAfter = 0.0;
+    double arrivedAfter = -1.0;
+    bool patient = false, understood = false;
+    bool began = false;       // a stretch is going on, and began so long after the last one:
+    double gapNow = 0.0;
     Context context;
     int origin = 24; // the note (MIDI) pitches are counted from: a tonic
     bool prepared = false;

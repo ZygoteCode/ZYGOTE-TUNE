@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DSP/PitchCorrection/MelodyTables.h"
+#include "DSP/PitchCorrection/SongKernels.h"
 
 #include <algorithm>
 #include <array>
@@ -59,6 +60,17 @@ public:
     /** Pitches will be counted from another note: `semitones` is what has to be added to those told so far. A key follows (setKey). */
     void move (int semitones) noexcept;
 
+    /** With no key set what learn(), setBoldness() and hear() ask for is a lot of work for a small audio block. Patient, the filter only takes note, and work()
+        does it piece by piece, when it is called; until the last piece everything answers as before. finish() does all that is left. */
+    void setPatient (bool shouldWait) noexcept { patient = shouldWait; }
+    [[nodiscard]] bool busy() const noexcept { return due != 0; }
+    int work() noexcept; // which piece it was: Due
+    void finish() noexcept
+    {
+        while (busy())
+            work();
+    }
+
     /** A stretch is over: mean pitch, length, and how much of it rested (seconds). chord: what sounded under it. */
     void learn (float pitch, float seconds, float steady, const Chroma* chord = nullptr) noexcept;
 
@@ -66,8 +78,9 @@ public:
         stretch is over; otherwise `seconds` were heard so far and its pitch is still settling. chord: what sounds under it. */
     void look (float pitch, float seconds, bool over, Window& likelihood, Window& belief, const Chroma* chord = nullptr) const noexcept;
 
-    /** belief as in look(), of a singer nobody has heard yet. */
+    /** belief as in look(), of a singer nobody has heard yet: with no key set only after askFresh (true), which costs some work now and then. */
     void lookFresh (float pitch, float seconds, Window& belief) const noexcept;
+    void askFresh (bool shouldAnswer) noexcept;
 
     /** P (note) for what comes next, whoever sings and whatever the key. */
     [[nodiscard]] const Rows& expected() const noexcept { return coming; }
@@ -125,6 +138,10 @@ private:
     static constexpr int kSome = kTurns * ((kFree + 7) / 8 * 8); // with no key set every singer is weighed, at every distance from the key
     // With no key set: distances of the reference from the key, sevenths of a semitone; habits, for the vector kernels; states.
     static constexpr int kPlaces = kTurns * kFine, kRow = (kLevel + 7) / 8 * 8, kWandering = kMelodies * kPlaces * kRow;
+    static constexpr int kPath = songmath::kPaths / 2, kEdges = 4 * kPath + 1; // how far the reference walks at once; places where its paths differ: the outer ones, and all others
+    static_assert (kRow == songmath::kLanes);
+    /** Where P (state) of a melody and a place begins: the twelve keys of a mode side by side (SongKernels.h). */
+    [[nodiscard]] static constexpr std::size_t rowAt (int melody, int place) noexcept { return (std::size_t) (((melody / 12 * kPlaces + place) * 12 + melody % 12) * kRow); }
 
     /** So many rows of a number for every singer; on the heap, from prepare() on. */
     template <int rows>
@@ -188,10 +205,15 @@ private:
     using Places = std::array<double, kPlaces>;                           // ... for every distance of the reference
     [[nodiscard]] static int sungAs (int melody, int up) noexcept { return melody - melody % 12 + (melody % 12 + up + 12) % 12; }
     void begun (std::vector<float>& q) const noexcept;                    // P (state) before anything was sung, by anybody
-    void hearOn (std::vector<float>& q, const Turns& agrees) noexcept;    // with what the last stretch says: `verdict`; and how well it agrees with a track
-    void wander (std::vector<float>& q, int how, bool back) noexcept;     // one stretch on, or back; how: live, in a take
-    void stand (std::vector<double>& s, int how, bool back) noexcept;     // the same for who stands still: `verdict` heard, and the song may change key
+    /** With what the last stretch says (`saying`) and how well it agrees with a track. The sum of all, which wander() makes 1; -> everywhere. */
+    [[nodiscard]] float hearOn (std::vector<float>& q, const Turns& agrees, bool back) noexcept;
+    void wander (std::vector<float>& q, int how, bool back, float total) noexcept; // one stretch on (and what readBy() does), or back; how: live, in a take
+    void stand (std::vector<float>& s, int how, bool back) noexcept;      // the same for who stands still: `saying` heard, and the song may change key; -> byName
+    void standing (const std::vector<float>& s) noexcept;                 // s -> stood, P (state)
     void readBy (const std::vector<float>& q) noexcept;                   // q -> sungIn, turned_, places
+    void beginReading() noexcept;
+    void readGroup (int first, int x, const float* group) noexcept;       // of the twelve keys from `first` on, place x
+    void endReading() noexcept;
     void sayRaw() noexcept;                                               // sungIn -> said
     /** log of how much more usual than others the notes sung in this stretch are over what sounds, for every turn. */
     void witness (const Heard& h, Turns& says) noexcept;
@@ -202,14 +224,22 @@ private:
         every offset has one name only, and one sheet says all; -1 for every distance, a sheet for each number of semitones. */
     void decide (const std::array<float, kKeys>& byKey, int centre) noexcept;
     void describeNamed() noexcept;                                        // named, mass -> key, kind, facts, inTune
-    void chooseNamed (Some& some, bool linked) noexcept;                  // named, mass -> some
+    void chooseNamed (Some& some, bool linked) noexcept;                  // named, mass -> some:
+    void beginChoice (Some& some, bool linked) const noexcept;
+    void chooseSheet (Some& some, std::size_t u) noexcept;
+    void endChoice (Some& some) noexcept;
+    void chooseOn() noexcept;                                             // the sheets from `sheet` on -> drawn, and what is said of the song
     /** A whole take with no key set: named by itself, or by the backing track. */
     void nameTake (const std::vector<Heard>& take, int first, const std::vector<int>& from, std::vector<Reading>& out, std::vector<Sung>& notes);
-    void expectSinger() noexcept;                                         // what is believed before a note is sung -> prior, fresh
+    void expectSinger() noexcept;                                         // what is believed before a note is sung -> prior; with a key set, fresh
+    void expectFresh() noexcept;                                          // with none: fresh
+    enum Due { dueEvidence = 1, dueStill = 2, dueWalk = 4, dueSinger = 8, dueFresh = 16, dueNames = 32, dueChoice = 64 }; // the pieces, in the order in which they are done
+    void dueNow (int what) noexcept;
+    void hearStretch() noexcept;                                          // heard -> verdict or saying, agreed, last, past
     void hearOn (std::vector<double>& q) noexcept;                        // with a key set: P (state) with what the last stretch says, `verdict`
     void move (std::vector<double>& q, double renew, bool back) noexcept; // P (state), one stretch on, or back
     void readBy (const std::vector<double>& q) noexcept;                  // q -> post, each
-    void nameByOffset() noexcept;                                         // post -> byName
+    void nameByOffset (const std::vector<float>& p) noexcept;             // P (state) of who stands still -> byName
     void nameKeys (double at, std::array<float, kKeys>& likelier) const noexcept; // byName -> how much likelier than usual every key is, for a reference that is there
     void believe (const double* evidence) noexcept;                       // -> post, each
     void describe() noexcept;                                             // with a key set: post -> key, kind, facts, inTune
@@ -234,7 +264,14 @@ private:
     ByName byName {};                                           // of who stands still, who finds the key: P (key as it is sung, offset)
     std::vector<float> wanders, ahead_, lately;                 // P (state) of the singer who wanders, kRow habits for every place of every key; the next one; what a stretch says
     std::vector<float> atFirst, anywhere, leash;                // P (place, habits) before anything was sung; P (place | habits); how much a place counts for the names
-    std::vector<float> another;                                 // P (state) of one key, had the song changed
+    std::array<std::array<std::array<float, songmath::kPaths * kRow>, kEdges>, 2> paths {}; // on, back; place; from where; habits: how much of it
+    std::vector<float> saying;                                  // what the last stretch says of every state, a logarithm: melodies x padded singers, like the next three
+    std::vector<float> packed;                                  // room for `named` without what is nothing
+    std::vector<float> still, stood, mixed;                     // of who stands still: how well the song agrees; P (state); room
+    std::vector<float> priors, everywhere, before_;             // `prior`; P (melody, habits); room for the places a step has left
+    std::array<float, kRow> usualHabits {};                          // P (habits) before anything was sung
+    std::array<std::array<float, kFine>, kMelodies> wholeIn {}; // P (the key as it is sung, offset)
+    double readAll = 0.0, readNear = 0.0;
     std::vector<float> sungIn;                                  // P (state) by the key as it is sung
     using Turned = std::array<std::array<std::array<float, kFine>, kMelodies>, kTurns>;
     std::vector<Turned> turned_;                                // one, on the heap: and P (semitones from the key | it, offset)
@@ -261,10 +298,17 @@ private:
     std::array<std::vector<float>, kTurns> mass;                               // P (sheet, singer)
     std::array<bool, kTurns> believed {};                                      // whether there is anything in it: the others are not looked at
     std::vector<float> said;                                                   // P (singer, note of the octave) by the key as it is sung
-    Some drawn, fresh;
+    Some drawn, nextDrawn, fresh; // nextDrawn: takes the place of drawn when it is ready
+    int sheet = 0;
+    bool freshAsked = false;
     std::vector<Sung> past;     // ring of the notes that rested
     std::vector<float> compare; // how alike the last kContext of them and all those before are, rings of rings
     long long sungNotes = 0;    // how many there were
+    Heard heard;                // the last stretch,
+    Turns agreed {};            // how well it agrees with a track
+    float heardAll = 1.0f;      // the sum of `wanders` with it
+    int due = 0;                // Due: what is left to do
+    bool patient = false, asRead = false; // asRead: sungIn, turned_, places and byName are what is believed now
     Rows coming {};             // P (note) for what comes next
     std::array<float, kKeys> key {};
     std::array<float, kMelodyKinds> kind {};

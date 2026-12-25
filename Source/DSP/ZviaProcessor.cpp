@@ -114,6 +114,10 @@ void ZviaProcessor::prepare (double sampleRate, int /*maxBlockSize*/, int numCha
     const int hopIn = analyzer.getHopInputSamples();
     const int plannerLookahead = lookaheadFrames (config.quality);
     planner.prepare (fs, hopIn / fs, plannerLookahead);
+    for (std::size_t k = 0; k < thinkAt.size(); ++k)
+        thinkAt[k] = (int) (k + 1) * hopIn / ((int) thinkAt.size() + 1);
+    nextThought = 0;
+    sinceFrame = 0;
     if (! config.legacy041)
     {
         const auto known = planner.rememberSong();
@@ -233,6 +237,7 @@ void ZviaProcessor::reset() noexcept
     listener.reset();
     backing.restart(); // the key of the song stays known
     planner.reset();
+    sinceFrame = 0;
     psola.reset();
     live.reset();
     formants.reset();
@@ -508,9 +513,16 @@ void ZviaProcessor::process (float* const* io, int numChannels, int numSamples, 
                 }
             }
         }
+        if (++sinceFrame == thinkAt[nextThought])
+        {
+            planner.think();
+            nextThought = std::min (nextThought + 1, thinkAt.size() - 1);
+        }
         analyzer.pushSample (analysisHp.process (mono).hp);
         while (analyzer.popFrame (frame))
         {
+            sinceFrame = 0;
+            nextThought = 0;
             NoteOverride edit;
             double hostTime = 0.0;
             // The Studio capture keeps the analysis as measured, at the time it describes.

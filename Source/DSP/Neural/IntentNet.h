@@ -61,8 +61,8 @@ struct IntentModel
 /** Belief propagation, a round for every layer: which stretches are notes, which key, what habits this singer has, what comes
     next, which note it is; then again with what was understood. The same numbers as ML/zt_ml/intent.py, one stretch at a time.
 
-    arrive() when a stretch begins, look() at any moment of it, depart() when it is over. prepare() allocates, nothing else
-    does. arrive() costs one forward pass (some 10^5 to 10^6 multiplications, a few times a second), look() very little. */
+    arrive() when a stretch begins, until it says that it is done; look() at any moment of it; depart() when it is over. prepare() allocates, nothing
+    else does. All of arrive() is one forward pass (some 10^5 to 10^6 multiplications, a few times a second), look() very little. */
 class IntentNet
 {
 public:
@@ -80,8 +80,10 @@ public:
     /** Another song. mask: allowed pitch classes from the tonic, all twelve when nobody set a key. */
     void begin (std::uint16_t mask, bool minor) noexcept;
 
-    /** A stretch begins `gap` seconds after the last one. filter: what it knows before it. */
-    void arrive (float gap, const SongFilter& filter) noexcept;
+    /** A stretch begins `gap` seconds after the last one. filter: what it knows before it. One round for every call; true when it was the last one. */
+    [[nodiscard]] bool arrive (float gap, const SongFilter& filter) noexcept;
+    /** The next arrive() is the first one of a stretch again. */
+    void restart() noexcept { next = 0; }
 
     /** Log probabilities of the notes from round (pitch) - kReach on, for the stretch going on: pitch (semitones above the tonic),
         seconds and rest heard so far, log p (pitch | note) by the filter. Notes not allowed: -1e4. */
@@ -98,7 +100,11 @@ private:
     struct Memory; // of one round
     struct Song;   // of the song
 
+    void enter (float gap, const SongFilter& filter) noexcept;         // the last stretch, the pause after it and the filter -> x
+    void think (std::size_t round, const SongFilter& filter) noexcept; // one round
+
     std::shared_ptr<const IntentModel> model;
+    std::size_t next = 0; // the round arrive() does next
     std::vector<Memory> memory;
     std::unique_ptr<Song> song;
     std::vector<float> x, a, b, c;

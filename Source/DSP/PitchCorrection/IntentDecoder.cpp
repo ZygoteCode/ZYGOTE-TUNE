@@ -27,7 +27,7 @@ void IntentDecoder::reset() noexcept
         return;
     filter.reset();
     net.begin (context.mask, context.minor);
-    arrived = false;
+    arrived = began = understood = false;
 }
 
 void IntentDecoder::begin (const SongFilter::Memory& m) noexcept
@@ -36,16 +36,18 @@ void IntentDecoder::begin (const SongFilter::Memory& m) noexcept
         return;
     filter.begin (m);
     net.begin (context.mask, context.minor);
-    arrived = false;
+    arrived = began = understood = false;
 }
 
 void IntentDecoder::arrive (double gap) noexcept
 {
     if (! thinks() || (arrived && gap == arrivedAfter))
         return;
-    net.arrive ((float) gap, filter);
-    arrived = true;
+    if (gap != arrivedAfter)
+        net.restart();
     arrivedAfter = gap;
+    while (! net.arrive ((float) gap, filter)) {}
+    arrived = true;
 }
 
 void IntentDecoder::setContext (const Context& c) noexcept
@@ -61,10 +63,12 @@ void IntentDecoder::setContext (const Context& c) noexcept
         net.begin (c.mask, c.minor);
         arrived = false;
     }
+    filter.askFresh (c.rescue && c.learn < 1.0);
     if (const float bold = c.rescue ? (float) std::clamp (c.amount, 0.0, 1.0) : 0.0f; bold != filter.boldness())
     {
         filter.setBoldness (bold);
-        arrived = false; // the network reads it too
+        net.restart(); // the network reads it too
+        arrived = false;
     }
     origin = from;
     context = c;
@@ -95,9 +99,11 @@ void IntentDecoder::weigh (const Stretch& now, std::array<float, kAround>& logp)
     std::array<float, kAround> likelihood {};
     SongFilter::Chroma chord {};
     listen();
+    began = true;
+    gapNow = now.gap;
     filter.look (pitch, (float) now.seconds, false, likelihood, logp, chordOf (now, chord) ? &chord : nullptr);
     std::array<float, kAround> exact {};
-    const bool thinking = thinks();
+    const bool thinking = thinks() && (! patient || (arrived && gapNow == arrivedAfter)); // until the network has thought the filter answers alone
     if (thinking)
     {
         exact = logp;
@@ -211,6 +217,28 @@ int IntentDecoder::overrule (const Stretch& now, int nearest, int holding) noexc
     return r.note != nearest && r.odds > need ? r.note : nearest;
 }
 
+void IntentDecoder::setPatient (bool shouldWait) noexcept
+{
+    patient = shouldWait;
+    filter.setPatient (shouldWait);
+}
+
+void IntentDecoder::work() noexcept
+{
+    if (filter.busy())
+    {
+        filter.work();
+        understood = ! pondering();
+        return;
+    }
+    if (! patient || ! began || ! thinks() || (arrived && gapNow == arrivedAfter))
+        return;
+    if (gapNow != arrivedAfter)
+        net.restart();
+    arrivedAfter = gapNow;
+    arrived = understood = net.arrive ((float) gapNow, filter);
+}
+
 void IntentDecoder::learn (const Stretch& s) noexcept
 {
     const long long told = last.count + 1;
@@ -218,6 +246,8 @@ void IntentDecoder::learn (const Stretch& s) noexcept
     last.count = told;
     const float pitch = above (s.cents);
     SongFilter::Chroma chord {};
+    filter.finish();
+    began = false;
     listen();
     if (thinks())
     {

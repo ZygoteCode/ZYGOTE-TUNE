@@ -214,6 +214,9 @@ private:
 
     PitchAnalyzer analyzer;
     CorrectionPlanner planner;
+    std::array<int, CorrectionPlanner::kThoughts> thinkAt {}; // so many samples after a frame of the analysis the planner thinks: not in the same small block
+    std::size_t nextThought = 0;
+    int sinceFrame = 0;
     // A backing track in the side-chain: what it plays, its key and its tuning, which the note grid follows slowly.
     BackingListener listener;
     BackingHarmony backing;

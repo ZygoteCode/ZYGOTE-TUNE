@@ -83,6 +83,8 @@ void CorrectionPlanner::reset() noexcept
     for (auto& s : ring)
         s = Slot {};
     newest = -1;
+    owed = 0;
+    informed = false;
     wasVoiced = false;
     studioNote = -1;
     engineW = 0.0;
@@ -509,6 +511,28 @@ double CorrectionPlanner::sinceTaught (long long i) const noexcept
     return taughtEnd >= 0 && taughtEnd < i ? std::min ((double) (i - taughtEnd - 1) * hop, 10.0) : 1.0;
 }
 
+bool CorrectionPlanner::readsNow() const noexcept
+{
+    const bool played = (settings.midiMode == MidiMode::Target || settings.midiMode == MidiMode::TargetOctave) && held.any(); // the notes are given
+    return ! played && readsSong();
+}
+
+void CorrectionPlanner::teach() noexcept
+{
+    // Here passing notes count too: they are links of the melody. It is told how long each one rested.
+    const double lasted = (double) (lastSung - stretchStart + 1) * hop;
+    if (taught || stretchFrames <= 0.0 || lasted <= 0.03)
+        return;
+    const long long count = ended.count + 1;
+    ended = { stretchSum / stretchFrames, lasted, sinceTaught (stretchStart), stretchFrames * hop, stretchBegin, sungAt, count };
+    if (stretchLog != nullptr)
+        stretchLog->push_back (ended);
+    else if (readsNow())
+        intent.learn (ended);
+    taughtEnd = lastSung;
+    taught = true;
+}
+
 int CorrectionPlanner::meantNote (long long i) noexcept
 {
     const auto& s = slot (i);
@@ -541,35 +565,26 @@ int CorrectionPlanner::meantNote (long long i) noexcept
         }
     }
 
-    const bool played = (settings.midiMode == MidiMode::Target || settings.midiMode == MidiMode::TargetOctave) && held.any(); // the notes are given
-    const bool reading = ! played && readsSong();
-    const long long previous = lastSung, previousAt = sungAt;
-    lastSung = i;
-    sungAt = s.in.centreSample;
+    const bool reading = readsNow();
     if (i == runStart || s.noteNumber != stretchNote || syllable)
     {
         const double seconds = stretchFrames * hop;
         if (seconds > 0.06) // passing notes teach nothing
             decoder.learn (stretchSum / stretchFrames, seconds);
-        if (const double lasted = (double) (previous - stretchStart + 1) * hop; stretchFrames > 0.0 && lasted > 0.03)
-        {
-            // Here passing notes count too: they are links of the melody. It is told how long each one rested.
-            const long long count = ended.count + 1;
-            ended = { stretchSum / stretchFrames, lasted, sinceTaught (stretchStart), seconds, stretchBegin, previousAt, count };
-            if (stretchLog != nullptr)
-                stretchLog->push_back (ended);
-            else if (reading)
-                intent.learn (ended);
-            taughtEnd = previous;
-        }
+        teach();
+        taught = false;
         stretchNote = s.noteNumber;
         stretchStart = i;
         stretchBegin = s.in.centreSample;
         stretchSum = stretchFrames = 0.0;
+        informed = false;
+        intent.begins (sinceTaught (i));
         // The same note may go on: it only has to give way more easily now.
         if (i == runStart)
             meant = -1;
     }
+    lastSung = i;
+    sungAt = s.in.centreSample;
     // Pitch of the stretch so far and, with lookahead, of what follows. Its first 40 ms (a scoop) and the
     // frames where the pitch is on its way somewhere count little.
     const auto weightAt = [this] (long long k) {
@@ -617,7 +632,13 @@ int CorrectionPlanner::meantNote (long long i) noexcept
         if (guided.none() && meant >= 0 && age > 0.0)
             return meant;
     }
-    if (meant >= 0 && age > 0.0 && ((i - stretchStart) & 3) != 0 && (guided.none() || guided.test ((std::size_t) meant)))
+    // What the last stretch taught takes one or two frames to be understood (think). In Rescue a note that follows another without a breath waits for it: one
+    // answer 5 ms later, not two one after the other. In the normal mode the first answer is nearly always the nearest note, and stands.
+    const bool news = reading && intent.hasNews(), anew = age <= 0.0 || (news && ! informed);
+    if (reading && settings.rescue && meant >= 0 && ! informed && intent.pondering())
+        return meant;
+    informed = informed || news || (reading && ! intent.pondering());
+    if (meant >= 0 && age > 0.0 && ! news && ((i - stretchStart) & 3) != 0 && (guided.none() || guided.test ((std::size_t) meant)))
         return meant;
     long long ahead = i;
     for (long long k = i; k <= newest && voicedAt (k) && slot (k).noteNumber == s.noteNumber; ++k)
@@ -635,7 +656,7 @@ int CorrectionPlanner::meantNote (long long i) noexcept
         intent.setContext ({ root, (std::uint16_t) (((allowedMask() >> root) | (allowedMask() << (12 - root))) & 0xFFF), minorKey, chordMask(), settings.rescue, clamp01 (settings.rescueAmount),
                              clamp01 (settings.rescueLearn) });
     if (! settings.rescue)
-        return meant = intent.overrule (now, s.noteNumber, age > 0.0 ? meant : -1);
+        return meant = intent.overrule (now, s.noteNumber, anew ? -1 : meant);
     MelodyDecoder::Settings d;
     d.amount = clamp01 (settings.rescueAmount);
     d.tonal = settings.scaleMask != 0xFFF && settings.midiMode != MidiMode::Scale; // no key: only the learned habits
@@ -650,7 +671,7 @@ int CorrectionPlanner::meantNote (long long i) noexcept
     // costs, not only which note is likelier: a note far from the voice, taken from the first moments, is not held for the rest of the syllable.
     const double hold = clamp01 (settings.rescueHold), late = smoothstep (age, 0.06, 0.5);
     const double need = reading ? 0.03 + 0.55 * hold * late : 1.2 * std::pow (1.0 + 10.0 * hold, late);
-    if (meant < 0 || (note != meant && better > need))
+    if (meant < 0 || (note != meant && better > (reading && anew && age > 0.0 ? 0.0 : need)))
         meant = note;
     return meant;
 }
@@ -951,6 +972,9 @@ void CorrectionPlanner::registerSwitch (long long i) noexcept
 
 bool CorrectionPlanner::push (const PitchFrame& in, CorrectionFrame& out, const NoteOverride& edit) noexcept
 {
+    while (owed > 0)
+        think();
+    owed = intent.ready() && readsSong() ? kThoughts : 0;
     ++newest;
     auto& s = slot (newest);
     s.in = in;
@@ -1019,6 +1043,8 @@ void CorrectionPlanner::decide (long long i, CorrectionFrame& out) noexcept
     const double baseFormant = std::exp2 (std::clamp (settings.formantShiftCents, -2400.0, 2400.0) / 1200.0);
     if (! voiced)
     {
+        if (wasVoiced && ! wild && readsNow())
+            teach(); // understood by the time the next note begins
         wasVoiced = false;
         studioNote = -1;
         prevShift *= aFast;
