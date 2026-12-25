@@ -8,6 +8,7 @@ there were trained on 24 December 2026 (25 minutes on an RTX 2060) and passed th
 
 | File | What it is |
 |---|---|
+| `build_people.py` | an exam of real people: 78 recordings of two whole songs, the melody found from what 39 singers agree on |
 | `build_backing.py`, `zt_ml/backing.py`, `synth.py`, `backing_fit.py`, `backing_exam.py` | the same songs with their accompaniment, a band of synthetic instruments that plays them, what the plug-in learns of key and chords from what its listener hears, and the exam |
 | `build_corpus.py`, `zt_ml/corpus.py`, `midi.py` | the bank of real melodies, from the public-domain scores of PDMX; what is in the exams is taken out |
 | `zt_ml/melody.py`, `singer.py`, `hearing.py` | generated songs, singers who miss notes, and what the plug-in hears of them; in batches on the training device |

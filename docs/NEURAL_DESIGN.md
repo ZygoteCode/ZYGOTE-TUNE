@@ -91,6 +91,15 @@ E_k(n) = ½ s D_k(n) + ½ √s Σ_m P(m | y_l, stato) T_k(n | m)          m: la 
 - **il prior dice com'è un cantante prima che canti**, ed è ciò che l'utente ha detto con **Rescue Amount** (`b`, da 0 a 1): `(1 − b)·chiunque + b·chi ha
   bisogno di Rescue`. Nella seconda folla gli intonati sono metà, gli scarti ovunque, gli errori più grandi. I cantanti simulati vengono dalle stesse
   due folle e la rete legge `b`: in modalità normale (`b = 0`) nessuno ha detto niente, e si presume che chi canta canti bene;
+- **il riferimento di chi canta si muove** (dopo le prime reti; 25 dicembre). Su 78 registrazioni vere di 39 persone che cantano da sole (`ML/build_people.py`) si sposta di
+  0.9 semitoni nel corso di una canzone (mediana; oltre 2.3 in una su dieci). Lo scarto non è più una costante dimenticata piano piano, ma **cammina**: da un tratto al
+  prossimo si allarga di 0.07 semitoni, e con probabilità 0.01 (0.002 a ripresa finita) tutto ricomincia. La somma progressiva diventa un passo di filtro di Markov, avanti
+  dal vivo e avanti-indietro in studio. Tonalità impostata, persone vere: 91.3 → 94.2 % dal vivo (0.7.0: 92.2), 93.3 → 96.9 in studio (93.7);
+- **senza tonalità la cerca chi sta fermo, le note le legge chi cammina.** Un cantante libero di camminare spiegherebbe qualunque tonalità (provato: −8 punti). Si tengono due
+  posteriori sugli stessi tratti: quella di chi sta fermo dà P(tonalità), quella di chi cammina, data la tonalità, dà le note, con lo stesso calcolo di una base
+  ascoltata (MATHEMATICAL_MODEL, 4.4). **Trovata la tonalità la canzone la tiene**: appena le sue note sono credute oltre 0.6, dei nomi un semitono sotto, uguali e un
+  semitono sopra si tengono quelli con cui la canzone resta dov'era, ovunque vada il cantante. Persone vere senza tonalità: 80.3 → 84.5 % dal vivo, 86.0 → 89.4 in studio
+  (0.7.0: 67.3 e 70.5). Sulle canzoni e voci simulate, che si muovono poco, fra −0.2 e +0.4;
 - **senza tonalità ogni nota tiene un nome solo.** Lo scarto si conosce solo su un cerchio: chi canta 55 cent sotto è anche 45 sopra nella tonalità
   accanto, e i nomi delle note saltavano dall'una all'altra. Entro 25 cent, e finché del cantante si sa poco, vale il nome più vicino; oltre, si tiene il
   lato da cui il cantante ci è arrivato, fino a 75 cent. Chi è a metà fra due semitoni guadagna fino a 19 punti; nessuna canzone su 240 di cantanti
@@ -106,11 +115,11 @@ E_k(n) = ½ s D_k(n) + ½ √s Σ_m P(m | y_l, stato) T_k(n | m)          m: la 
 - **la stessa nota venti volte non sono venti prove**: con la tonalità impostata una nota ripetuta conta un quarto (un salmo su un tono solo faceva
   sembrare calante chi cantava giusto). Senza tonalità conta per intero: è lei a dire la tonalità;
 - **chi pesa la nota in corso**: con la tonalità, 32 stati estratti a passi regolari della cumulata bastano (sommarli tutti non cambia niente); senza,
-  48 melodie si dividono quei 32 e sulle registrazioni si perdono 1.5 punti: lì si sommano tutti i 147 cantanti, ognuno con le note che ci si
-  aspetta da lui in tutte le tonalità insieme. Ciò che si sa del cantante (scarto, intervalli, errore, quanto è intonato) è sempre esatto.
+  48 melodie si dividono quei 32 e sulle registrazioni si perdono 1.5 punti: lì si sommano tutti i 147 cantanti, a ognuno dei cinque spostamenti da −2 a +2 semitoni,
+  con le note che ci si aspetta da loro in tutte le tonalità insieme. Ciò che si sa del cantante (scarto, intervalli, errore, quanto è intonato) è sempre esatto.
 
 Non impara niente e non ha bisogno di training: **è il motore che il plug-in usa anche senza rete**. A ripresa finita la somma si fa dai due lati
-(`SongFilter::readTake`), e ciò che viene dopo un tratto conta senza il legame con lui, altrimenti la sua stessa altezza tornerebbe indietro per quella
+(`SongFilter::readTake`, che tiene lo stato di un tratto ogni 32 e rifà gli altri), e ciò che viene dopo un tratto conta senza il legame con lui, altrimenti la sua stessa altezza tornerebbe indietro per quella
 strada. Le costanti sono state riviste su melodie di training con il simulatore corretto: ottimo piatto, nessuna sposta più di 0.3 punti.
 
 ### 3.2 La rete — `IntentNet`, `ML/zt_ml/intent.py`
@@ -347,6 +356,18 @@ tenuta per costo (3.1), le cui soglie sono state scelte su 150 melodie di traini
 **Il motore sa quanto è sicuro.** Probabilità che dichiara per la nota scelta, e quanto spesso è giusta davvero, sulle 91 registrazioni (Live, tonalità): 0.36 → 0.34,
 0.46 → 0.43, 0.55 → 0.55, 0.65 → 0.67, 0.75 → 0.73, 0.85 → 0.84, 0.96 → 0.93. Appiattire le sue risposte le peggiora: gli sbagli che restano non vengono da troppa
 sicurezza.
+
+**Persone vere** (25 dicembre, `ML/build_people.py`). Gli esami di sopra sono voci vere storte ad arte o cantanti simulati. Qui 39 persone, allenate e no, cantano due canzoni
+intere come sanno (Dai, Mauch, Dixon 2015): 78 registrazioni, 193 000 domande. La raccolta non ha partitura: la melodia è quella su cui i cantanti concordano (97 e 93 % di
+loro ha ogni nota). Il filtro di prima, con la tonalità impostata, dal vivo **perdeva 0.9 punti contro la 0.7.0** (da −2.3 a +0.2): nessun esame simulato lo mostrava. Causa: il
+riferimento che si muove (3.1). Quota del tempo sulla nota intesa:
+
+| | 0.7.0 | filtro di prima | filtro di ora |
+|---|---|---|---|
+| dal vivo, tonalità impostata | 92.2 | 91.3 | **94.2** |
+| ripresa intera, tonalità impostata | 93.7 | 93.3 | **96.9** |
+| dal vivo, nessuna tonalità | 67.3 | 80.3 | **84.5** |
+| ripresa intera, nessuna tonalità | 70.5 | 86.0 | **89.4** |
 
 ### 7.3 Che cosa aggiungono le reti
 Le due reti del 24 dicembre. Differenza **dal plug-in senza rete**, e sotto dalla 0.7.0:

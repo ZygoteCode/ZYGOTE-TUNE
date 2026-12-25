@@ -70,8 +70,8 @@ def replay_set(name):
     return [(n, {k: v[torch.as_tensor(who == i)] for k, v in t.items()}) for i, n in enumerate(names)]
 
 
-SETS = {f"{s}-{m}": functools.partial(replay_set, f"{s}-{m}") for s in ("voices", "songs") for m in ("live", "standard", "live-free", "standard-free")}
-SETS |= {f"{s}-studio{f}": functools.partial(lambda k: whole_take(replay_set(k)), f"{s}-live{f}") for s in ("voices", "songs") for f in ("", "-free")}
+SETS = {f"{s}-{m}": functools.partial(replay_set, f"{s}-{m}") for s in ("voices", "songs", "people") for m in ("live", "standard", "live-free", "standard-free")}
+SETS |= {f"{s}-studio{f}": functools.partial(lambda k: whole_take(replay_set(k)), f"{s}-live{f}") for s in ("voices", "songs", "people") for f in ("", "-free")}
 SETS |= {"corpus": corpus_set, "corpus-studio": lambda: corpus_set(studio=True), "corpus-free": lambda: corpus_set(free=True)}
 
 

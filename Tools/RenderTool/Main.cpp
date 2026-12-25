@@ -186,7 +186,7 @@ int checkModel (const std::string& path)
     each and pitch and seconds of a look at it; out, for each: keys, facts, the kind of melody and the
     singer in tune, likelihood of the look, likelihood and belief of the stretch, what was expected of it. */
 /** how: "" as it is sung, "track" with a backing track (48 more numbers a stretch: log P (key), what sounded under the stretch and under the part of it
-    the question had heard), "take" the same read as a whole take. */
+    the question had heard), "take" the same read as a whole take, "alone" a whole take without a track. */
 int filterFile (const std::string& inPath, const std::string& outPath, const std::string& how)
 {
     std::ifstream in (inPath, std::ios::binary | std::ios::ate);
@@ -205,7 +205,7 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
         filter.reset();
         const auto n = (std::size_t) x[at + 3];
         at += 4;
-        const std::size_t wide = how.empty() ? 5 : 53;
+        const std::size_t wide = how.empty() || how == "alone" ? 5 : 53;
         const auto chroma = [&x] (std::size_t from) {
             SongFilter::Chroma c {};
             std::copy_n (x.begin() + (std::ptrdiff_t) from, 12, c.begin());
@@ -216,13 +216,14 @@ int filterFile (const std::string& inPath, const std::string& outPath, const std
             std::copy_n (x.begin() + (std::ptrdiff_t) from, k.size(), k.begin());
             return k;
         };
-        if (how == "take")
+        if (how == "take" || how == "alone")
         {
+            const bool track = how == "take";
             std::vector<SongFilter::Heard> take;
-            const auto keys = keysAt (at + (n - 1) * wide + 5);
+            const auto keys = track ? keysAt (at + (n - 1) * wide + 5) : filter.keys();
             for (std::size_t j = 0; j < n; ++j, at += wide)
-                take.push_back ({ x[at], x[at + 1], x[at + 2], true, chroma (at + 29) });
-            filter.hear (&keys);
+                take.push_back ({ x[at], x[at + 1], x[at + 2], track, track ? chroma (at + 29) : SongFilter::Chroma {} });
+            filter.hear (track ? &keys : nullptr);
             for (const auto& r : filter.readTake (take))
             {
                 rows.insert (rows.end(), r.keys.begin(), r.keys.end());

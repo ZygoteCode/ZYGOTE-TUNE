@@ -62,6 +62,9 @@ REPEATED = 0.25                                           # with a key set, how 
 CONTEXT, TOLERANT, NOVEL, TRUST = 6, 0.2, 0.2, 0.9        # notes compared; what a note that differs still counts; how much of a match new music is worth; at most
 RHYTHM = 0.35                                             # how much the lengths of two notes that agree may differ (one sigma of the logarithm)
 REST, FULL, STRANGE, FLOOR = 0.01, 0.15, 0.06, 0.06   # seconds of rest that say nothing, and everything; share of stretches that are anything; semitones
+WALK = 0.07                                               # semitones the reference of a singer moves from stretch to stretch
+ANEW = (0.01, 0.002)                                      # how likely somebody else might as well be singing from here on: live, and in a take that is over
+FIRM = 0.6                                                # with no key set, how sure the notes of the key must be to be kept
 AGREES = 0.25                                             # how much it counts, for the names of the notes, that they agree with a backing track
 AT_ONCE = {"cuda": 8192, "cpu": 256}                  # stretches computed together: what fits in memory, or in the cache
 HALF = {"cuda"}                                       # where the large tables are in half precision (training); the exams want what the plug-in computes
@@ -144,6 +147,53 @@ def _running(v, weight, start, causal):
     return out
 
 
+@functools.lru_cache(maxsize=8)
+def _steps(device, dtype, free):
+    """How the offset moves from one stretch to the next, in sevenths of a semitone: to, from. With no key set over the edge of the circle too: once down, not at
+    all, once up."""
+    n = FINE if free else 4 * FINE + 1
+    apart = torch.arange(n)[:, None] - torch.arange(n)[None]
+    ways = torch.stack([torch.exp(-0.5 * ((apart + n * turn) / FINE / WALK) ** 2) for turn in ((-1, 0, 1) if free else (0,))])
+    return (ways / ways.sum((0, 1), keepdim=True)).to(device, dtype)
+
+
+def _walking(v, weight, start, free, causal):
+    """As _running(), for a singer whose reference moves: from stretch to stretch the offset walks a little, and now and then somebody else might as well
+    be singing. A forward pass, and one from the end for the studio."""
+    B, J, N = v.shape
+    n = FINE if free else 4 * FINE + 1
+    P, L = N // (n * len(STRETCH) * len(ERROR)), len(STRETCH) * len(ERROR)
+    ways = _steps(v.device, v.dtype, free)
+    anybody, renew = torch.softmax(start.expand(B, 1, N)[:, 0], -1), ANEW[0 if causal else 1]
+
+    def move(q, back):
+        """P(state) one stretch on; back: how well what comes after agrees with every state, one stretch before."""
+        if back:
+            anew = (anybody * q).sum(1, keepdim=True)
+            if free:                                                             # a semitone up is the same song in the next key
+                q = q.reshape(B, SORTS, 2, 12, n, L)
+                q = torch.stack([torch.roll(q, 1, 3), q, torch.roll(q, -1, 3)]).reshape(3, B, P, n, L)
+            q = torch.matmul(ways.transpose(1, 2)[:, None, None], q.reshape(-1, B, P, n, L)).sum(0)
+        else:
+            anew = anybody
+            q = torch.matmul(ways[:, None, None], q.reshape(B, P, n, L))         # turns, B, P, n, L
+            if free:
+                q = q.reshape(3, B, SORTS, 2, 12, n, L)
+                q = torch.roll(q[0], -1, 3) + q[1] + torch.roll(q[2], 1, 3)
+        return (1 - renew) * q.reshape(B, N) + renew * anew
+
+    def go(places, q, back=False):
+        out = torch.empty_like(v)
+        for j in places:
+            out[:, j] = torch.log(q + 1e-30)
+            says = v[:, j] * weight[:, j, None]
+            q = q * torch.exp(says - says.amax(1, keepdim=True))
+            q = move(q / q.sum(1, keepdim=True).clamp(min=1e-30), back)
+        return out
+    before = go(range(J), anybody)
+    return before if causal else before + go(reversed(range(J)), torch.full_like(anybody, 1.0 / N), True)
+
+
 def _put(pitch, centre, sharp, offset, factor, small):
     """How near every singer would put the notes around a pitch: the notes, and (1 + z^2 / 5)^-3 with z in units of their error, a Student's t
     with 5 degrees of freedom (..., WINDOW, singers). These are the largest tables of the whole training: one product of small matrices
@@ -179,8 +229,10 @@ def _turned_by(post, d, near, m, track, w, singers, bold, causal):
     every = torch.stack(usual).sum(0)
     out, total = [], 0.0
     for u in range(-2, 3):
-        agree = (q * torch.exp(track["chord"]).gather(2, (m - u) % 12)).sum(2).clamp(min=1e-3).log()                                       # B, J
-        agree = _running(agree[..., None], w * AGREES, agree.new_zeros(B, 1, 1), causal)[..., 0]
+        agree = q.new_zeros(B, J)
+        if track["chord"] is not None:
+            agree = (q * torch.exp(track["chord"]).gather(2, (m - u) % 12)).sum(2).clamp(min=1e-3).log()                                   # B, J
+            agree = _running(agree[..., None], w * AGREES, agree.new_zeros(B, 1, 1), causal)[..., 0]
         kind = (root % KEYS) // 12 * 12 + (root % 12 - u) % 12
         how = (track["key"][:, :, kind] - prior[root % KEYS] + agree[..., None])[..., None] + torch.log(usual[u + 3] / every)[:, None, None]
         out.append((torch.full((B, J, FINE), u, device=device), how))
@@ -188,6 +240,34 @@ def _turned_by(post, d, near, m, track, w, singers, bold, causal):
     out = [(u, torch.exp(h - top)) for u, h in out]
     total = sum((post * h).sum((2, 3), keepdim=True) for _, h in out)
     return [(u, h / total.clamp(min=1e-12)) for u, h in out]
+
+
+def _named(p, turn):
+    """P(key) by the names of the notes. p: P(first name of the key, offset) (..., KEYS, FINE); turn: by how many semitones the names move (..., FINE)."""
+    root = torch.arange(KEYS, device=p.device)
+    return p.gather(-2, (root - root % 12)[:, None] + (root[:, None] + turn[..., None, :]) % 12).sum(-1)
+
+
+def _side(where, known, both):
+    """The offset as the notes are named by it (B, J). where: on its circle; known: how well (0 to 1); both: P(first name of the key, singer) (B, J, KEYS, S).
+    Once the song has a key it keeps it, wherever the singer goes: the offset is the one with which the notes go on having the same names."""
+    B, J = where.shape
+    sure = (where.abs() < SURE) | (known < KNOWN)
+    entry = (torch.where(sure, torch.arange(J, device=where.device), -1).cummax(1).values + 1).clamp(max=J - 1)                              # since when it is not
+    other = ~sure & (torch.sign(where) != torch.sign(where.gather(1, entry)))
+    near = where - torch.where(other, torch.sign(where), 0.0)
+    if FIRM >= 1:
+        return near
+    p, level = both.reshape(B, J, KEYS, FINE, -1).sum(4), (torch.arange(FINE, device=where.device) + 0.5) / FINE - 0.5
+    notes = lambda k: k[:, :12] + torch.roll(k[:, 12:], 3, 1)                    # a major key and its relative minor have the same
+    was, turns, out = torch.full((B, KEYS), 1.0 / KEYS, device=where.device, dtype=where.dtype), torch.zeros_like(where[:, 0]), torch.empty_like(where)
+    for j in range(J):
+        like = torch.stack([(notes(_named(p[:, j], torch.round(where[:, j, None] + turns[:, None] + d - level).long())) * notes(was)).sum(1) * (1.0 if d == 0 else 0.5) for d in (0, -1, 1)])
+        d = torch.tensor([0.0, -1.0, 1.0], device=where.device, dtype=where.dtype)[like.argmax(0)]
+        out[:, j] = torch.where(notes(was).amax(1) > FIRM, where[:, j] + turns + d, near[:, j])
+        turns = torch.round(out[:, j] - where[:, j])
+        was = _named(p[:, j], torch.round(out[:, j, None] - level).long())
+    return out
 
 
 def _some(y, dur, steady, there, mask, minor, bold, heard, seconds, free, causal, track=None):
@@ -247,7 +327,7 @@ def _some(y, dur, steady, there, mask, minor, bold, heard, seconds, free, causal
     else:
         t = joint.gather(2, step.reshape(B, 1, -1).expand(-1, P, -1)).reshape(B, P, J, C, C).transpose(1, 2).reshape(B, J, P * C, C)
         pair = torch.matmul(t.to(small), now).reshape(B, J, P, C, S).mul_(before[:, :, None]).sum(3)
-    near_ = near if track is not None and free else None
+    near_ = near if free else None
     del near, now, t
     # Squeezed intervals bring more notes near any pitch: s for the profile, which is one an octave; its root for the steps (see above).
     dense, denser = (0.94 * 0.3796 * s).to(small), (0.94 * 0.3796 * torch.sqrt(s)).to(small)
@@ -259,19 +339,36 @@ def _some(y, dur, steady, there, mask, minor, bold, heard, seconds, free, causal
         w = w * torch.where((linked[:, :, 0, 0] > 0) & ((y - y.gather(1, last)).abs() < 0.5), REPEATED, 1.0)
     start = (usual[None, :, None] + crowd[:, None]).reshape(B, 1, P * S)
     if causal:
-        post = _running(says(fit.mul_((1 - linked) * dense).addcdiv_(pair.mul_(linked * denser), whole)), w, start, True)
+        both = says(fit.mul_((1 - linked) * dense).addcdiv_(pair.mul_(linked * denser), whole))
+        post = _running(both, w, start, True) if free else None
+        walks = _walking(both, w, start, free, True)
     else:
         # Read from both ends: what comes after a stretch counts without the link to it, or its own pitch would come back that way.
         alone_ = says(fit * dense)
         both = says(fit.mul_((1 - linked) * dense).addcdiv_(pair.mul_(linked * denser), whole))
-        post = _running(both, w, start, False)
+        post = _running(both, w, start, False) if free else None
+        walks = _walking(both, w, start, free, False)
         away = (w * MEMORY ** (torch.arange(J, device=device) - last))[..., None] * (linked[:, :, 0] > 0)
-        post.scatter_add_(1, last[..., None].expand(-1, -1, P * S), (alone_ - both).to(dtype) * away)
-        del alone_, both
-    post = torch.softmax(post, -1)
+        for q in (post, walks) if free else (walks,):
+            q.scatter_add_(1, last[..., None].expand(-1, -1, P * S), (alone_ - both).to(dtype) * away)
+        del alone_
+    del both
+    walks = torch.softmax(walks, -1)
+    post = torch.softmax(post, -1) if free else walks
     turns = None
-    if track is not None and free:                                               # a backing track says which key it is
-        turns = _turned_by(post.reshape(B, J, P, S), d, near_, m, track, w, singers, bold, causal)
+    if free:
+        # Which key it is: a backing track says it, or the notes sung so far do, read as if the reference stood still: walking, it would explain any key.
+        # The notes are then read in that key, with the reference where it has gone.
+        if track is None:
+            still = post.reshape(B, J, P, S)
+            singer, level = still.sum(2), o.reshape(FINE, -1)[:, 0]
+            up, along = singer @ torch.sin(2 * math.pi * o), singer @ torch.cos(2 * math.pi * o)
+            by_key = still.reshape(B, J, SORTS, KEYS, S).sum(2)
+            turned = _side(torch.atan2(up, along) / (2 * math.pi) * begun, torch.hypot(up, along), by_key)
+            found = _named(by_key.reshape(B, J, KEYS, FINE, -1).sum(4), torch.round(turned[..., None] - level).long())
+            track = dict(key=torch.log(found + 1e-9), chord=None)
+        turns = _turned_by(walks.reshape(B, J, P, S), d, near_, m, track, w, singers, bold, causal)
+        post = walks
     del fit, pair
     both = post.reshape(B, J, P, S)
     melody = both.sum(3)                                                         # B, J, P
@@ -283,23 +380,10 @@ def _some(y, dur, steady, there, mask, minor, bold, heard, seconds, free, causal
         n, root = torch.arange(12, device=device), torch.arange(SORTS * KEYS, device=device)
         t = joint[0][:, _roads(torch.device(device), dtype, reach)].permute(1, 0, 2, 3).reshape(12, P * C, -1).to(small)                     # 12, P C, one step on
         R, r_ = t.shape[2], torch.arange(t.shape[2], device=device)[:, None]
-        if turns is None:
-            said = torch.matmul(both.transpose(2, 3), profile[:, None])
-            singer = said.sum(3)
-            # The offset on its circle, the side of it that is kept, and by how many semitones that turns the names of the notes of every singer.
-            up, along = singer @ torch.sin(2 * math.pi * o), singer @ torch.cos(2 * math.pi * o)
-            where = torch.atan2(up, along) / (2 * math.pi) * begun
-            sure = (where.abs() < SURE) | (torch.hypot(up, along) < KNOWN)
-            entry = (torch.where(sure, torch.arange(J, device=device), -1).cummax(1).values + 1).clamp(max=J - 1)                             # since when it is not
-            other = ~sure & (torch.sign(where) != torch.sign(where.gather(1, entry)))
-            turns = [(torch.round((where - torch.where(other, torch.sign(where), 0.0))[..., None] - level).long(), None)]                     # B, J, FINE
         key, says_, ahead_all, offsets = 0.0, [], [], []
         for turn, how in turns:                                                  # one naming of the notes, or five with how likely each is
-            if how is not None:
-                each_ = both * how
-                said = torch.matmul(each_.transpose(2, 3), profile[:, None])
-            else:
-                each_ = both
+            each_ = both * how
+            said = torch.matmul(each_.transpose(2, 3), profile[:, None])
             of_key = (root - root % 12)[:, None] + (root[:, None] + turn[:, :, None]) % 12                                                    # B, J, P, FINE
             key = key + each_.reshape(B, J, P, FINE, -1).sum(4).gather(2, of_key).sum(3).reshape(B, J, SORTS, KEYS).sum(2)
             says_.append(said.reshape(B, J, FINE, -1, 12).gather(4, ((n + turn[..., None]) % 12)[:, :, :, None].expand(-1, -1, -1, S // FINE, -1)).reshape(B, J, S, 12))

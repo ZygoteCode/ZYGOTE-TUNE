@@ -19,7 +19,10 @@ namespace zygote::tune
     half a semitone: a song sung a semitone lower is the same song in another key. Then the offset is only known on a circle:
     55 cents flat is as well 45 sharp in the next key. Under 25 cents, and as long as little is known of the singer, the nearest
     name of a note is the right one; beyond, the side from which the singer got there is kept, up to 75 cents, so that the song
-    keeps one name for every note.
+    keeps one name for every note; once the key is known the song keeps the key, wherever the singer goes.
+
+    The reference of a singer moves: people who sing alone drift by a semitone in a song. The notes are read by a singer whose offset walks
+    from stretch to stretch. The key is found by one who stands still: walking, he would explain any key.
 
     Songs repeat themselves: wherever the last six notes that rested went the same way before, in pitch and rhythm, what came
     there is expected again.
@@ -158,11 +161,17 @@ private:
     void describeTurned() noexcept;                                       // how, mass -> key, facts, inTune
     void chooseTurned (Some& some, bool linked) noexcept;                 // how, mass -> some
     void expectSinger() noexcept;                                         // what is believed before a note is sung -> prior, fresh
+    void hearOn (std::vector<double>& q) noexcept;                        // P (state) with what the last stretch says: `verdict`
+    void move (std::vector<double>& q, double renew, bool back) noexcept; // P (state), one stretch on, or back
+    void readBy (const std::vector<double>& q) noexcept;                  // q -> post, each
+    void nameByOffset() noexcept;                                         // post -> byName
+    void nameKeys (double at, std::array<float, kKeys>& named) const noexcept; // byName -> P (key) when the notes are named by this offset
+    void findKey() noexcept;                                              // byName, circle, turned -> anchor, turnsNow, foundKey
     void believe (const double* evidence) noexcept;                       // -> post, each
     void follow() noexcept;                                               // each -> circle, known: the offset, with no key set
     void keepSide() noexcept;                                             // circle, known -> side, turned
-    void describe() noexcept;                                             // post, turned -> key, kind, facts, inTune
-    void choose (Some& some, bool linked) noexcept;                       // post, turned -> some
+    void describe() noexcept;                                             // with a key set: post -> key, kind, facts, inTune
+    void choose (Some& some, bool linked) noexcept;                       // and -> some
     void draw() noexcept;
     void expectNext() noexcept;                                           // drawn -> coming, before any memory
     void recall() noexcept;                                               // and where the song went the same way before
@@ -175,6 +184,11 @@ private:
 
     std::vector<float> offset[2], factor[2], error[2], root[2]; // the singers: [0] when a key is set, [1] when none is; root of the factor
     std::vector<double> crowd[2][2];                            // how usual each is: among anybody, among those who need Rescue
+    std::vector<double> verdict;                                // what the last stretch says of every state
+    std::vector<double> walks, onward, anybody;                 // P (state) of the singer who walks; a copy; before anything was sung
+    std::array<double, 4> strides {};                              // P (so many sevenths of a semitone from one stretch to the next)
+    std::array<std::array<float, kFine>, kKeys> byName {};      // with no key set: P (first name of the key, offset)
+    std::array<float, kKeys> anchor {}, foundKey {};            // the key as the notes were named last; its logarithm now
     std::vector<double> sum, post, each;                        // logarithms of hundreds of notes: 32 bits are not enough to compare them
     std::vector<double> prior;                                  // log, for the key and the boldness that are set
     std::vector<float> near, fit, pair, one, share, table;
@@ -182,7 +196,7 @@ private:
     std::array<std::array<float, 12>, kMelodies> profile {};                   // P (note of the octave) for every melody there may be: kind, then key
     std::array<std::array<std::array<float, kFar>, 12>, kMelodies> joint {};   // P (note, step to the next one)
     std::array<float, kMelodies> usual {};                                     // log prior of the melodies
-    std::array<int, kFine> turn {};                                            // by how many semitones the names of the notes move, by offset
+    int turnsNow = 0;                                                          // times the singer went round the circle since the key was found
     double circle = 0.0, known = 0.0;                                          // the offset within half a semitone, and how well it is known (0 to 1)
     double side = 0.0, turned = 0.0;                                           // the side it is on, 0 near the middle; the offset as it is named
     bool listening = false;                                                    // a backing track is heard:

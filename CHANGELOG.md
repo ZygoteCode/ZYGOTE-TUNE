@@ -27,6 +27,9 @@ All notable changes to ZYGOTE TUNE are documented here. The format follows
   one name for every note when no key is set, takes Rescue Amount as what is known of the singer, and in the normal mode
   leaves the nearest note only when another is far more likely. When it is unsure it plays a note where a mistake would be
   small. A whole take can be read again from both ends. It needs no training.
+- The exact engine follows a singer whose reference drifts, and keeps the key it has found wherever the singer goes. On 78 recordings of 39 real people
+  singing two whole songs, share of the time on the right note, 0.7.0 and now: 92 and 94 % live with a key set, 94 and 97 % for a whole take; with no key
+  set 67 and 85 % live, 70 and 89 % for a whole take.
 - **Research: two small networks that start from there**, trained in 25 minutes on 21,945 real public-domain melodies (from
   PDMX, CC BY 4.0) and simulated singers, and accepted by the rules written down before the training: one for Rescue with no
   key set, live, one for whole takes. Elsewhere they add nothing and are not used. Compared with Rescue of 0.7.0, share of the

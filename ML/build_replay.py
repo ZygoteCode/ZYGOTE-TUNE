@@ -1,9 +1,10 @@
 """The exams as the plug-in would set them: what the C++ planner told and asked the network on real voices and whole songs.
 
-    .venv\\Scripts\\python.exe -I ML\\build_replay.py renderer.exe        -> ML/data/replay-<set>-<mode>.npz
+    .venv\\Scripts\\python.exe -I ML\\build_replay.py renderer.exe[sets] [modes]        -> ML/data/replay-<set>-<mode>.npz
 
 The planner runs on the pitch tracks of two benchmarks (the 91 recorded melodies sung badly of run_rescue_benchmark.py, the
-18 whole songs of run_song_benchmark.py, which must have been made before) and writes every stretch it told the network and
+18 whole songs of run_song_benchmark.py, which must have been made before), and of 78 recordings of 39 people who sing two whole songs as they
+can (build_people.py), and writes every stretch it told the network and
 every moment it asked (--plan with rescueMemory=1). Each question gets the note that was meant at that time. A network is then
 examined in Python on exactly the questions it will meet, without having to be in C++ first.
 """
@@ -20,9 +21,11 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 REAL = ROOT / "Research" / "Signals" / "generated" / "real" / "rescue"
 SONGS = ROOT / "Research" / "Signals" / "generated" / "songs"
+PEOPLE = ROOT / "Research" / "Signals" / "generated" / "people"
 WORK = ROOT / "Research" / "Signals" / "generated" / "replay"
 AHEAD = {"live": 0, "standard": 8, "live-free": 0, "standard-free": 8}                  # free: nobody set a key (Chromatic)
-SETS = {"voices": ("in tune", "always off", "squeezed", "unsteady", "poor", "hopeless"), "songs": ("trained", "flat", "narrow", "amateur", "poor", "lost")}
+SETS = {"voices": ("in tune", "always off", "squeezed", "unsteady", "poor", "hopeless"), "songs": ("trained", "flat", "narrow", "amateur", "poor", "lost"),
+        "people": ("major", "minor")}
 MOST = 12          # questions kept for each place, spread over the time it was sung
 MAJOR, MINOR = [0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10]
 
@@ -33,6 +36,10 @@ def groups(name, singer, mode):
         for d in sorted((SONGS / singer).iterdir()):
             root, minor = map(int, d.name.split("_"))
             yield d, root, minor, d
+        return
+    if name == "people":
+        for d in sorted(PEOPLE.glob(f"*_{SETS[name].index(singer)}")):
+            yield d, *map(int, d.name.split("_")), d
         return
     keys = {}
     for f in sorted((REAL / f"{singer}_{mode.split('-')[0]}").glob("*.trk")):
@@ -81,8 +88,9 @@ def play(exe, name, singer, mode):
 
 def main():
     exe = str(Path(sys.argv[1]).resolve())
-    for name, singers in SETS.items():
-        for mode in sys.argv[2:] or AHEAD:
+    only = [a for a in sys.argv[2:] if a in SETS] or [n for n in SETS if n != "people" or PEOPLE.exists()]
+    for name, singers in ((n, SETS[n]) for n in only):
+        for mode in [a for a in sys.argv[2:] if a in AHEAD] or AHEAD:
             with ThreadPoolExecutor(3) as pool:
                 rows = [r for part in pool.map(lambda s: play(exe, name, s, mode), singers) for r in part]
             J = max(len(r["y"]) for r in rows)
