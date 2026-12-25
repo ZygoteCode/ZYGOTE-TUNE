@@ -49,7 +49,7 @@ def main():
             (RUNS / f"{n}.ztn").unlink(missing_ok=True)
     py = [sys.executable, "-m"]
     processor = a.rehearse == "cpu"
-    train = py + ["zt_ml.train_intent"] + (["--device", "cpu", "--d", "32", "--layers", "2"] if processor else []) + (["--fresh"] if a.rehearse else ["--wait"] if a.wait else [])
+    train = py + ["zt_ml.train_intent"] + (["--device", "cpu", "--d", "32", "--layers", "2"] if processor else []) + (["--fresh"] if a.rehearse else []) + (["--wait"] if a.wait else [])
     much = lambda k, name: ["--minutes", "1"] if processor else (["--minutes", "0.5"] if a.rehearse else ["--stretches", str(STRETCHES[k])]) + ["--start", str(WEIGHTS / name), "--rate", "1.5e-3"]
     live, studio = (RUNS / n / "net.pt" for n in names)
     weights, whole = (RUNS / f"{n}.ztn" for n in names)

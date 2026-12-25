@@ -392,6 +392,15 @@ di prove brevi che ripartono da loro (6 minuti l'una, dentro la miscela, un terz
 | registrazioni brevi | 66.5 | 67.8 | **+1.3** (da +0.5 a +2.0) |
 | canzoni moderne | 74.9 | 76.6 | +1.7 |
 
+**Nel pianificatore C++ vero**, 18 canzoni intere, senza rete → con la rete (da preciso, calante, intervalli stretti, dilettante, scarso, perso):
+
+| | senza | con |
+|---|---|---|
+| Live, Rescue, nessuna tonalità | .973 .911 .804 .813 .507 .362 | .972 .917 .802 **.830 .563 .391** |
+| Standard, Rescue, nessuna tonalità | .984 .911 .807 .822 .507 .366 | .983 **.928** .806 **.833 .563 .399** |
+| ripresa riletta, tonalità | .973 .964 .959 .914 .758 .509 | .973 .964 .959 **.933 .797 .544** |
+| ripresa riletta, nessuna tonalità | .986 .961 .899 .849 .594 .391 | .986 **.970** .892 **.877 .620 .446** |
+
 - **Il guadagno è di 0.2–2 punti, e c'è in tutti gli esami**: più con chi sbaglia molto, quasi niente con chi è preciso, che non perde niente.
 - **Altro training non lo cambia**: altri sei minuti alla rete dello studio, tutti gli esami entro mezzo punto. Il limite è il simulatore, e sulle persone vere con la tonalità (96.6 %) l'esame stesso: il
   3–7 % delle note che cantano non è quella della melodia.
@@ -483,10 +492,10 @@ Vale per ogni rete e per ogni caso (con la tonalità, senza): dove un punto manc
 
 | | 1 esami | 2 pianificatore | 3 intonati | 4 spento = 0.7.0 | 5 costo | |
 |---|---|---|---|---|---|---|
-| live, Rescue, nessuna tonalità | sì: due sopra lo zero, il terzo a cavallo | da rifare con le reti definitive | sì: 97.3 contro 97.4 senza rete e 93.0 della 0.7.0 | sì | sì, circa 0.1 %, a rate | **entra** |
+| live, Rescue, nessuna tonalità | sì: due sopra lo zero, il terzo a cavallo | sì: +1.8 in Live, +1.9 in Standard; nessun cantante oltre 0.2 punti sotto, tutti sopra la 0.7.0 | sì: 97.3 contro 97.4 senza rete e 93.0 della 0.7.0 | sì | sì, circa 0.1 %, a rate | **entra** |
 | live, con la tonalità, o in modalità normale | no | – | – | – | – | motore da solo |
-| studio, con la tonalità | sì, tutti e tre | da rifare | sì: 99.1 contro 98.7 | sì | in sottofondo | **entra** |
-| studio, nessuna tonalità | sì: uno sopra lo zero, due a cavallo | da rifare | sì: 94.4 e 99.0, come senza | sì | in sottofondo | **entra** |
+| studio, con la tonalità | sì, tutti e tre | sì: +1.6, nessuno peggiora | sì: 99.1 contro 98.7 | sì | in sottofondo | **entra** |
+| studio, nessuna tonalità | sì: uno sopra lo zero, due a cavallo | sì: +1.9; intervalli stretti −0.7 | sì: 94.4 e 99.0, come senza | sì | in sottofondo | **entra** |
 
 Il 24 dicembre, sul filtro di allora, il verdetto era lo stesso: live solo in Rescue senza tonalità, studio in tutti e due i casi. La regola dei frammenti (7.3) è stata aggiunta dopo aver visto gli esami:
 toglie la rete da dove perdeva, non sceglie fra reti diverse. Lo stesso vale per la parte fissa del filtro (3.2).
